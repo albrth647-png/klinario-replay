@@ -35,10 +35,10 @@ Cualquier fase que altere ese +213,04 (con multiplicador 1) es un fallo.
 
 | # | Fase | Toca | Riesgo | Estado |
 |---|------|------|--------|--------|
-| 0 | Red de seguridad: suite de caracterización y congelar estado | scripts de prueba | — | protocolo manual hecho · suite automatizada pendiente |
+| 0 | Red de seguridad: suite de caracterización y congelar estado | `tools/verificar.py` | — | **hecha** (33 comprobaciones) |
 | 1 | Ficha de instrumento (tick, multiplicador, contrato, spread, comisión, sesión, zona) | `instruments.ts`, `db.ts`, diario | Bajo | **hecha y verificada** |
 | 2 | Costes y slippage por clase de activo | ficha + `onFill` + `TradeRecord` | Bajo-medio | **hecha y verificada** |
-| 3 | Importador universal + calidad de datos (formato, tz, activo, clase, huecos) | `csv.ts`, worker | Medio | pendiente |
+| 3 | Importador universal + calidad de datos (formato, tz, activo, clase, huecos) | `csv.ts`, worker, biblioteca | Medio | **hecha y verificada** |
 | 4 | Sesiones y calendarios (RTH, pausas, DST, 24/7) | remuestreo, `createChart` | **Alto** | pendiente |
 | 5 | MFE/MAE por operación | `TradeRecord` + diario | Bajo | pendiente |
 | 6 | Cartera multi-mercado + conversión de divisa | arquitectura | **Alto** | pendiente |
@@ -81,6 +81,15 @@ Cada fase se da por buena solo si:
 - Un cierre anota **una** operación, sin duplicados, y las posiciones abiertas siguen visibles.
 - Cero errores de consola en la prueba de móvil (390×844).
 - Los diarios antiguos siguen cargando (compatibilidad hacia atrás).
+
+## Fase 0 · Suite de caracterización (detalle) — hecha
+
+- `tools/verificar.py`: genera sus propios CSV deterministas, así que no depende de datos privados.
+- Comprueba las 17 temporalidades (40320 velas M1 → 28 D1 → 4 W1 → 1 MO1), máximo y mínimo global,
+  P&L a coste cero, detección de formato MT5, zona horaria con offset, contadores de calidad y
+  errores de consola.
+- Uso: servir `dist/` y ejecutar `python3 tools/verificar.py --url http://127.0.0.1:4187`.
+- Resultado de la última ejecución: **33 comprobaciones, 0 fallos**.
 
 ## Fase 1 · Ficha de instrumento (detalle) — hecha
 
@@ -131,6 +140,26 @@ Con `spread = 0`, `slippageTicks = 0` y comisiones a 0, el resultado es **idént
 - Con spread 2 y comisión 1 por lado: entrada +1, salida −1, costes 4 y neto = bruto − 2.
 - Multiplicador 10: P&L 544 = `(salida − entrada) × 10` exacto.
 - Ficha persistida tras recargar y cero errores de consola.
+
+## Fase 3 · Importador universal y calidad (detalle) — hecha
+
+**Qué entró**
+
+- Separador automático (`,` `;` tabulador `|`), con o sin cabecera.
+- Formatos reconocidos: **MT5** (`<DATE> <TIME>`), **TradingView** (`time,open,...`), **Binance**
+  (`open_time`) y CSV genérico; se muestra en la biblioteca.
+- Fechas epoch (s y ms), ISO, `dd.mm.aaaa` y formatos de MT5, con **offset aplicado** (`Z`,
+  `+02:00`) en vez de ignorarlo.
+- Zona horaria **declarada, no adivinada**: si el archivo no trae zona se marca "sin zona (UTC asumido)".
+- Informe de calidad por dataset: huecos (solo intradía), duplicados, velas inválidas, fechas
+  desordenadas y líneas descartadas.
+- Visible en la biblioteca (clase · proveedor · zona · avisos) y en el aviso al importar.
+
+**Verificado**
+
+- Suite completa en verde, incluido el caso `10:00+02:00 → 08:00 UTC`.
+- Archivo real de 1.049.532 velas: leído igual que antes y con 116 huecos reales señalados.
+- MT5 de prueba: 500 líneas con 1 duplicado, 1 hueco y 1 vela inválida → 499 velas y 1/1/1 avisos.
 
 ## Anexo · Riesgos comerciales (contexto, no implementación)
 

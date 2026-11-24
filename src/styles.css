@@ -357,3 +357,5 @@ dialog#lib::backdrop { background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(3p
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 .sheet > .empty-note { padding: 0 14px 10px; text-align: left; }
+
+.lib-warn { color: var(--down); font-style: normal; }

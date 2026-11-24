@@ -1,4 +1,4 @@
-import type { Columns } from './csv';
+import type { Columns, Quality } from './csv';
 import { isInstrumentSpec, normalizeSpec, type InstrumentSpec } from './instruments';
 
 export type DatasetRecord = {
@@ -9,6 +9,14 @@ export type DatasetRecord = {
   to: number;
   savedAt: number;
   columns: Columns;
+  /** Informe de calidad del archivo; ausente en datasets de versiones anteriores. */
+  quality?: Quality;
+  /** MT5, TradingView, Binance o CSV. */
+  source?: string;
+  /** Zona que declaraba el archivo. */
+  timezone?: string;
+  /** Clase de activo deducida del nombre. */
+  assetClass?: string;
 };
 
 export type TradeRecord = {

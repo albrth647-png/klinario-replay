@@ -13,7 +13,7 @@ vela a vela y el diario registra el resultado.
   construidas desde el archivo base, con semanas que empiezan en lunes y meses de 28 a 31 días.
 - **Cualquier mercado**: forex, índices, cripto, acciones, futuros, materias primas e índices sintéticos.
   La app infiere la ficha del activo (clase, tick, multiplicador, lote mínimo, sesión y divisa).
-- **Importación de CSV y `.csv.gz`** con las columnas de fecha, apertura, máximo, mínimo, cierre y volumen.
+- **Importación de CSV y `.csv.gz`**: detecta separador, formato (MT5, TradingView, Binance o genérico) y zona horaria, y avisa de huecos, duplicados y velas inválidas. Se admiten fechas epoch, ISO y `dd.mm.aaaa`.
   No se incluye ningún histórico: los datos son tuyos y se quedan en tu móvil.
 - **Diario de operaciones**: operaciones abiertas con P&L en vivo, cerradas con resultado,
   capital inicial seleccionable (50 a 10.000 USD), equity, rentabilidad, aciertos, profit factor,
@@ -24,6 +24,17 @@ vela a vela y el diario registra el resultado.
 
 El APK se publica en **Releases**. En el móvil se instala desde el archivo descargado
 (Android pedirá permitir la instalación desde esa fuente).
+
+## Desarrollo
+
+La suite de verificación comprueba las 17 temporalidades, los precios, el P&L y la detección de
+formatos sobre datos generados (no necesita tus históricos):
+
+```bash
+npm run build
+python3 -m http.server 4187 --directory dist &
+python3 tools/verificar.py --url http://127.0.0.1:4187
+```
 
 ## Desarrollo
 

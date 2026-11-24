@@ -2,7 +2,7 @@ import { ChartWidget } from '@tradecanvas/chart/widget';
 import { es } from '@tradecanvas/chart/widget/locales';
 import { PaperExecutionAdapter } from '@tradecanvas/chart';
 import type { FillEvent, OHLCBar, SymbolInfo, TimeFrame, TradingPosition } from '@tradecanvas/chart';
-import { toBars, type Parsed } from './data/csv';
+import { toBars, type Parsed, type Quality } from './data/csv';
 import * as store from './data/db';
 import type { TradeRecord } from './data/db';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
@@ -99,6 +99,15 @@ worker.onmessage = (event: MessageEvent<{ id: number; ok: boolean; parsed?: Pars
   else job.reject(new Error(event.data.error ?? 'No se pudo leer el CSV'));
 };
 
+function qualityNote(quality: Quality): string {
+  const parts: string[] = [];
+  if (quality.gaps > 0) parts.push(`${quality.gaps} hueco${quality.gaps === 1 ? '' : 's'}`);
+  if (quality.duplicates > 0) parts.push(`${quality.duplicates} duplicado${quality.duplicates === 1 ? '' : 's'}`);
+  if (quality.invalid > 0) parts.push(`${quality.invalid} vela${quality.invalid === 1 ? '' : 's'} inválida${quality.invalid === 1 ? '' : 's'}`);
+  if (quality.outOfOrder) parts.push('fechas desordenadas');
+  return parts.length ? ` · ${parts.join(', ')}` : ' · sin incidencias';
+}
+
 function parseFile(file: File): Promise<Parsed> {
   return file.arrayBuffer().then(
     (buffer) =>
@@ -117,6 +126,8 @@ async function importFiles(files: FileList): Promise<void> {
   let saved = 0;
   let largest: string | null = null;
   let largestCount = 0;
+  let importedSource = '';
+  const importedQuality: Parsed['quality'][] = [];
   const failures: string[] = [];
   try {
     for (let i = 0; i < total; i++) {
@@ -139,9 +150,15 @@ async function importFiles(files: FileList): Promise<void> {
         to: parsed.to,
         savedAt: Date.now(),
         columns: parsed.columns,
+        quality: parsed.quality,
+        source: parsed.meta.source,
+        timezone: parsed.meta.timezone,
+        assetClass: inferInstrument(parsed.symbol).assetClass,
       };
       await store.saveDataset(record);
       saved++;
+      importedQuality.push(parsed.quality);
+      importedSource = importedSource ? importedSource : parsed.meta.source;
       if (record.count > largestCount) {
         largestCount = record.count;
         largest = record.symbol;
@@ -156,10 +173,17 @@ async function importFiles(files: FileList): Promise<void> {
     const current = await store.getMeta<string>('active');
     if (!current && largest) await store.setMeta('active', largest);
     hideProgress();
+    const issues = importedQuality.reduce(
+      (sum, q) => sum + (q.gaps > 0 ? 1 : 0) + (q.duplicates > 0 ? 1 : 0) + (q.invalid > 0 ? 1 : 0),
+      0,
+    );
     if (failures.length > 0) {
       toast(`${saved} de ${total} archivos importados. Falló: ${failures[0]}`);
+    } else if (total === 1) {
+      const q = importedQuality[0];
+      toast(`${largestCount.toLocaleString('es-ES')} velas · ${importedSource}${q ? qualityNote(q) : ''}`);
     } else {
-      toast(total === 1 ? `${largestCount.toLocaleString('es-ES')} velas guardadas` : `${saved} activos guardados en el móvil`);
+      toast(`${saved} activos guardados${issues > 0 ? ` · ${issues} avisos de calidad` : ''}`);
     }
     window.setTimeout(() => window.location.reload(), failures.length > 0 ? 2500 : 600);
   } catch (error) {
@@ -548,10 +572,13 @@ async function renderLibrary(): Promise<void> {
     el.libList.innerHTML = list
       .map((d) => {
         const active = d.symbol === dataset?.symbol ? ' active' : '';
+        const cls = assetClassLabel(inferInstrument(d.symbol).assetClass);
+        const issues = d.quality ? qualityNote(d.quality).replace(/^ · /, '') : '';
         return `<div class="lib-item${active}">
           <button class="lib-main" data-sym="${d.symbol}">
             <b>${d.symbol}</b>
-            <span>${d.count.toLocaleString('es-ES')} velas ${tfLabel(d.timeframe)} · ${formatDate(d.from)} → ${formatDate(d.to)}</span>
+            <span>${d.count.toLocaleString('es-ES')} velas ${tfLabel(d.timeframe)} · ${cls} · ${formatDate(d.from)} → ${formatDate(d.to)}</span>
+            <span>${d.source ?? 'CSV'} · ${d.timezone ?? 'UTC'}${issues ? ` · <em class="lib-warn">${issues}</em>` : ''}</span>
           </button>
           <button class="lib-del" data-del="${d.symbol}" aria-label="Borrar ${d.symbol}">
             <svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>

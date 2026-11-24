@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Suite de caracterización de Klinario Replay (Fase 0).
+
+Genera sus propios CSV deterministas (no usa datos privados), los importa en la
+app y comprueba las invariantes que ninguna fase puede romper:
+
+  1. Conteo de velas en las 17 temporalidades.
+  2. Máximo y mínimo global de la serie.
+  3. P&L de una operación cerrada = (salida - entrada) * cantidad.
+  4. Detección de formato, zona horaria y calidad (duplicados, huecos, inválidas).
+
+Uso:
+    python3 tools/verificar.py --url http://127.0.0.1:4187
+
+Requiere Playwright de Python y la app servida (dist/).
+"""
+
+from __future__ import annotations
+
+import argparse
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+
+from playwright.sync_api import sync_playwright
+
+TF_MINUTOS = {
+    "1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "45m": 45,
+    "1h": 60, "2h": 120, "3h": 180, "4h": 240, "6h": 360, "8h": 480, "12h": 720,
+}
+VELAS = 40_320  # 28 días exactos de M1, divisible por todas las temporalidades intradía
+FALLOS: list[str] = []
+
+
+def comprobar(nombre: str, real, esperado) -> None:
+    if real == esperado:
+        print(f"  ok   {nombre}: {real}")
+    else:
+        FALLOS.append(f"{nombre}: esperado {esperado}, obtenido {real}")
+        print(f"  FALLO {nombre}: esperado {esperado}, obtenido {real}")
+
+
+def serie(n: int) -> list[tuple[int, float, float, float, float, float]]:
+    filas, previo = [], 1000.0
+    for i in range(n):
+        ts = 1704067200 + i * 60  # 2024-01-01 00:00 UTC (lunes)
+        cierre = 1000 + (i % 240) * 0.25 + (i // 240) * 0.5
+        apertura = previo
+        alto = max(apertura, cierre) + 0.5
+        bajo = min(apertura, cierre) - 0.5
+        filas.append((ts, apertura, alto, bajo, cierre, float(100 + i % 7)))
+        previo = cierre
+    return filas
+
+
+def escribir_principal(ruta: Path) -> None:
+    with ruta.open("w", encoding="utf-8") as f:
+        f.write("time,open,high,low,close,volume\n")
+        for ts, o, h, l, c, v in serie(VELAS):
+            fecha = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            f.write(f"{fecha},{o:.2f},{h:.2f},{l:.2f},{c:.2f},{v:.0f}\n")
+
+
+def escribir_mt5(ruta: Path) -> None:
+    """Archivo estilo MT5 con un duplicado, un hueco y una vela inválida."""
+    filas = serie(500)
+    del filas[200]
+    filas.insert(100, filas[100])
+    filas[300] = (filas[300][0], filas[300][1], filas[300][3] - 1, filas[300][3], filas[300][4], filas[300][5])
+    with ruta.open("w", encoding="utf-8") as f:
+        f.write("<DATE>;<TIME>;<OPEN>;<HIGH>;<LOW>;<CLOSE>;<TICKVOL>\n")
+        for ts, o, h, l, c, v in filas:
+            fecha, hora = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y.%m.%d %H:%M").split(" ")
+            f.write(f"{fecha};{hora};{o:.2f};{h:.2f};{l:.2f};{c:.2f};{v:.0f}\n")
+
+
+def escribir_offset(ruta: Path) -> None:
+    """Fechas con offset explícito: 10:00+02:00 debe guardarse como 08:00 UTC."""
+    with ruta.open("w", encoding="utf-8") as f:
+        f.write("time,open,high,low,close,volume\n")
+        for i in range(12):
+            precio = 100 + i
+            f.write(f"2024-01-01T{10 + i // 60:02d}:{i:02d}:00+02:00,{precio},{precio + 1},{precio - 1},{precio + 0.5},10\n")
+
+
+def esperar(pg, js: str, timeout: float = 120.0):
+    fin = time.time() + timeout
+    while time.time() < fin:
+        try:
+            valor = pg.evaluate(js)
+            if valor:
+                return valor
+        except Exception:
+            pass
+        pg.wait_for_timeout(250)
+    raise AssertionError("tiempo de espera agotado")
+
+
+def importar(pg, ruta: Path, total: int) -> None:
+    """Importa y espera a que la app termine de recargarse con los datos guardados."""
+    pg.set_input_files("#file", str(ruta))
+    esperar(pg, "() => !!(window.__fxr && window.__fxr.store)")
+    esperar(pg, f"async () => (await window.__fxr.store.listDatasets()).length >= {total}")
+    # La app recarga la página unos 600 ms después de guardar.
+    pg.wait_for_timeout(1200)
+    esperar(pg, "() => !!(window.__fxr && window.__fxr.chart && document.querySelector('#chart canvas'))")
+    esperar(pg, f"async () => (await window.__fxr.store.listDatasets()).length >= {total}")
+    pg.wait_for_timeout(400)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--url", default="http://127.0.0.1:4187")
+    ap.add_argument("--dir", default="")
+    args = ap.parse_args()
+
+    print(f"Klinario Replay · suite Fase 0 · {urlparse(args.url).netloc}")
+    carpeta = Path(args.dir) if args.dir else Path(tempfile.mkdtemp(prefix="klinario-suite-"))
+    carpeta.mkdir(parents=True, exist_ok=True)
+    principal, mt5 = carpeta / "Klinario-Vol-Suite.csv", carpeta / "Klinario-Suite-MT5.csv"
+    offset = carpeta / "Klinario-Suite-Offset.csv"
+    escribir_principal(principal)
+    escribir_mt5(mt5)
+    escribir_offset(offset)
+
+    with sync_playwright() as p:
+        navegador = p.chromium.launch(args=["--no-sandbox"])
+        ctx = navegador.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        pg = ctx.new_page()
+        errores: list[str] = []
+        pg.on("pageerror", lambda e: errores.append(str(e)))
+        pg.goto(args.url)
+        pg.wait_for_selector("#btnPick", state="visible")
+        importar(pg, principal, 1)
+
+        print("\n1) Importación")
+        comprobar("velas M1", pg.evaluate("() => window.__fxr.chart.getData().length"), VELAS)
+        comprobar("símbolo", pg.evaluate("() => document.getElementById('sym').textContent").strip(), "KLINARIO VOL SUITE")
+
+        print("\n2) Temporalidades")
+        esperados = {tf: VELAS // m for tf, m in TF_MINUTOS.items()}
+        esperados.update({"1d": 28, "1w": 4, "1M": 1})
+        for tf, esperado in esperados.items():
+            real = pg.evaluate("async tf => { await window.__fxr.widget.setTimeframe(tf); await new Promise(r => setTimeout(r, 250)); return window.__fxr.chart.getData().length; }", tf)
+            comprobar(tf, real, esperado)
+        pg.evaluate("async () => { await window.__fxr.widget.setTimeframe('1m'); }")
+
+        print("\n3) Precios")
+        datos = pg.evaluate("() => { const d = window.__fxr.chart.getData(); return { max: Math.max(...d.map(b => b.high)), min: Math.min(...d.map(b => b.low)) }; }")
+        alto = max(h for _, _, h, _, _, _ in serie(VELAS))
+        bajo = min(l for _, _, _, l, _, _ in serie(VELAS))
+        comprobar("máximo global", round(datos["max"], 2), round(alto, 2))
+        comprobar("mínimo global", round(datos["min"], 2), round(bajo, 2))
+
+        print("\n4) Operación a coste cero")
+        pg.click("#btnReplay")
+        pg.wait_for_timeout(500)
+        for _ in range(3):
+            pg.click('button[aria-label^="Avanzar"]')
+            pg.wait_for_timeout(80)
+        pg.evaluate("async () => { const c = window.__fxr.chart, s = c.getData(); c.placeOrderIntent({ side: 'buy', type: 'market', price: s.at(-1).close, quantity: 1 }); await new Promise(r => setTimeout(r, 400)); }")
+        for _ in range(5):
+            pg.click('button[aria-label^="Avanzar"]')
+            pg.wait_for_timeout(80)
+        pg.evaluate("async () => { const c = window.__fxr.chart; c.closePositionIntent(c.getPositions()[0].id); await new Promise(r => setTimeout(r, 700)); }")
+        trade = pg.evaluate("async () => (await window.__fxr.store.listTrades()).at(-1)")
+        comprobar("P&L", round(trade["pnl"], 2), round((trade["exit"] - trade["entry"]) * trade["quantity"], 2))
+
+        print("\n5) Reimportar y calidad")
+        importar(pg, mt5, 2)
+        metas = pg.evaluate("async () => (await window.__fxr.store.listDatasets()).map(d => ({ symbol: d.symbol, count: d.count, source: d.source, timezone: d.timezone, quality: d.quality }))")
+        fila = next(d for d in metas if "MT5" in d["symbol"])
+        comprobar("formato", fila["source"], "MT5")
+        comprobar("zona", fila["timezone"], "sin zona (UTC asumido)")
+        comprobar("velas", fila["count"], 499)
+        comprobar("duplicados", fila["quality"]["duplicates"], 1)
+        comprobar("huecos", fila["quality"]["gaps"], 1)
+        comprobar("velas inválidas", fila["quality"]["invalid"], 1)
+
+        print("\n6) Zona horaria con offset")
+        importar(pg, offset, 3)
+        filas = pg.evaluate("async () => (await window.__fxr.store.listDatasets()).map(d => ({ symbol: d.symbol, from: d.from, timezone: d.timezone, quality: d.quality }))")
+        fila = next(d for d in filas if "OFFSET" in d["symbol"])
+        comprobar("zona detectada", fila["timezone"], "UTC+02:00")
+        comprobar("hora convertida", datetime.fromtimestamp(fila["from"] / 1000, timezone.utc).isoformat(), "2024-01-01T08:00:00+00:00")
+        comprobar("velas válidas", fila["quality"]["invalid"], 0)
+
+        comprobar("errores de consola", len(errores), 0)
+        if errores:
+            print("   ", errores[:3])
+        navegador.close()
+
+    print(f"\n{'FALLO' if FALLOS else 'TODO OK'} · {len(FALLOS)} comprobaciones fallidas")
+    for fallo in FALLOS:
+        print(" -", fallo)
+    return 1 if FALLOS else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

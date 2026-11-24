@@ -17,6 +17,28 @@ export type Columns = {
   volume: Float64Array;
 };
 
+export type Quality = {
+  /** Saltos mayores que la temporalidad típica (solo series intradía). */
+  gaps: number;
+  /** Velas repetidas con la misma marca de tiempo. */
+  duplicates: number;
+  /** Velas con OHLC imposible (máximo menor que mínimo, etc.). */
+  invalid: number;
+  /** El archivo no venía ordenado por fecha. */
+  outOfOrder: boolean;
+  /** Líneas descartadas por no poder leer fecha o precios. */
+  skipped: number;
+};
+
+export type CsvMeta = {
+  delimiter: string;
+  hasHeader: boolean;
+  /** MT5, TradingView, Binance o CSV genérico. */
+  source: string;
+  /** Qué zona declara el archivo; sin zona se interpreta como UTC. */
+  timezone: string;
+};
+
 export type Parsed = {
   symbol: string;
   timeframe: string;
@@ -24,6 +46,8 @@ export type Parsed = {
   from: number;
   to: number;
   columns: Columns;
+  quality: Quality;
+  meta: CsvMeta;
 };
 
 const TF_SUFFIX = /_(M1|M2|M3|M4|M5|M6|M10|M12|M15|M20|M30|H1|H2|H3|H4|H6|H8|H12|D1|W1)$/i;
@@ -138,23 +162,78 @@ export function parseNumber(raw: string): number {
   return Number.isFinite(n) ? n : NaN;
 }
 
-/** Fechas de MT5 (`2024.11.24 10:00`), ISO, `24.11.2024`, epoch en s o ms. */
+/**
+ * Fechas de MT5 (`2024.11.24 10:00`), ISO, `24.11.2024`, epoch en s o ms.
+ * Si la fecha trae zona (`Z` o `+02:00`), se respeta; si no, se interpreta como UTC.
+ */
 export function parseTime(raw: string): number {
   const text = raw.trim().replace(/\u00a0/g, ' ');
   if (!text) return NaN;
   if (/^\d{10}$/.test(text)) return Number(text) * 1000;
   if (/^\d{13}$/.test(text)) return Number(text);
 
-  let m = text.match(/^(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
-  if (m) {
-    return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
+  let body = text;
+  let offsetMinutes = 0;
+  const zone = text.match(/(Z|[+-]\d{2}:?\d{2})$/i);
+  if (zone?.index !== undefined) {
+    body = text.slice(0, zone.index).trim();
+    const value = zone[1];
+    if (value.toUpperCase() !== 'Z') {
+      const sign = value.startsWith('-') ? -1 : 1;
+      const digits = value.replace(':', '');
+      offsetMinutes = sign * (Number(digits.slice(1, 3)) * 60 + Number(digits.slice(3, 5)));
+    }
   }
-  m = text.match(/^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+
+  let m = body.match(/^(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if (m) {
-    return Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) - offsetMinutes * 60_000;
   }
-  const parsed = Date.parse(text);
-  return Number.isFinite(parsed) ? parsed : NaN;
+  m = body.match(/^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) {
+    return Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) - offsetMinutes * 60_000;
+  }
+  const parsed = Date.parse(body);
+  return Number.isFinite(parsed) ? parsed - offsetMinutes * 60_000 : NaN;
+}
+
+/** Qué zona declara el archivo, sin adivinarla: si no hay, se asume UTC. */
+function describeZone(sample: string): string {
+  const text = sample.trim();
+  if (/^\d{10}(\d{3})?$/.test(text)) return 'epoch (UTC)';
+  if (/z$/i.test(text)) return 'UTC';
+  const offset = text.match(/([+-]\d{2}:?\d{2})$/);
+  if (offset) return `UTC${offset[1]}`;
+  return 'sin zona (UTC asumido)';
+}
+
+/** Proveedor probable, deducido de la cabecera. */
+function detectSource(cells: string[]): string {
+  const names = cells.map(normalise);
+  if (names.some((name) => name.startsWith('date')) && names.includes('time')) return 'MT5';
+  if (names.includes('opentime')) return 'Binance';
+  if (names[0] === 'time' && names.includes('volume')) return 'TradingView';
+  return 'CSV';
+}
+
+/** Saltos en la serie. En diario o superior no cuentan los fines de semana. */
+function countGaps(columns: Columns): number {
+  const n = columns.time.length;
+  if (n < 10) return 0;
+  const deltas: number[] = [];
+  for (let i = 1; i < n; i++) {
+    const d = columns.time[i] - columns.time[i - 1];
+    if (d > 0) deltas.push(d);
+  }
+  if (deltas.length === 0) return 0;
+  deltas.sort((a, b) => a - b);
+  const median = deltas[Math.floor(deltas.length / 2)];
+  if (median >= 86_400_000) return 0;
+  let gaps = 0;
+  for (let i = 1; i < n; i++) {
+    if (columns.time[i] - columns.time[i - 1] > median * 1.5) gaps++;
+  }
+  return gaps;
 }
 
 type Layout = {
@@ -206,7 +285,9 @@ export function parseCsv(text: string, filename: string): Parsed {
   const sep = detectSeparator(header);
   const headerCells = header.split(sep);
 
-  let layout = mapHeader(headerCells);
+  const headerLayout = mapHeader(headerCells);
+  let layout = headerLayout;
+  const hasHeader = headerLayout !== null;
   let startLine = first + 1;
   if (!layout) {
     // Sin cabecera: se asume Date;Open;High;Low;Close;Volume
@@ -218,7 +299,9 @@ export function parseCsv(text: string, filename: string): Parsed {
     }
   }
 
-  const maxColumns = 8;
+  let skipped = 0;
+  let invalid = 0;
+  let zoneSample = '';
   const times: number[] = [];
   const opens: number[] = [];
   const highs: number[] = [];
@@ -230,7 +313,10 @@ export function parseCsv(text: string, filename: string): Parsed {
     const line = lines[i];
     if (!line || line.trim().length === 0) continue;
     const cells = line.split(sep);
-    if (cells.length < 5) continue;
+    if (cells.length < 5) {
+      skipped++;
+      continue;
+    }
 
     let stamp: number;
     if (layout.dateColumn !== undefined) {
@@ -247,7 +333,15 @@ export function parseCsv(text: string, filename: string): Parsed {
     const h = parseNumber(cells[layout.high] ?? '');
     const l = parseNumber(cells[layout.low] ?? '');
     const c = parseNumber(cells[layout.close] ?? '');
-    if (!Number.isFinite(stamp) || !Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(c)) continue;
+    if (!Number.isFinite(stamp) || !Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(c)) {
+      skipped++;
+      continue;
+    }
+    if (!zoneSample) {
+      zoneSample = (layout.dateColumn !== undefined ? cells[layout.dateColumn] : cells[0]) ?? '';
+    }
+    // Vela imposible: el máximo no puede ser menor que el mínimo ni quedar por dentro.
+    if (h < l || h < Math.max(o, c) || l > Math.min(o, c)) invalid++;
 
     times.push(stamp);
     opens.push(o);
@@ -257,7 +351,6 @@ export function parseCsv(text: string, filename: string): Parsed {
     volumes.push(layout.volume >= 0 ? parseNumber(cells[layout.volume] ?? '') || 0 : 0);
 
     if (times.length > 20_000_000) throw new Error('El archivo es demasiado grande.');
-    void maxColumns;
   }
 
   if (times.length === 0) throw new Error('No hay velas válidas en el archivo.');
@@ -316,6 +409,19 @@ export function parseCsv(text: string, filename: string): Parsed {
     from: trimmed.time[0],
     to: trimmed.time[kept - 1],
     columns: trimmed,
+    quality: {
+      gaps: countGaps(trimmed),
+      duplicates: times.length - kept,
+      invalid,
+      outOfOrder: !sorted,
+      skipped,
+    },
+    meta: {
+      delimiter: sep === '\t' ? 'tabulador' : sep,
+      hasHeader,
+      source: hasHeader ? detectSource(headerCells) : 'CSV',
+      timezone: describeZone(zoneSample),
+    },
   };
 }
 
