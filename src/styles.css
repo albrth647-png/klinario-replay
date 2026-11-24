@@ -188,6 +188,39 @@ dialog#lib {
 dialog#ops::backdrop,
 dialog#lib::backdrop { background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(3px); }
 
+.corporate { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+.corp-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.corp-form select, .corp-form input, .corp-form button {
+  min-width: 0;
+  padding: 9px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-size: 12px;
+}
+.corp-form button { grid-column: 1 / -1; }
+.corp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.corp-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.corp-list button {
+  border: 0;
+  background: transparent;
+  color: var(--down);
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
 .lib { display: flex; flex-direction: column; overflow-y: auto; padding: 4px 10px 10px; gap: 6px; }
 
 .lib-item {

@@ -1,6 +1,11 @@
 import type { Columns, Quality } from './csv';
 import { isInstrumentSpec, normalizeSpec, type InstrumentSpec } from './instruments';
 
+export type CorporateAction =
+  | { id: string; type: 'split'; date: number; ratio: number }
+  | { id: string; type: 'dividend'; date: number; amount: number }
+  | { id: string; type: 'rollover'; date: number; adjustment: number };
+
 export type DatasetRecord = {
   symbol: string;
   timeframe: string;
@@ -17,6 +22,8 @@ export type DatasetRecord = {
   timezone?: string;
   /** Clase de activo deducida del nombre. */
   assetClass?: string;
+  /** Ajustes corporativos aplicados a las velas al importar. */
+  adjustments?: CorporateAction[];
 };
 
 export type TradeRecord = {

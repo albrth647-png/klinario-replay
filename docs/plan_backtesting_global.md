@@ -42,7 +42,7 @@ Cualquier fase que altere ese +213,04 (con multiplicador 1) es un fallo.
 | 4 | Sesiones y calendarios (RTH, pausas, DST, 24/7) | remuestreo, `createChart` | **Alto** | **hecha y verificada** |
 | 5 | MFE/MAE por operación | `TradeRecord` + diario | Bajo | **hecha y verificada** |
 | 6 | Cartera multi-mercado + conversión de divisa | arquitectura | **Alto** | **hecha y verificada (base)** |
-| 7 | Splits, dividendos y rollover de futuros | importación | Alto | pendiente |
+| 7 | Splits, dividendos y rollover de futuros | importación | Alto | **hecha y verificada** |
 | 8 | Escenarios, semilla y examen B2B | capa nueva + export/import | Bajo | pendiente |
 
 ### Por qué este orden
@@ -236,6 +236,40 @@ Con cuenta en USD y todas las tasas en 1, el resultado es **idéntico** al anter
 - Suite completa en verde (33 comprobaciones, 0 fallos).
 - Build TypeScript/Vite correcto.
 - Cero errores de consola.
+
+## Fase 7 · Splits, dividendos y rollover (detalle) — hecha
+
+**Qué entró**
+
+- Tipo `CorporateAction` con tres variantes: `split` (ratio), `dividend` (importe) y
+  `rollover` (salto de precio).
+- `DatasetRecord.adjustments` guarda la lista exacta de ajustes aplicados a cada dataset.
+- Panel **Ajustes corporativos** en la biblioteca: tipo, fecha y valor; lista de pendientes
+  con opción de quitar.
+- Los ajustes se aplican **al próximo archivo importado** y solo si el usuario los añade.
+- Al importar, las velas anteriores a la fecha del evento se ajustan:
+  - split: divide precios por el ratio y multiplica volumen;
+  - dividendo: resta el importe a los precios previos;
+  - rollover: suma el salto a los precios previos.
+- Si un ajuste deja precios en cero o negativos, la importación falla con un aviso claro.
+- La biblioteca muestra cuántos ajustes tiene cada activo.
+
+**Invariante**
+
+Sin ajustes pendientes no se toca ninguna vela: el resultado es idéntico al anterior
+(incluido el +213,04 de referencia).
+
+**Limitaciones actuales**
+
+- Los ajustes se aplican en la importación, no retroactivamente a datasets ya guardados.
+- El rollover se introduce como salto de precio manual, no se descarga del proveedor.
+
+**Verificado**
+
+- Suite completa en verde (33 comprobaciones, 0 fallos).
+- Split 2:1 sobre CSV de prueba: primera vela 100,1 → 50,05 y ajuste registrado.
+- Split + dividendo + rollover combinados: 100,1 → 49,55 y los tres ajustes registrados.
+- Cero errores de consola en 390×844.
 
 ## Anexo · Riesgos comerciales (contexto, no implementación)
 

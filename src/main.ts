@@ -4,7 +4,8 @@ import { PaperExecutionAdapter } from '@tradecanvas/chart';
 import type { FillEvent, OHLCBar, SymbolInfo, TimeFrame, TradingPosition } from '@tradecanvas/chart';
 import { toBars, type Parsed, type Quality } from './data/csv';
 import * as store from './data/db';
-import type { TradeRecord } from './data/db';
+import type { CorporateAction, TradeRecord } from './data/db';
+import { applyCorporateActions } from './data/corporate';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import {
   applyCosts,
@@ -41,6 +42,7 @@ const el = {
   lib: document.getElementById('lib') as HTMLDialogElement,
   libClose: document.getElementById('libClose') as HTMLButtonElement,
   libList: document.getElementById('libList') as HTMLElement,
+  corporate: document.getElementById('corporate') as HTMLElement,
   libNote: document.getElementById('libNote') as HTMLElement,
   libImport: document.getElementById('libImport') as HTMLButtonElement,
   libWipe: document.getElementById('libWipe') as HTMLButtonElement,
@@ -62,6 +64,8 @@ let instrument: InstrumentSpec | null = null;
 let accountCurrency = 'USD';
 /** Tipos de cambio a la moneda de la cuenta. */
 const fxRates: Record<string, number> = {};
+/** Ajustes corporativos que se aplicarán al próximo archivo importado. */
+let pendingCorporate: CorporateAction[] = [];
 
 /** Capitales iniciales que ofrece el diario. */
 const CAPITALS = [50, 100, 200, 500, 1_000, 5_000, 10_000] as const;
@@ -146,8 +150,10 @@ async function importFiles(files: FileList): Promise<void> {
       const label = total > 1 ? ` (${i + 1}/${total})` : '';
       showProgress(`Leyendo ${file.name}${label}…`);
       let parsed: Parsed;
+      const actions = saved === 0 && pendingCorporate.length > 0 ? pendingCorporate : [];
       try {
         parsed = await parseFile(file);
+        if (actions.length > 0) parsed = applyCorporateActions(parsed, actions);
       } catch (error) {
         failures.push(`${file.name}: ${error instanceof Error ? error.message : 'error'}`);
         continue;
@@ -165,9 +171,14 @@ async function importFiles(files: FileList): Promise<void> {
         source: parsed.meta.source,
         timezone: parsed.meta.timezone,
         assetClass: inferInstrument(parsed.symbol).assetClass,
+        adjustments: actions.length > 0 ? actions : undefined,
       };
       await store.saveDataset(record);
       saved++;
+      if (actions.length > 0) {
+        pendingCorporate = [];
+        await store.setMeta('pendingCorporate', []);
+      }
       importedQuality.push(parsed.quality);
       importedSource = importedSource ? importedSource : parsed.meta.source;
       if (record.count > largestCount) {
@@ -659,7 +670,79 @@ function mb(bytes: number): string {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+function corporateLabel(action: CorporateAction): string {
+  const date = new Date(action.date).toISOString().slice(0, 10);
+  if (action.type === 'split') return `Split ${action.ratio}:1 · ${date}`;
+  if (action.type === 'dividend') return `Dividendo ${action.amount} · ${date}`;
+  return `Rollover ${action.adjustment > 0 ? '+' : ''}${action.adjustment} · ${date}`;
+}
+
+function renderCorporate(): void {
+  el.corporate.innerHTML = `<p class="open-note">Ajustes corporativos · opcional</p>
+    <div class="corp-form">
+      <select id="corpType" aria-label="Tipo de ajuste">
+        <option value="split">Split</option>
+        <option value="dividend">Dividendo</option>
+        <option value="rollover">Rollover</option>
+      </select>
+      <input id="corpDate" type="date" aria-label="Fecha del ajuste">
+      <input id="corpValue" inputmode="decimal" placeholder="ratio / importe / salto" aria-label="Valor del ajuste">
+      <button id="corpAdd" type="button" class="ghost">Añadir</button>
+    </div>
+    <p class="spec-hint">Se aplican al próximo archivo que importes. Split: ratio (2 = 2:1). Dividendo: importe por acción. Rollover: salto de precio entre contratos.</p>
+    ${pendingCorporate.length > 0 ? `<ul class="corp-list">${pendingCorporate.map((a) => `<li><span>${corporateLabel(a)}</span><button type="button" data-corp-del="${a.id}" aria-label="Quitar ${corporateLabel(a)}">×</button></li>`).join('')}</ul>` : ''}`;
+}
+
+function onCorporateClick(event: Event): void {
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
+  const removeId = target.dataset.corpDel;
+  if (removeId) {
+    pendingCorporate = pendingCorporate.filter((a) => a.id !== removeId);
+    void store.setMeta('pendingCorporate', pendingCorporate).then(() => renderCorporate());
+    return;
+  }
+  if (target.id !== 'corpAdd') return;
+
+  const type = (document.getElementById('corpType') as HTMLSelectElement | null)?.value;
+  const dateText = (document.getElementById('corpDate') as HTMLInputElement | null)?.value ?? '';
+  const rawValue = (document.getElementById('corpValue') as HTMLInputElement | null)?.value ?? '';
+  const value = Number.parseFloat(rawValue.replace(',', '.'));
+  const date = Date.parse(`${dateText}T00:00:00Z`);
+  if (!type || !Number.isFinite(date)) {
+    toast('Indica una fecha válida para el ajuste.');
+    return;
+  }
+  if (!Number.isFinite(value)) {
+    toast('Indica un valor numérico para el ajuste.');
+    return;
+  }
+  if (type === 'split' && value <= 0) {
+    toast('El ratio del split debe ser mayor que 0.');
+    return;
+  }
+  if (type === 'dividend' && value < 0) {
+    toast('El dividendo no puede ser negativo.');
+    return;
+  }
+  if (type === 'rollover' && value === 0) {
+    toast('El salto del rollover no puede ser 0.');
+    return;
+  }
+
+  const id = `crp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const action: CorporateAction =
+    type === 'split'
+      ? { id, type: 'split', date, ratio: value }
+      : type === 'dividend'
+        ? { id, type: 'dividend', date, amount: value }
+        : { id, type: 'rollover', date, adjustment: value };
+  pendingCorporate = [...pendingCorporate, action];
+  void store.setMeta('pendingCorporate', pendingCorporate).then(() => renderCorporate());
+}
+
 async function renderLibrary(): Promise<void> {
+  renderCorporate();
   const list = await store.listDatasets();
   if (list.length === 0) {
     el.libList.innerHTML = '<p class="empty-note">Todavía no has importado ningún activo.</p>';
@@ -669,11 +752,14 @@ async function renderLibrary(): Promise<void> {
         const active = d.symbol === dataset?.symbol ? ' active' : '';
         const cls = assetClassLabel(inferInstrument(d.symbol).assetClass);
         const issues = d.quality ? qualityNote(d.quality).replace(/^ · /, '') : '';
+        const adj = d.adjustments?.length
+          ? ` · ${d.adjustments.length} ajuste${d.adjustments.length === 1 ? '' : 's'}`
+          : '';
         return `<div class="lib-item${active}">
           <button class="lib-main" data-sym="${d.symbol}">
             <b>${d.symbol}</b>
             <span>${d.count.toLocaleString('es-ES')} velas ${tfLabel(d.timeframe)} · ${cls} · ${formatDate(d.from)} → ${formatDate(d.to)}</span>
-            <span>${d.source ?? 'CSV'} · ${d.timezone ?? 'UTC'}${issues ? ` · <em class="lib-warn">${issues}</em>` : ''}</span>
+            <span>${d.source ?? 'CSV'} · ${d.timezone ?? 'UTC'}${adj}${issues ? ` · <em class="lib-warn">${issues}</em>` : ''}</span>
           </button>
           <button class="lib-del" data-del="${d.symbol}" aria-label="Borrar ${d.symbol}">
             <svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
@@ -767,6 +853,7 @@ async function boot(): Promise<void> {
     void renderLibrary();
   });
   el.libClose.addEventListener('click', () => el.lib.close());
+  el.corporate.addEventListener('click', onCorporateClick);
   el.libImport.addEventListener('click', () => {
     el.lib.close();
     el.file.click();
@@ -828,6 +915,8 @@ async function boot(): Promise<void> {
       if (typeof v === 'number' && Number.isFinite(v) && v > 0) fxRates[k] = v;
     }
   }
+  const storedPending = await store.getMeta<CorporateAction[]>('pendingCorporate');
+  if (Array.isArray(storedPending)) pendingCorporate = storedPending;
 
   const active = await store.getMeta<string>('active');
   const datasets = await store.listDatasets();
