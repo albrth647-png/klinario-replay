@@ -38,6 +38,10 @@ export type TradeRecord = {
   mfe?: number;
   /** Máxima pérdida latente durante la operación (magnitud, divisa de la cuenta). */
   mae?: number;
+  /** Divisa del instrumento en que se midieron los precios. */
+  currency?: string;
+  /** Tipo de cambio aplicado a la moneda de la cuenta al cerrar. */
+  fxRate?: number;
   risk: number;
   r: number | null;
   openedAt: number;

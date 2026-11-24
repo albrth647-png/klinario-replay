@@ -58,6 +58,10 @@ let markPrice = 0;
 let lastJournalPaint = 0;
 /** Ficha del activo abierto. Neutra hasta que se edite (fase 2 en adelante). */
 let instrument: InstrumentSpec | null = null;
+/** Moneda de la cuenta (cartera). Por defecto USD. */
+let accountCurrency = 'USD';
+/** Tipos de cambio a la moneda de la cuenta. */
+const fxRates: Record<string, number> = {};
 
 /** Capitales iniciales que ofrece el diario. */
 const CAPITALS = [50, 100, 200, 500, 1_000, 5_000, 10_000] as const;
@@ -69,6 +73,12 @@ type OpenPosition = { id: string; entry: number; sl?: number; tp?: number; quant
 const openPositions = new Map<string, OpenPosition>();
 /** Ids ya anotados, para no duplicar si llega un segundo fill del mismo cierre. */
 const loggedPositions = new Set<string>();
+
+function fxRateToAccount(currency?: string): number {
+  if (!currency || currency === accountCurrency) return 1;
+  const rate = fxRates[currency];
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : 1;
+}
 
 function toast(message: string): void {
   el.toast.textContent = message;
@@ -446,6 +456,8 @@ async function onFill(event: FillEvent): Promise<void> {
     r: risk > 0 ? pnl / risk : null,
     mfe: position.mfe,
     mae: position.mae,
+    currency: spec?.currency,
+    fxRate: fxRateToAccount(spec?.currency),
     openedAt: position.openedAt,
     closedAt: event.time,
     reason: event.reason ?? 'close',
@@ -576,6 +588,25 @@ async function renderJournal(): Promise<void> {
     statCard('Mejor racha', String(s.maxStreak)),
   ].join('');
 
+  // Cartera multi-mercado: moneda de la cuenta y tipos de cambio.
+  const currencies = new Set<string>();
+  for (const t of trades) if (t.currency) currencies.add(t.currency);
+  if (instrument?.currency) currencies.add(instrument.currency);
+  if (!currencies.has(accountCurrency)) currencies.add(accountCurrency);
+  const accountOptions = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'AUD', 'CAD', 'NZD']
+    .map((c) => `<option value="${c}"${c === accountCurrency ? ' selected' : ''}>${c}</option>`)
+    .join('');
+  const portfolioHtml = `<div class="portfolio">
+    <label><span>Cuenta</span><select data-portfolio="account">${accountOptions}</select></label>
+    ${[...currencies]
+      .filter((c) => c !== accountCurrency)
+      .map(
+        (c) =>
+          `<label><span>${c}→${accountCurrency}</span><input data-fx="${c}" inputmode="decimal" value="${fxRates[c] ?? 1}"></label>`,
+      )
+      .join('')}
+  </div>`;
+
   // Lo que el gráfico tiene abierto ahora mismo: así no parece que «no se anotó».
   const live = widget?.getChart()?.getPositions() ?? [];
   const openHtml = live.length
@@ -594,13 +625,14 @@ async function renderJournal(): Promise<void> {
     : '';
 
   if (trades.length === 0) {
-    el.tradeList.innerHTML = `${openHtml}<p class="empty-note">${
+    el.tradeList.innerHTML = `${portfolioHtml}${openHtml}<p class="empty-note">${
       live.length ? 'Cierra la operación para que quede en el diario.' : 'Todavía no hay operaciones cerradas.'
     }</p>`;
     return;
   }
 
   el.tradeList.innerHTML =
+    portfolioHtml +
     openHtml +
     trades
       .slice()
@@ -689,6 +721,24 @@ async function removeDataset(symbol: string): Promise<void> {
 
 /* --------------------------------- arranque ------------------------------- */
 
+function onPortfolioEvent(event: Event): void {
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
+  if ((target as HTMLElement).dataset.portfolio === 'account') {
+    accountCurrency = (target as HTMLSelectElement).value || accountCurrency;
+    void store.setMeta('accountCurrency', accountCurrency).then(() => void renderJournal());
+    return;
+  }
+  const currency = (target as HTMLElement).dataset.fx;
+  if (currency) {
+    const value = Number.parseFloat(((target as HTMLInputElement).value ?? '').replace(',', '.'));
+    if (Number.isFinite(value) && value > 0) {
+      fxRates[currency] = value;
+      void store.setMeta('fxRates', fxRates).then(() => void renderJournal());
+    }
+  }
+}
+
 async function setupNativeShell(): Promise<void> {
   const capacitor = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
   if (!capacitor?.isNativePlatform?.()) return;
@@ -741,6 +791,8 @@ async function boot(): Promise<void> {
     void store.setMeta('capital', capital).then(() => renderJournal());
   });
   el.sheetClose.addEventListener('click', () => el.sheet.close());
+  el.tradeList.addEventListener('change', onPortfolioEvent);
+  el.tradeList.addEventListener('input', onPortfolioEvent);
 
   el.wipe.addEventListener('click', async () => {
     if (!window.confirm('¿Borrar todo el diario de operaciones?')) return;
@@ -768,6 +820,14 @@ async function boot(): Promise<void> {
   await refreshBadge();
   const storedCapital = await store.getMeta<number>('capital');
   if (typeof storedCapital === 'number' && storedCapital > 0) capital = storedCapital;
+  const storedAccountCurrency = await store.getMeta<string>('accountCurrency');
+  if (typeof storedAccountCurrency === 'string' && storedAccountCurrency) accountCurrency = storedAccountCurrency;
+  const storedFxRates = await store.getMeta<Record<string, number>>('fxRates');
+  if (storedFxRates && typeof storedFxRates === 'object') {
+    for (const [k, v] of Object.entries(storedFxRates)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) fxRates[k] = v;
+    }
+  }
 
   const active = await store.getMeta<string>('active');
   const datasets = await store.listDatasets();

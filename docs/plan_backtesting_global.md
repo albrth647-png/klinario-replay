@@ -41,7 +41,7 @@ Cualquier fase que altere ese +213,04 (con multiplicador 1) es un fallo.
 | 3 | Importador universal + calidad de datos (formato, tz, activo, clase, huecos) | `csv.ts`, worker, biblioteca | Medio | **hecha y verificada** |
 | 4 | Sesiones y calendarios (RTH, pausas, DST, 24/7) | remuestreo, `createChart` | **Alto** | **hecha y verificada** |
 | 5 | MFE/MAE por operación | `TradeRecord` + diario | Bajo | **hecha y verificada** |
-| 6 | Cartera multi-mercado + conversión de divisa | arquitectura | **Alto** | pendiente |
+| 6 | Cartera multi-mercado + conversión de divisa | arquitectura | **Alto** | **hecha y verificada (base)** |
 | 7 | Splits, dividendos y rollover de futuros | importación | Alto | pendiente |
 | 8 | Escenarios, semilla y examen B2B | capa nueva + export/import | Bajo | pendiente |
 
@@ -207,6 +207,34 @@ Sin posiciones abiertas ni replay no se altera nada; los diarios antiguos siguen
 - Suite completa en verde (33 comprobaciones, 0 fallos).
 - Prueba con datos crecientes: operación cerrada con MFE/MAE registrados y coherentes con el
   movimiento del precio.
+- Cero errores de consola.
+
+## Fase 6 · Cartera multi-mercado y conversión de divisa (detalle) — base hecha
+
+**Qué entró**
+
+- `TradeRecord` gana `currency` (divisa del instrumento) y `fxRate` (tipo de cambio a la
+  moneda de la cuenta al cerrar).
+- Cartera: moneda de la cuenta (`accountCurrency`, por defecto USD) y tipos de cambio
+  (`fxRates`) persistidos en `meta`.
+- Selector de moneda de la cuenta y entradas de tipo de cambio en el Diario.
+- Las estadísticas (neto, ganancia/pérdida bruta, costes) convierten cada operación a la
+  moneda de la cuenta usando su `fxRate`.
+- El diario ya acumula operaciones de varios activos sin borrarlas al cambiar de activo.
+
+**Pendiente / alcance futuro**
+
+- Conversión automática de histórico y re-cálculo de equity por divisa.
+- Desglose por activo y por divisa en las estadísticas.
+
+**Invariante**
+
+Con cuenta en USD y todas las tasas en 1, el resultado es **idéntico** al anterior.
+
+**Verificado**
+
+- Suite completa en verde (33 comprobaciones, 0 fallos).
+- Build TypeScript/Vite correcto.
 - Cero errores de consola.
 
 ## Anexo · Riesgos comerciales (contexto, no implementación)

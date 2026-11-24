@@ -23,12 +23,14 @@ export type Stats = {
 };
 
 export function computeStats(trades: TradeRecord[], capital = 0): Stats {
-  const wins = trades.filter((t) => t.pnl > 0);
-  const losses = trades.filter((t) => t.pnl < 0);
-  const grossWin = wins.reduce((sum, t) => sum + t.pnl, 0);
-  const grossLoss = Math.abs(losses.reduce((sum, t) => sum + t.pnl, 0));
-  const net = trades.reduce((sum, t) => sum + t.pnl, 0);
-  const fees = trades.reduce((sum, t) => sum + (t.fees ?? 0), 0);
+  const rateOf = (t: TradeRecord) => (typeof t.fxRate === 'number' && Number.isFinite(t.fxRate) && t.fxRate > 0 ? t.fxRate : 1);
+  const pnlOf = (t: TradeRecord) => t.pnl * rateOf(t);
+  const wins = trades.filter((t) => pnlOf(t) > 0);
+  const losses = trades.filter((t) => pnlOf(t) < 0);
+  const grossWin = wins.reduce((sum, t) => sum + pnlOf(t), 0);
+  const grossLoss = Math.abs(losses.reduce((sum, t) => sum + pnlOf(t), 0));
+  const net = trades.reduce((sum, t) => sum + pnlOf(t), 0);
+  const fees = trades.reduce((sum, t) => sum + (t.fees ?? 0) * rateOf(t), 0);
   const withR = trades.filter((t) => t.r !== null && Number.isFinite(t.r));
   const rTotal = withR.reduce((sum, t) => sum + (t.r as number), 0);
 
