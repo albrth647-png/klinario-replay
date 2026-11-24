@@ -63,7 +63,7 @@ let instrument: InstrumentSpec | null = null;
 const CAPITALS = [50, 100, 200, 500, 1_000, 5_000, 10_000] as const;
 let capital = 1_000;
 
-type OpenPosition = { id: string; entry: number; sl?: number; tp?: number; quantity: number; side: 'buy' | 'sell'; openedAt: number };
+type OpenPosition = { id: string; entry: number; sl?: number; tp?: number; quantity: number; side: 'buy' | 'sell'; openedAt: number; mfe: number; mae: number };
 
 /** Posiciones vivas por id: el gráfico puede tener más de una abierta a la vez. */
 const openPositions = new Map<string, OpenPosition>();
@@ -341,6 +341,17 @@ async function createChart(record: store.DatasetRecord): Promise<void> {
     const data = chart.getData();
     const bar = typeof p?.barIndex === 'number' ? data[p.barIndex] : data[data.length - 1];
     if (bar) markPrice = bar.close;
+    // Excursiones máximas (MFE/MAE) por posición abierta.
+    if (markPrice && openPositions.size > 0) {
+      const multiplier = instrument?.multiplier ?? 1;
+      for (const pos of openPositions.values()) {
+        const qty = pos.quantity || 1;
+        const pnl = (markPrice - pos.entry) * qty * (pos.side === 'buy' ? 1 : -1) * multiplier;
+        if (pnl > pos.mfe) pos.mfe = pnl;
+        const adverse = -pnl;
+        if (adverse > pos.mae) pos.mae = adverse;
+      }
+    }
     if (!el.sheet.open) return;
     const now = performance.now();
     if (now - lastJournalPaint < 400) return;
@@ -385,6 +396,8 @@ async function onFill(event: FillEvent): Promise<void> {
       quantity: event.quantity,
       side: event.side === 'sell' ? 'sell' : 'buy',
       openedAt: event.time,
+      mfe: 0,
+      mae: 0,
     });
     if (el.sheet.open) await renderJournal();
     return;
@@ -400,6 +413,8 @@ async function onFill(event: FillEvent): Promise<void> {
       quantity: event.quantity,
       side: event.side === 'sell' ? 'buy' : 'sell',
       openedAt: event.time,
+      mfe: 0,
+      mae: 0,
     };
   const quantity = position.quantity || event.quantity || 1;
   const spec = instrument;
@@ -429,6 +444,8 @@ async function onFill(event: FillEvent): Promise<void> {
     fees: costs?.fees,
     risk,
     r: risk > 0 ? pnl / risk : null,
+    mfe: position.mfe,
+    mae: position.mae,
     openedAt: position.openedAt,
     closedAt: event.time,
     reason: event.reason ?? 'close',
@@ -592,8 +609,10 @@ async function renderJournal(): Promise<void> {
         const tone = t.pnl >= 0 ? 'pos' : 'neg';
         const r = t.r === null ? '' : ` · ${formatSigned(t.r, 2)}R`;
         const fees = (t.fees ?? 0) > 0 ? ` · costes ${formatMoney(-(t.fees ?? 0))}` : '';
+        const mfe = t.mfe !== undefined ? ` · MFE ${formatSigned(t.mfe)}` : '';
+        const mae = t.mae !== undefined ? ` · MAE ${formatSigned(-(t.mae))}` : '';
         return `<article class="trade">
-        <div><b>${t.side === 'buy' ? 'Compra' : 'Venta'}</b> <span class="meta">${formatPrice(t.entry)} → ${formatPrice(t.exit)}${r}${fees}</span></div>
+        <div><b>${t.side === 'buy' ? 'Compra' : 'Venta'}</b> <span class="meta">${formatPrice(t.entry)} → ${formatPrice(t.exit)}${r}${fees}${mfe}${mae}</span></div>
         <div class="pnl ${tone}">${formatSigned(t.pnl)}</div>
         <span class="tag">${t.reason}</span>
         <span class="meta" style="text-align:right">${formatDate(t.closedAt)}</span>

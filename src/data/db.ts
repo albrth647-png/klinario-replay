@@ -34,6 +34,10 @@ export type TradeRecord = {
   grossPnl?: number;
   /** Spread + deslizamiento + comisiones descontados; ausente en operaciones antiguas. */
   fees?: number;
+  /** Máxima ganancia latente durante la operación (divisa de la cuenta). */
+  mfe?: number;
+  /** Máxima pérdida latente durante la operación (magnitud, divisa de la cuenta). */
+  mae?: number;
   risk: number;
   r: number | null;
   openedAt: number;

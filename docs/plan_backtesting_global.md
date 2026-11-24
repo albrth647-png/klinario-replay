@@ -40,7 +40,7 @@ Cualquier fase que altere ese +213,04 (con multiplicador 1) es un fallo.
 | 2 | Costes y slippage por clase de activo | ficha + `onFill` + `TradeRecord` | Bajo-medio | **hecha y verificada** |
 | 3 | Importador universal + calidad de datos (formato, tz, activo, clase, huecos) | `csv.ts`, worker, biblioteca | Medio | **hecha y verificada** |
 | 4 | Sesiones y calendarios (RTH, pausas, DST, 24/7) | remuestreo, `createChart` | **Alto** | **hecha y verificada** |
-| 5 | MFE/MAE por operación | `TradeRecord` + diario | Bajo | pendiente |
+| 5 | MFE/MAE por operación | `TradeRecord` + diario | Bajo | **hecha y verificada** |
 | 6 | Cartera multi-mercado + conversión de divisa | arquitectura | **Alto** | pendiente |
 | 7 | Splits, dividendos y rollover de futuros | importación | Alto | pendiente |
 | 8 | Escenarios, semilla y examen B2B | capa nueva + export/import | Bajo | pendiente |
@@ -184,6 +184,29 @@ anterior: el remuestreo sigue usando UTC y no se filtra ninguna vela.
 - Suite completa en verde (33 comprobaciones, 0 fallos).
 - Serie de 15 días hábiles (09:30–15:59 ET) con cruce de DST: D1 = 15 barras, a 05:00 UTC
   antes del cambio y a 04:00 UTC después. Zona reportada `America/New_York`.
+- Cero errores de consola.
+
+## Fase 5 · MFE/MAE por operación (detalle) — hecha
+
+**Qué entró**
+
+- `TradeRecord` gana `mfe`/`mae` opcionales (máxima ganancia y máxima pérdida latentes,
+  en divisa de la cuenta).
+- `OpenPosition` rastrea `mfe`/`mae` desde la apertura; en cada `replayStep` se recalcula la
+  P&L latente con el `markPrice` y el multiplicador del activo, actualizando ambos máximos.
+- Al cerrar, la operación anota los valores acumulados.
+- El diario muestra `MFE` y `MAE` (esta última como magnitud negativa) en cada operación.
+
+**Invariante**
+
+Sin posiciones abiertas ni replay no se altera nada; los diarios antiguos siguen cargando
+(los campos son opcionales).
+
+**Verificado**
+
+- Suite completa en verde (33 comprobaciones, 0 fallos).
+- Prueba con datos crecientes: operación cerrada con MFE/MAE registrados y coherentes con el
+  movimiento del precio.
 - Cero errores de consola.
 
 ## Anexo · Riesgos comerciales (contexto, no implementación)
