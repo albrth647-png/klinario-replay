@@ -13,6 +13,7 @@ import {
   inferInstrument,
   normalizeSpec,
   sessionLabel,
+  type InstrumentSession,
   type InstrumentSpec,
 } from './data/instruments';
 import './styles.css';
@@ -244,29 +245,28 @@ function tfLabel(tf: string): string {
   return `${TF_UNITS[match[2]] ?? match[2].toUpperCase()}${match[1]}`;
 }
 
-function createChart(record: store.DatasetRecord): void {
+async function createChart(record: store.DatasetRecord): Promise<void> {
   dataset = record;
   bars = toBars(record.columns);
 
   // Ficha del activo: primero la guardada; si no hay, se infiere y se persiste.
   const inferred = inferInstrument(record.symbol);
-  instrument = inferred;
-  void (async () => {
-    const saved = await store.loadInstrument(record.symbol);
-    if (saved) {
-      instrument = saved;
-      return;
-    }
+  const saved = await store.loadInstrument(record.symbol);
+  if (saved) {
+    instrument = saved;
+  } else {
+    instrument = inferred;
     await store.saveInstrument(inferred);
-  })().then(() => {
-    if (el.sheet.open) void renderJournal();
-  });
+  }
+  const spec = instrument!;
   const info: SymbolInfo = {
     symbol: record.symbol,
     description: record.symbol,
     type: 'forex',
     pricePrecision: 2,
-    currency: 'USD',
+    currency: spec.currency || 'USD',
+    timeZone: spec.timezone,
+    sessions: spec.sessions as SymbolInfo['sessions'],
   };
 
   el.sym.textContent = record.symbol;
@@ -298,6 +298,7 @@ function createChart(record: store.DatasetRecord): void {
   });
 
   widget.setData(bars);
+  widget.getChart().setSymbolInfo(info);
 
   const last = bars[bars.length - 1];
   const from = bars[Math.max(0, bars.length - 460)].time;
@@ -461,25 +462,68 @@ const SPEC_FIELDS: Array<[string, SpecField]> = [
   ['Desliz. (ticks)', 'slippageTicks'],
 ];
 
+const SESSION_PRESETS: Record<string, { session: InstrumentSpec['session']; timezone: string; sessions?: InstrumentSession[] }> = {
+  '24x7': { session: '24x7', timezone: 'UTC', sessions: undefined },
+  'forex': { session: 'forex', timezone: 'UTC', sessions: [{ start: '00:00', end: '23:59', days: [1, 2, 3, 4, 5] }] },
+  'equity-us': { session: 'equity', timezone: 'America/New_York', sessions: [{ start: '09:30', end: '16:00', days: [1, 2, 3, 4, 5] }] },
+  'equity-eu': { session: 'custom', timezone: 'Europe/Berlin', sessions: [{ start: '09:00', end: '17:30', days: [1, 2, 3, 4, 5] }] },
+};
+
+function sessionKeyOf(spec: InstrumentSpec): string {
+  if (!spec.sessions || spec.sessions.length === 0) return '24x7';
+  const s = spec.sessions[0];
+  const key = Object.keys(SESSION_PRESETS).find((k) => {
+    const p = SESSION_PRESETS[k];
+    if (!p.sessions || p.sessions.length === 0) return false;
+    const ps = p.sessions[0];
+    return (
+      p.timezone === spec.timezone &&
+      ps.start === s.start &&
+      ps.end === s.end &&
+      JSON.stringify(ps.days) === JSON.stringify(s.days)
+    );
+  });
+  return key ?? '24x7';
+}
+
 function renderInstrument(): void {
   const spec = instrument;
   if (!spec) {
     el.instrument.innerHTML = '';
     return;
   }
+  const sessionKey = sessionKeyOf(spec);
+  const sessionOptions = [
+    ['24x7', '24/7'],
+    ['forex', '24/5 (forex)'],
+    ['equity-us', 'RTH EE. UU.'],
+    ['equity-eu', 'RTH Europa'],
+  ]
+    .map(([key, label]) => `<option value="${key}"${key === sessionKey ? ' selected' : ''}>${label}</option>`)
+    .join('');
   el.instrument.innerHTML = `<p class="open-note">Instrumento · ${spec.symbol}</p>
     <p class="spec-meta">${assetClassLabel(spec.assetClass)} · ${sessionLabel(spec)} · ${spec.currency}</p>
+    <label class="spec-session"><span>Sesión</span><select data-spec="session">${sessionOptions}</select></label>
     <div class="spec-grid">${SPEC_FIELDS.map(
       ([label, key]) =>
         `<label><span>${label}</span><input data-spec="${key}" inputmode="decimal" value="${spec[key]}" aria-label="${label}"></label>`,
     ).join('')}</div>
-    <p class="spec-hint">Ajusta los valores a tu bróker. Spread, deslizamiento y comisión se descuentan al cerrar.</p>`;
+    <p class="spec-hint">Ajusta los valores a tu bróker. Spread, deslizamiento y comisión se descuentan al cerrar. Cambiar la sesión recarga el gráfico.</p>`;
 }
 
 function onSpecChange(event: Event): void {
-  const input = event.target as HTMLInputElement | null;
-  const key = input?.dataset.spec as SpecField | undefined;
+  const target = event.target as HTMLElement | null;
+  const key = target?.dataset.spec;
   if (!key || !instrument) return;
+  if (key === 'session') {
+    const select = target as HTMLSelectElement;
+    const preset = SESSION_PRESETS[select.value];
+    if (!preset) return;
+    instrument = normalizeSpec({ ...instrument, session: preset.session, timezone: preset.timezone, sessions: preset.sessions });
+    void store.saveInstrument(instrument).then(() => window.location.reload());
+    return;
+  }
+  const input = target as HTMLInputElement;
   const value = Number.parseFloat((input?.value ?? '').replace(',', '.'));
   const required = key === 'tickSize' || key === 'multiplier';
   if (!Number.isFinite(value) || value < 0 || (required && value === 0)) {

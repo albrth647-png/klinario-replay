@@ -17,6 +17,16 @@ export type AssetClass =
   | 'commodity'
   | 'generic';
 
+/** Ventana regular de negociación, horas locales de la zona del activo. */
+export type InstrumentSession = {
+  /** Apertura, `'09:30'`. */
+  start: string;
+  /** Cierre, `'16:00'`; si es menor que `start` cruza medianoche. */
+  end: string;
+  /** Días de la semana en que abre, 0 domingo … 6 sábado. Ausente = todos. */
+  days?: number[];
+};
+
 /** Sesión de negociación. El motor la usará en la fase 4. */
 export type SessionKind = '24x7' | 'forex' | 'equity' | 'custom';
 
@@ -41,6 +51,8 @@ export type InstrumentSpec = {
   session: SessionKind;
   /** Zona IANA del activo. UTC mientras no haya calendario (fase 4). */
   timezone: string;
+  /** Ventanas regulares de negociación en `timezone`. Ausente = 24/7. */
+  sessions?: InstrumentSession[];
   /** Cuándo se guardó la ficha; ausente = recién inferida. */
   updatedAt?: number;
 };
@@ -153,6 +165,9 @@ export function normalizeSpec(raw: InstrumentSpec): InstrumentSpec {
     commissionPerUnit: numberOr(raw.commissionPerUnit, 0, 0),
     slippageTicks: numberOr(raw.slippageTicks, 0, 0),
     currency: typeof raw.currency === 'string' && raw.currency ? raw.currency : 'USD',
+    session: (typeof raw.session === 'string' && raw.session ? raw.session : '24x7') as SessionKind,
+    timezone: typeof raw.timezone === 'string' && raw.timezone ? raw.timezone : 'UTC',
+    sessions: Array.isArray(raw.sessions) ? (raw.sessions as InstrumentSession[]) : undefined,
   };
 }
 
@@ -167,7 +182,8 @@ export function isInstrumentSpec(value: unknown): value is InstrumentSpec {
     typeof spec['multiplier'] === 'number' && spec['multiplier'] > 0 &&
     typeof spec['currency'] === 'string' &&
     typeof spec['session'] === 'string' &&
-    typeof spec['timezone'] === 'string'
+    typeof spec['timezone'] === 'string' &&
+    (spec['sessions'] === undefined || Array.isArray(spec['sessions']))
   );
 }
 

@@ -39,7 +39,7 @@ Cualquier fase que altere ese +213,04 (con multiplicador 1) es un fallo.
 | 1 | Ficha de instrumento (tick, multiplicador, contrato, spread, comisión, sesión, zona) | `instruments.ts`, `db.ts`, diario | Bajo | **hecha y verificada** |
 | 2 | Costes y slippage por clase de activo | ficha + `onFill` + `TradeRecord` | Bajo-medio | **hecha y verificada** |
 | 3 | Importador universal + calidad de datos (formato, tz, activo, clase, huecos) | `csv.ts`, worker, biblioteca | Medio | **hecha y verificada** |
-| 4 | Sesiones y calendarios (RTH, pausas, DST, 24/7) | remuestreo, `createChart` | **Alto** | pendiente |
+| 4 | Sesiones y calendarios (RTH, pausas, DST, 24/7) | remuestreo, `createChart` | **Alto** | **hecha y verificada** |
 | 5 | MFE/MAE por operación | `TradeRecord` + diario | Bajo | pendiente |
 | 6 | Cartera multi-mercado + conversión de divisa | arquitectura | **Alto** | pendiente |
 | 7 | Splits, dividendos y rollover de futuros | importación | Alto | pendiente |
@@ -160,6 +160,31 @@ Con `spread = 0`, `slippageTicks = 0` y comisiones a 0, el resultado es **idént
 - Suite completa en verde, incluido el caso `10:00+02:00 → 08:00 UTC`.
 - Archivo real de 1.049.532 velas: leído igual que antes y con 116 huecos reales señalados.
 - MT5 de prueba: 500 líneas con 1 duplicado, 1 hueco y 1 vela inválida → 499 velas y 1/1/1 avisos.
+
+## Fase 4 · Sesiones y calendarios (detalle) — hecha
+
+**Qué entró**
+
+- `InstrumentSpec` gana `sessions?: InstrumentSession[]` (ventanas `start`/`end` en horas
+  locales con `days`), además de `timezone` (IANA) ya existente.
+- El activo se mapea al `SymbolInfo` del motor (`timeZone` + `sessions`), llamando a
+  `chart.setSymbolInfo(info)` tras crear el gráfico; sin sesiones se mantiene 24/7.
+- Selector en el Diario: **24/7**, **24/5 (forex)**, **RTH EE. UU.** (09:30–16:00 ET) y
+  **RTH Europa** (09:00–17:30 CET). Cambiarla guarda la ficha y recarga el gráfico.
+- El motor hace el resto: días, semanas, meses y barras horarias arrancan a medianoche de la
+  zona, y el DST se resuelve solo porque la zona es IANA.
+
+**Invariante**
+
+Con `sessions` ausente y `timezone = 'UTC'` (valor por defecto) el resultado es **idéntico** al
+anterior: el remuestreo sigue usando UTC y no se filtra ninguna vela.
+
+**Verificado**
+
+- Suite completa en verde (33 comprobaciones, 0 fallos).
+- Serie de 15 días hábiles (09:30–15:59 ET) con cruce de DST: D1 = 15 barras, a 05:00 UTC
+  antes del cambio y a 04:00 UTC después. Zona reportada `America/New_York`.
+- Cero errores de consola.
 
 ## Anexo · Riesgos comerciales (contexto, no implementación)
 
