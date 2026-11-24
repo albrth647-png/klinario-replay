@@ -1,0 +1,250 @@
+import type { Columns } from './csv';
+import { isInstrumentSpec, type InstrumentSpec } from './instruments';
+
+export type DatasetRecord = {
+  symbol: string;
+  timeframe: string;
+  count: number;
+  from: number;
+  to: number;
+  savedAt: number;
+  columns: Columns;
+};
+
+export type TradeRecord = {
+  id?: number;
+  symbol: string;
+  side: 'buy' | 'sell';
+  entry: number;
+  exit: number;
+  stopLoss?: number;
+  takeProfit?: number;
+  quantity: number;
+  pnl: number;
+  risk: number;
+  r: number | null;
+  openedAt: number;
+  closedAt: number;
+  reason: 'stopLoss' | 'takeProfit' | 'close' | 'reverse' | 'order' | 'manual';
+};
+
+const DB_NAME = 'klinario';
+// v2 añade `instruments`; las bases viejas se migran sin tocar `datasets` ni `trades`.
+const DB_VERSION = 2;
+
+let handle: Promise<IDBDatabase> | null = null;
+let migration: Promise<void> | null = null;
+
+export function db(): Promise<IDBDatabase> {
+  if (handle) return handle;
+  handle = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains('datasets')) {
+        database.createObjectStore('datasets', { keyPath: 'symbol' });
+      }
+      if (!database.objectStoreNames.contains('trades')) {
+        const store = database.createObjectStore('trades', { keyPath: 'id', autoIncrement: true });
+        store.createIndex('closedAt', 'closedAt');
+      }
+      if (!database.objectStoreNames.contains('meta')) {
+        database.createObjectStore('meta');
+      }
+      if (!database.objectStoreNames.contains('instruments')) {
+        database.createObjectStore('instruments', { keyPath: 'symbol' });
+      }
+    };
+    request.onsuccess = () => {
+      const database = request.result;
+      // Una sola vez: recoge los datos de la base anterior (si existe) y retírala.
+      // La app no lee hasta que termina, salvo que se atasque (3 s de cortesía).
+      migration ??= Promise.race([
+        migrateLegacy(database),
+        new Promise<void>((done) => window.setTimeout(done, 3000)),
+      ]);
+      void migration.finally(() => resolve(database));
+    };
+    request.onerror = () => reject(request.error);
+  });
+  return handle;
+}
+
+/* ------------------------- migración desde bases viejas ------------------------- */
+
+/** Abre una base sin imponer versión, para poder leer la que dejó una versión anterior. */
+function openRaw(name: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function deleteDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => resolve();
+  });
+}
+
+function readAll<T>(database: IDBDatabase, storeName: string): Promise<T[]> {
+  return new Promise((resolve, reject) => {
+    const request = database.transaction(storeName, 'readonly').objectStore(storeName).getAll();
+    request.onsuccess = () => resolve(request.result as T[]);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function readMeta(database: IDBDatabase): Promise<Array<[IDBValidKey, unknown]>> {
+  return new Promise((resolve, reject) => {
+    const pairs: Array<[IDBValidKey, unknown]> = [];
+    const request = database.transaction('meta', 'readonly').objectStore('meta').openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        resolve(pairs);
+        return;
+      }
+      pairs.push([cursor.key, cursor.value]);
+      cursor.continue();
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function countAll(database: IDBDatabase): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const store = database.transaction('datasets', 'readonly').objectStore('datasets');
+    const request = store.count();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function writeInto(
+  database: IDBDatabase,
+  data: { datasets: DatasetRecord[]; trades: TradeRecord[]; meta: Array<[IDBValidKey, unknown]> },
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(['datasets', 'trades', 'meta'], 'readwrite');
+    const datasets = transaction.objectStore('datasets');
+    const trades = transaction.objectStore('trades');
+    const meta = transaction.objectStore('meta');
+    for (const record of data.datasets) datasets.put(record);
+    for (const record of data.trades) {
+      // Sin id: el store autoincremental asigna uno nuevo.
+      const { id: _id, ...rest } = record;
+      trades.put(rest);
+    }
+    for (const [key, value] of data.meta) meta.put(value, key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+/**
+ * Mueve datasets, diario y preferencias desde cualquier base anterior de la app.
+ * No escribe el nombre antiguo en el código: descubre las bases del origen y se
+ * queda solo con las que tienen el esquema de esta aplicación.
+ */
+async function migrateLegacy(target: IDBDatabase): Promise<void> {
+  const factory = indexedDB as IDBFactory & { databases?: () => Promise<Array<{ name?: string }>> };
+  if (typeof factory.databases !== 'function') return;
+
+  let names: Array<string | undefined>;
+  try {
+    names = (await factory.databases()).map((info) => info.name);
+  } catch {
+    return;
+  }
+
+  for (const name of names) {
+    if (!name || name === DB_NAME) continue;
+    let legacy: IDBDatabase | null = null;
+    try {
+      legacy = await openRaw(name);
+      const stores = legacy.objectStoreNames;
+      if (!stores.contains('datasets') || !stores.contains('trades') || !stores.contains('meta')) {
+        legacy.close();
+        continue;
+      }
+      const [datasets, trades, meta, existing] = await Promise.all([
+        readAll<DatasetRecord>(legacy, 'datasets'),
+        readAll<TradeRecord>(legacy, 'trades'),
+        readMeta(legacy),
+        countAll(target),
+      ]);
+      legacy.close();
+      legacy = null;
+      if (existing === 0) await writeInto(target, { datasets, trades, meta });
+      await deleteDatabase(name);
+    } catch {
+      // Si la base antigua está bloqueada se deja para el siguiente arranque.
+      legacy?.close();
+    }
+  }
+}
+
+function tx<T>(store: 'datasets' | 'trades' | 'meta' | 'instruments', mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+  return db().then(
+    (database) =>
+      new Promise<T>((resolve, reject) => {
+        const transaction = database.transaction(store, mode);
+        const request = run(transaction.objectStore(store));
+        request.onsuccess = () => resolve(request.result as T);
+        request.onerror = () => reject(request.error);
+      }),
+  );
+}
+
+export async function saveDataset(record: DatasetRecord): Promise<void> {
+  // IndexedDB clona las columnas al escribir, así que no hace falta copiarlas antes.
+  await tx('datasets', 'readwrite', (s) => s.put(record));
+}
+
+export async function listDatasets(): Promise<DatasetRecord[]> {
+  const all = await tx<DatasetRecord[]>('datasets', 'readonly', (s) => s.getAll());
+  return all.sort((a, b) => a.symbol.localeCompare(b.symbol));
+}
+
+export async function loadDataset(symbol: string): Promise<DatasetRecord | undefined> {
+  return tx<DatasetRecord | undefined>('datasets', 'readonly', (s) => s.get(symbol));
+}
+
+export async function deleteDataset(symbol: string): Promise<void> {
+  await tx('datasets', 'readwrite', (s) => s.delete(symbol));
+}
+
+export async function addTrade(trade: TradeRecord): Promise<void> {
+  await tx('trades', 'readwrite', (s) => s.add(trade));
+}
+
+export async function listTrades(): Promise<TradeRecord[]> {
+  const all = await tx<TradeRecord[]>('trades', 'readonly', (s) => s.getAll());
+  return all.sort((a, b) => a.closedAt - b.closedAt);
+}
+
+export async function saveInstrument(spec: InstrumentSpec): Promise<void> {
+  await tx('instruments', 'readwrite', (s) => s.put({ ...spec, updatedAt: Date.now() }));
+}
+
+export async function loadInstrument(symbol: string): Promise<InstrumentSpec | undefined> {
+  const spec = await tx<unknown>('instruments', 'readonly', (s) => s.get(symbol));
+  return isInstrumentSpec(spec) ? spec : undefined;
+}
+
+export async function clearTrades(): Promise<void> {
+  await tx('trades', 'readwrite', (s) => s.clear());
+}
+
+export async function getMeta<T>(key: string): Promise<T | undefined> {
+  return tx<T | undefined>('meta', 'readonly', (s) => s.get(key));
+}
+
+export async function setMeta(key: string, value: unknown): Promise<void> {
+  await tx('meta', 'readwrite', (s) => s.put(value, key));
+}

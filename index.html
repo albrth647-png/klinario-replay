@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0e13" />
+    <meta name="description" content="Replay manual, diario de operaciones y 100% local para cualquier mercado" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <title>Klinario Replay</title>
+  </head>
+  <body>
+    <header id="top">
+      <button id="btnLib" class="brand" aria-label="Cambiar de activo">
+        <span class="dot"></span>
+        <div class="who">
+          <strong id="sym">KLINARIO</strong>
+          <span id="sub">todo local · sin conexión</span>
+        </div>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+      </button>
+      <nav>
+        <button id="btnReplay" class="icon" title="Replay manual" aria-label="Replay">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+        </button>
+        <button id="btnOps" class="icon" title="Diario de operaciones" aria-label="Diario">
+          <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="2" /><path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-width="2" /></svg>
+          <b id="opsBadge" hidden>0</b>
+        </button>
+        <button id="btnImport" class="icon" title="Importar CSV" aria-label="Importar CSV">
+          <svg viewBox="0 0 24 24"><path d="M12 3v11m0 0l4-4m-4 4l-4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        </button>
+      </nav>
+    </header>
+
+    <main id="chart"></main>
+
+    <section id="empty" hidden>
+      <div class="card">
+        <h1>Tu gráfico, sin internet</h1>
+        <p>Carga tus archivos <b>.csv.gz</b> o <b>.csv</b>, de uno en uno o varios a la vez. Todo se queda en este dispositivo: nada se sube a ningún servidor.</p>
+        <button id="btnPick" class="primary">Elegir archivos</button>
+        <ul>
+          <li>Se importan una sola vez y quedan guardados en el móvil.</li>
+          <li>Puedes cargar varios activos y cambiar entre ellos desde el nombre.</li>
+          <li>La temporalidad base (M1, M5, H4…) se detecta del propio archivo.</li>
+          <li>SL, TP y entradas siempre a mano.</li>
+        </ul>
+      </div>
+    </section>
+
+    <div id="progress" hidden><span id="progressText">Leyendo…</span><div class="bar"><i></i></div></div>
+
+    <dialog id="ops">
+      <div class="sheet">
+        <header>
+          <h2>Diario</h2>
+          <button id="opsClose" class="icon" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" /></svg>
+          </button>
+        </header>
+        <div id="instrument" class="spec"></div>
+        <div class="capital">
+          <span>Capital inicial</span>
+          <div id="capitalChips" class="capital-chips" role="group" aria-label="Capital inicial"></div>
+        </div>
+        <div id="stats" class="stats"></div>
+        <div id="tradeList" class="trades"></div>
+        <footer>
+          <button id="btnExport" class="ghost">Exportar JSON</button>
+          <button id="btnWipe" class="ghost danger">Borrar diario</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <dialog id="lib">
+      <div class="sheet">
+        <header>
+          <h2>Activos</h2>
+          <button id="libClose" class="icon" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" /></svg>
+          </button>
+        </header>
+        <p id="libNote" class="empty-note"></p>
+        <div id="libList" class="lib"></div>
+        <footer>
+          <button id="libImport" class="ghost">Importar archivos</button>
+          <button id="libWipe" class="ghost danger">Vaciar todo</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <input id="file" type="file" accept=".csv,.gz,application/gzip,text/csv,text/plain" multiple hidden />
+    <div id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
