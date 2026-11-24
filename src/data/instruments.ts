@@ -29,10 +29,14 @@ export type InstrumentSpec = {
   multiplier: number;
   /** Cantidad mínima operable. */
   minQuantity: number;
-  /** Coste en precio por operación. Se aplicará en la fase 2. */
+  /** Spread total compra/venta en precio. Se reparte mitad en la entrada y mitad en la salida. */
   spread: number;
-  /** Comisión por operación en divisa de la cuenta. Se aplicará en la fase 2. */
+  /** Comisión fija por lado, en divisa de la cuenta. */
   commission: number;
+  /** Comisión por unidad de cantidad y lado. */
+  commissionPerUnit: number;
+  /** Deslizamiento adverso por lado, en ticks. */
+  slippageTicks: number;
   currency: string;
   session: SessionKind;
   /** Zona IANA del activo. UTC mientras no haya calendario (fase 4). */
@@ -46,6 +50,8 @@ const DEFAULTS = {
   minQuantity: 0.01,
   spread: 0,
   commission: 0,
+  commissionPerUnit: 0,
+  slippageTicks: 0,
   currency: 'USD',
   session: '24x7',
   timezone: 'UTC',
@@ -131,6 +137,25 @@ export function inferInstrument(rawSymbol: string): InstrumentSpec {
   return base;
 }
 
+function numberOr(value: unknown, fallback: number, min: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min ? value : fallback;
+}
+
+/** Rellena los campos que no existían en fichas guardadas por versiones anteriores. */
+export function normalizeSpec(raw: InstrumentSpec): InstrumentSpec {
+  return {
+    ...raw,
+    tickSize: numberOr(raw.tickSize, 0.01, Number.MIN_VALUE),
+    multiplier: numberOr(raw.multiplier, 1, Number.MIN_VALUE),
+    minQuantity: numberOr(raw.minQuantity, 0.01, 0),
+    spread: numberOr(raw.spread, 0, 0),
+    commission: numberOr(raw.commission, 0, 0),
+    commissionPerUnit: numberOr(raw.commissionPerUnit, 0, 0),
+    slippageTicks: numberOr(raw.slippageTicks, 0, 0),
+    currency: typeof raw.currency === 'string' && raw.currency ? raw.currency : 'USD',
+  };
+}
+
 /** Valida una ficha leída de IndexedDB antes de confiar en ella. */
 export function isInstrumentSpec(value: unknown): value is InstrumentSpec {
   if (typeof value !== 'object' || value === null) return false;
@@ -144,6 +169,54 @@ export function isInstrumentSpec(value: unknown): value is InstrumentSpec {
     typeof spec['session'] === 'string' &&
     typeof spec['timezone'] === 'string'
   );
+}
+
+/** Coste de una operación ya cerrada, separado por concepto. */
+export type ExecutionCosts = {
+  entry: number;
+  exit: number;
+  gross: number;
+  spreadCost: number;
+  commissionCost: number;
+  fees: number;
+  pnl: number;
+};
+
+/** ¿La ficha tiene algún coste configurado? A coste cero el resultado no debe cambiar. */
+export function hasCosts(spec: InstrumentSpec): boolean {
+  return spec.spread > 0 || spec.commission > 0 || spec.commissionPerUnit > 0 || spec.slippageTicks > 0;
+}
+
+/**
+ * Aplica spread, deslizamiento y comisiones a una operación cerrada.
+ * El spread se reparte entre los dos lados y siempre va en contra del trader;
+ * la comisión se cobra por lado (entrada y salida).
+ */
+export function applyCosts(input: {
+  side: 'buy' | 'sell';
+  entry: number;
+  exit: number;
+  quantity: number;
+  spec: InstrumentSpec;
+}): ExecutionCosts {
+  const { side, entry, exit, quantity, spec } = input;
+  const perSide = spec.spread / 2 + spec.slippageTicks * spec.tickSize;
+  const direction = side === 'buy' ? 1 : -1;
+  const entryNet = entry + perSide * direction;
+  const exitNet = exit - perSide * direction;
+  const gross = (exitNet - entryNet) * quantity * spec.multiplier;
+  const spreadCost = (Math.abs(entryNet - entry) + Math.abs(exitNet - exit)) * quantity * spec.multiplier;
+  const commissionCost = (spec.commission + spec.commissionPerUnit * quantity) * 2;
+
+  return {
+    entry: entryNet,
+    exit: exitNet,
+    gross,
+    spreadCost,
+    commissionCost,
+    fees: spreadCost + commissionCost,
+    pnl: gross - commissionCost,
+  };
 }
 
 const CLASS_LABELS: Record<AssetClass, string> = {

@@ -1,0 +1,141 @@
+# Plan · Backtesting global (Klinario Replay)
+
+> Estado: activo · Última revisión: 24/11/2026
+> Producto: **Klinario Replay** · appId `com.albrth.klinario` · distribución por GitHub
+> Objetivo: que el replay sirva para **cualquier mercado** (forex, índices, cripto, acciones,
+> futuros, materias primas y sintéticos), con cifras honestas y sin romper lo que ya funciona.
+
+## Regla base
+
+Cada fase entra con **valores neutros**: `multiplier = 1`, `spread = 0`, `commission = 0`,
+`session = '24x7'`, `timezone = 'UTC'`. Con eso, los datos actuales deben dar **exactamente los
+mismos números** que hoy. Si una fase mueve un resultado del backtest actual, está mal hecha.
+
+## Línea base (referencia de la Fase 0)
+
+Archivo `FX-Vol-20.csv.gz` (M1, 1.049.532 velas), medido antes de empezar:
+
+| TF | Velas | | TF | Velas |
+|---|---|---|---|---|
+| M1 | 1.049.532 | | H2 | 8.760 |
+| M3 | 349.895 | | H3 | 5.840 |
+| M5 | 209.936 | | H4 | 4.381 |
+| M10 | 104.978 | | H6 | 2.921 |
+| M15 | 70.015 | | H8 | 2.191 |
+| M30 | 35.010 | | H12 | 1.461 |
+| M45 | 23.341 | | D1 | 731 |
+| H1 | 17.510 | | W1 | 106 |
+| | | | MO1 | 25 |
+
+Máximo global 123.792,23 · mínimo 90.534,35 · último cierre 113.569,56.
+Cierre manual de referencia: compra a 113.273,50 con salida en 113.486,54 y cantidad 1 → **+213,04**.
+Cualquier fase que altere ese +213,04 (con multiplicador 1) es un fallo.
+
+## Orden de implementación
+
+| # | Fase | Toca | Riesgo | Estado |
+|---|------|------|--------|--------|
+| 0 | Red de seguridad: suite de caracterización y congelar estado | scripts de prueba | — | protocolo manual hecho · suite automatizada pendiente |
+| 1 | Ficha de instrumento (tick, multiplicador, contrato, spread, comisión, sesión, zona) | `instruments.ts`, `db.ts`, diario | Bajo | **hecha y verificada** |
+| 2 | Costes y slippage por clase de activo | ficha + `onFill` + `TradeRecord` | Bajo-medio | **hecha y verificada** |
+| 3 | Importador universal + calidad de datos (formato, tz, activo, clase, huecos) | `csv.ts`, worker | Medio | pendiente |
+| 4 | Sesiones y calendarios (RTH, pausas, DST, 24/7) | remuestreo, `createChart` | **Alto** | pendiente |
+| 5 | MFE/MAE por operación | `TradeRecord` + diario | Bajo | pendiente |
+| 6 | Cartera multi-mercado + conversión de divisa | arquitectura | **Alto** | pendiente |
+| 7 | Splits, dividendos y rollover de futuros | importación | Alto | pendiente |
+| 8 | Escenarios, semilla y examen B2B | capa nueva + export/import | Bajo | pendiente |
+
+### Por qué este orden
+
+1. **Ficha primero**: costes, sesiones, MFE y cartera cuelgan de ella.
+2. **Costes antes que sesiones**: no tocan el remuestreo, así que el riesgo es mínimo y las cifras
+   se vuelven honestas antes de ampliar mercados.
+3. **Importador antes que calendario**: su detección de zona horaria y clase de activo es la
+   entrada que necesita el calendario.
+4. **Sesiones después**: es la única fase que puede mover las velas. Va sobre ficha y tz ya
+   estables, nunca antes.
+5. **Cartera al final del núcleo**: cambia el supuesto de un `dataset` y un `bars` globales.
+6. **Corporativas y rollover** dependen de ficha + calidad; son transformación de datos.
+7. **Examen B2B** se apoya en diario y MFE/MAE ya estables.
+
+## Reglas para no romper nada
+
+1. **Neutro por defecto** (ver regla base).
+2. **Migración aditiva de IndexedDB**: `DB_VERSION` 1 → 2 crea stores nuevos sin tocar `trades`.
+   Los registros viejos no llevan los campos nuevos y el código los trata como opcionales.
+3. **La fórmula actual es el caso base**: `(salida − entrada) × cantidad` pasa a ser
+   `× multiplier` con `multiplier = 1`.
+4. **Una fase, una rama, un commit, una puerta**: `npm run build` + suite + cero errores de
+   consola. El APK solo se compila cuando el usuario lo autorice.
+5. **Comportamiento por instrumento**, no por un `if` global escondido.
+6. **Nunca** tocar: motor TradeCanvas y su `resampleTimeframes`, las 17 temporalidades, el formato
+   compacto `Float64Array` y la ruta actual de lectura de CSV (se extiende, no se reescribe).
+
+## Puertas de aceptación
+
+Cada fase se da por buena solo si:
+
+- `npm run build` pasa (`tsc --noEmit` incluido).
+- La suite de la Fase 0 sigue en verde: conteos por TF, máximo/mínimo global y el +213,04 de
+  referencia.
+- Un cierre anota **una** operación, sin duplicados, y las posiciones abiertas siguen visibles.
+- Cero errores de consola en la prueba de móvil (390×844).
+- Los diarios antiguos siguen cargando (compatibilidad hacia atrás).
+
+## Fase 1 · Ficha de instrumento (detalle) — hecha
+
+**Qué entra**
+
+- `InstrumentSpec`: clase de activo, `tickSize`, `multiplier`, `minQuantity`, `spread`,
+  `commission`, `currency`, `session`, `timezone`.
+- Inferencia a partir del nombre del activo (sintéticos, forex, índices, cripto, futuros,
+  acciones, materias primas) con `generic` como salida segura.
+- Persistencia en el store `instruments` (IndexedDB v2), conservando los diarios.
+- La P&L y el riesgo usan `multiplier`; con 1 el resultado es idéntico al actual.
+- Tarjeta de solo lectura en el Diario con la ficha del activo. La edición llega después.
+
+**Qué NO entra en esta fase**
+
+- Aplicar spread/comisión (fase 2).
+- Cambiar cómo se agrupan las velas (fase 4).
+- Editar la ficha desde la UI.
+- Tocar el esquema de `TradeRecord`.
+
+**Aceptación**
+
+- El activo actual se detecta como sintético, 24/7, UTC, multiplicador 1.
+- El cierre de referencia sigue dando +213,04.
+- La tarjeta muestra la ficha y no rompe el layout de 390 px.
+
+## Fase 2 · Costes (detalle) — hecha
+
+**Qué entró**
+
+- `spread` total en precio, repartido mitad en la entrada y mitad en la salida, siempre contra el trader.
+- `slippageTicks`: deslizamiento adverso por lado, convertido con el `tickSize` del activo.
+- `commission` fija por lado y `commissionPerUnit` por unidad de cantidad y lado.
+- `applyCosts()` calcula precio neto de entrada y salida, bruto, coste de spread, comisiones y neto.
+- `TradeRecord` gana `fees` y `grossPnl` opcionales: las operaciones antiguas siguen leyéndose.
+- La tarjeta del diario pasa a ser **editable** (tick, multiplicador, lote mínimo, spread, comisión,
+  deslizamiento) y guarda la ficha en el móvil.
+- Nueva tarjeta **Costes** en las estadísticas y detalle de coste en cada operación.
+
+**Invariante**
+
+Con `spread = 0`, `slippageTicks = 0` y comisiones a 0, el resultado es **idéntico** al de antes
+(se conserva la fórmula antigua, sin pasar por el cálculo de costes).
+
+**Verificado**
+
+- Sin costes: operación cerrada con P&L 106,23 = `(salida − entrada) × cantidad` exacto.
+- Con spread 2 y comisión 1 por lado: entrada +1, salida −1, costes 4 y neto = bruto − 2.
+- Multiplicador 10: P&L 544 = `(salida − entrada) × 10` exacto.
+- Ficha persistida tras recargar y cero errores de consola.
+
+## Anexo · Riesgos comerciales (contexto, no implementación)
+
+- No empaquetar históricos de un bróker sin permiso: vender la herramienta, no el dataset.
+- Google Play exige la declaración de funciones financieras y prohíbe apps de opciones binarias:
+  mantener el replay como gráfico con SL/TP, no como apuesta de pago fijo.
+- Nada de marcas de bróker en nombre o icono; y siempre "resultados simulados, no asesoramiento
+  financiero".

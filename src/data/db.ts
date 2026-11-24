@@ -1,5 +1,5 @@
 import type { Columns } from './csv';
-import { isInstrumentSpec, type InstrumentSpec } from './instruments';
+import { isInstrumentSpec, normalizeSpec, type InstrumentSpec } from './instruments';
 
 export type DatasetRecord = {
   symbol: string;
@@ -20,7 +20,12 @@ export type TradeRecord = {
   stopLoss?: number;
   takeProfit?: number;
   quantity: number;
+  /** Resultado neto (incluye costes si la ficha los tiene). */
   pnl: number;
+  /** Resultado antes de comisiones; ausente en operaciones antiguas. */
+  grossPnl?: number;
+  /** Spread + deslizamiento + comisiones descontados; ausente en operaciones antiguas. */
+  fees?: number;
   risk: number;
   r: number | null;
   openedAt: number;
@@ -234,7 +239,7 @@ export async function saveInstrument(spec: InstrumentSpec): Promise<void> {
 
 export async function loadInstrument(symbol: string): Promise<InstrumentSpec | undefined> {
   const spec = await tx<unknown>('instruments', 'readonly', (s) => s.get(symbol));
-  return isInstrumentSpec(spec) ? spec : undefined;
+  return isInstrumentSpec(spec) ? normalizeSpec(spec) : undefined;
 }
 
 export async function clearTrades(): Promise<void> {

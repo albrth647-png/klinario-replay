@@ -9,6 +9,7 @@ export type Stats = {
   equity: number;
   returnPct: number;
   net: number;
+  fees: number;
   grossWin: number;
   grossLoss: number;
   profitFactor: number | null;
@@ -27,6 +28,7 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
   const grossWin = wins.reduce((sum, t) => sum + t.pnl, 0);
   const grossLoss = Math.abs(losses.reduce((sum, t) => sum + t.pnl, 0));
   const net = trades.reduce((sum, t) => sum + t.pnl, 0);
+  const fees = trades.reduce((sum, t) => sum + (t.fees ?? 0), 0);
   const withR = trades.filter((t) => t.r !== null && Number.isFinite(t.r));
   const rTotal = withR.reduce((sum, t) => sum + (t.r as number), 0);
 
@@ -64,6 +66,7 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
     equity: finalEquity,
     returnPct: capital > 0 ? (net / capital) * 100 : 0,
     net,
+    fees,
     grossWin,
     grossLoss,
     profitFactor: grossLoss > 0 ? grossWin / grossLoss : null,

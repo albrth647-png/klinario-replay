@@ -6,7 +6,15 @@ import { toBars, type Parsed } from './data/csv';
 import * as store from './data/db';
 import type { TradeRecord } from './data/db';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
-import { assetClassLabel, inferInstrument, sessionLabel, type InstrumentSpec } from './data/instruments';
+import {
+  applyCosts,
+  assetClassLabel,
+  hasCosts,
+  inferInstrument,
+  normalizeSpec,
+  sessionLabel,
+  type InstrumentSpec,
+} from './data/instruments';
 import './styles.css';
 
 const el = {
@@ -369,20 +377,31 @@ async function onFill(event: FillEvent): Promise<void> {
       openedAt: event.time,
     };
   const quantity = position.quantity || event.quantity || 1;
-  const multiplier = instrument?.multiplier ?? 1;
+  const spec = instrument;
+  const multiplier = spec?.multiplier ?? 1;
   const fallback = (event.price - position.entry) * quantity * (position.side === 'buy' ? 1 : -1);
   const enginePnl = typeof event.pnl === 'number' && Number.isFinite(event.pnl) ? event.pnl : fallback;
-  const pnl = enginePnl * multiplier;
-  const risk = position.sl !== undefined ? Math.abs(position.entry - position.sl) * quantity * multiplier : 0;
+
+  // A coste cero se conserva la fórmula de siempre: el resultado solo cambia cuando
+  // la ficha tiene spread, deslizamiento o comisiones configurados.
+  const costs = spec && hasCosts(spec)
+    ? applyCosts({ side: position.side, entry: position.entry, exit: event.price, quantity, spec })
+    : null;
+  const entryNet = costs?.entry ?? position.entry;
+  const exitNet = costs?.exit ?? event.price;
+  const pnl = costs?.pnl ?? enginePnl * multiplier;
+  const risk = position.sl !== undefined ? Math.abs(entryNet - position.sl) * quantity * multiplier : 0;
   const trade: TradeRecord = {
     symbol: dataset?.symbol ?? '',
     side: position.side,
-    entry: position.entry,
-    exit: event.price,
+    entry: entryNet,
+    exit: exitNet,
     stopLoss: position.sl,
     takeProfit: position.tp,
     quantity,
     pnl,
+    grossPnl: costs?.gross,
+    fees: costs?.fees,
     risk,
     r: risk > 0 ? pnl / risk : null,
     openedAt: position.openedAt,
@@ -407,22 +426,44 @@ function statCard(label: string, value: string, tone?: 'pos' | 'neg'): string {
   return `<div><span>${label}</span><strong class="${tone ?? ''}">${value}</strong></div>`;
 }
 
+type SpecField = 'tickSize' | 'multiplier' | 'minQuantity' | 'spread' | 'commission' | 'slippageTicks';
+
+const SPEC_FIELDS: Array<[string, SpecField]> = [
+  ['Tick', 'tickSize'],
+  ['Multiplicador', 'multiplier'],
+  ['Lote mín.', 'minQuantity'],
+  ['Spread', 'spread'],
+  ['Comisión', 'commission'],
+  ['Desliz. (ticks)', 'slippageTicks'],
+];
+
 function renderInstrument(): void {
   const spec = instrument;
   if (!spec) {
     el.instrument.innerHTML = '';
     return;
   }
-  const rows: Array<[string, string]> = [
-    ['Clase', assetClassLabel(spec.assetClass)],
-    ['Tick', String(spec.tickSize)],
-    ['Multiplicador', `× ${spec.multiplier}`],
-    ['Lote mín.', String(spec.minQuantity)],
-    ['Sesión', sessionLabel(spec)],
-    ['Divisa', spec.currency],
-  ];
   el.instrument.innerHTML = `<p class="open-note">Instrumento · ${spec.symbol}</p>
-    <div class="spec-grid">${rows.map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>`;
+    <p class="spec-meta">${assetClassLabel(spec.assetClass)} · ${sessionLabel(spec)} · ${spec.currency}</p>
+    <div class="spec-grid">${SPEC_FIELDS.map(
+      ([label, key]) =>
+        `<label><span>${label}</span><input data-spec="${key}" inputmode="decimal" value="${spec[key]}" aria-label="${label}"></label>`,
+    ).join('')}</div>
+    <p class="spec-hint">Ajusta los valores a tu bróker. Spread, deslizamiento y comisión se descuentan al cerrar.</p>`;
+}
+
+function onSpecChange(event: Event): void {
+  const input = event.target as HTMLInputElement | null;
+  const key = input?.dataset.spec as SpecField | undefined;
+  if (!key || !instrument) return;
+  const value = Number.parseFloat((input?.value ?? '').replace(',', '.'));
+  const required = key === 'tickSize' || key === 'multiplier';
+  if (!Number.isFinite(value) || value < 0 || (required && value === 0)) {
+    void renderJournal();
+    return;
+  }
+  instrument = normalizeSpec({ ...instrument, [key]: value });
+  void store.saveInstrument(instrument).then(() => renderJournal());
 }
 
 function renderCapital(): void {
@@ -441,6 +482,7 @@ async function renderJournal(): Promise<void> {
     statCard('Capital', formatMoney(s.capital)),
     statCard('Equity', formatMoney(s.equity), s.equity >= s.capital ? 'pos' : 'neg'),
     statCard('Neto', formatSigned(s.net), s.net >= 0 ? 'pos' : 'neg'),
+    statCard('Costes', s.fees > 0 ? formatMoney(-s.fees) : '—', s.fees > 0 ? 'neg' : undefined),
     statCard('Rentab.', `${formatSigned(s.returnPct, 1)}%`, s.returnPct >= 0 ? 'pos' : 'neg'),
     statCard('Ops', String(s.trades)),
     statCard('Aciertos', `${s.winRate.toFixed(0)}%`),
@@ -481,8 +523,9 @@ async function renderJournal(): Promise<void> {
       .map((t) => {
         const tone = t.pnl >= 0 ? 'pos' : 'neg';
         const r = t.r === null ? '' : ` · ${formatSigned(t.r, 2)}R`;
+        const fees = (t.fees ?? 0) > 0 ? ` · costes ${formatMoney(-(t.fees ?? 0))}` : '';
         return `<article class="trade">
-        <div><b>${t.side === 'buy' ? 'Compra' : 'Venta'}</b> <span class="meta">${formatPrice(t.entry)} → ${formatPrice(t.exit)}${r}</span></div>
+        <div><b>${t.side === 'buy' ? 'Compra' : 'Venta'}</b> <span class="meta">${formatPrice(t.entry)} → ${formatPrice(t.exit)}${r}${fees}</span></div>
         <div class="pnl ${tone}">${formatSigned(t.pnl)}</div>
         <span class="tag">${t.reason}</span>
         <span class="meta" style="text-align:right">${formatDate(t.closedAt)}</span>
@@ -600,6 +643,7 @@ async function boot(): Promise<void> {
     el.sheet.showModal();
     void renderJournal();
   });
+  el.instrument.addEventListener('change', onSpecChange);
   el.capitalChips.addEventListener('click', (event) => {
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-capital]');
     if (!btn) return;
