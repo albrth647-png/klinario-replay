@@ -28,13 +28,11 @@ import { fileURLToPath } from 'node:url';
 
 import { toBase64Url } from '../src/license/base64url.ts';
 import { canonicalJson } from '../src/license/canonical.ts';
+import { PLANES, montoEsperado } from '../src/license/plans.ts';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const DIAS = { '1m': 30, '3m': 90, '6m': 180, '12m': 365 };
-/** Precios del §8, en centavos. */
-const CENTAVOS = { '1m': 999, '3m': 2547, '6m': 4496, '12m': 7792 };
-const DECIMALES = { trc20: 6, bep20: 18 };
+const DIAS = Object.fromEntries(Object.entries(PLANES).map(([p, d]) => [p, d.dias]));
 
 const args = process.argv.slice(2);
 
@@ -73,7 +71,7 @@ try {
   }
 
   const net = opcion('net');
-  if (net !== undefined && !(net in DECIMALES)) {
+  if (net !== undefined && net !== 'trc20' && net !== 'bep20') {
     throw new Error('La red debe ser trc20 o bep20');
   }
 
@@ -117,7 +115,7 @@ try {
   const dias = DIAS[plan];
   // Centavos → unidades mínimas: el precio ya está en centavos, así que se
   // descuentan los 2 decimales del dólar antes de aplicar los de la red.
-  const monto = (BigInt(CENTAVOS[plan]) * 10n ** BigInt((DECIMALES[net] ?? 2) - 2)).toString();
+  const monto = net === undefined ? '0' : montoEsperado(plan, net).toString();
 
   const payload = {
     v: 1,
