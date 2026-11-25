@@ -1,0 +1,43 @@
+import { defineConfig, mergeConfig } from 'vitest/config';
+import viteConfig from './vite.config';
+
+/**
+ * Vitest hereda la configuración de Vite (resolución de imports, alias y
+ * transformación de TypeScript), así que los tests ven el mismo código que el
+ * build, sin hooks propios ni flags de Node.
+ */
+export default mergeConfig(
+  viteConfig,
+  defineConfig({
+    test: {
+      include: ['tests/**/*.test.ts'],
+      environment: 'node',
+      // Los tests son de lógica pura: si uno tarda más, algo está mal.
+      testTimeout: 10_000,
+      coverage: {
+        provider: 'v8',
+        reporter: ['text', 'html'],
+        reportsDirectory: 'coverage',
+        include: ['src/**/*.ts'],
+        // Suelo del proyecto: 85 % en las cuatro métricas. Ahora mismo está por
+        // encima (96,9 % líneas, 94,2 % sentencias, 90 % funciones, 87 % ramas).
+        thresholds: { lines: 85, statements: 85, functions: 85, branches: 85 },
+        exclude: [
+          // Cableado de DOM (1.230 líneas de UI): se cubre con la suite E2E de
+          // tools/verificar.py, que maneja la app entera en un navegador real.
+          'src/main.ts',
+          // Entrada de un Web Worker: no se puede ejecutar fuera del navegador.
+          'src/data/parse.worker.ts',
+          // Adaptadores de red y de binarios (descargas, ZIP, protocolo MT5):
+          // dependen de servicios externos y de un bridge local. La lógica que
+          // consumen (feed, almacén, agregación) sí está cubierta.
+          'src/data/sources/binance.ts',
+          'src/data/sources/binance-zip.ts',
+          'src/data/sources/fxabsolute.ts',
+          'src/data/sources/fxabsolute-source.ts',
+          'src/data/sources/mt5.ts',
+        ],
+      },
+    },
+  }),
+);
