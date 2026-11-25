@@ -187,6 +187,23 @@ def main() -> int:
         comprobar("hora convertida", datetime.fromtimestamp(fila["from"] / 1000, timezone.utc).isoformat(), "2024-01-01T08:00:00+00:00")
         comprobar("velas válidas", fila["quality"]["invalid"], 0)
 
+        print("\n7) Descarga de datos")
+        pg.click("#btnLib")
+        pg.wait_for_selector("#lib", state="visible")
+        pg.click("#libDownload")
+        pg.wait_for_selector("#download", state="visible")
+        comprobar("diálogo de descarga", pg.is_visible("#download"), True)
+        comprobar("fuentes disponibles", "Binance" in pg.inner_text("#dlSources") and "FXAbsolute" in pg.inner_text("#dlSources"), True)
+        comprobar("aviso de licencia", bool(pg.inner_text("#dlLicense").strip()), True)
+        comprobar("progreso oculto al abrir", pg.is_hidden("#dlProgress"), True)
+        pg.click('[data-source="fxabsolute"]')
+        pg.fill("#dlQuery", "eur")
+        pg.click('#dlForm button[type="submit"]')
+        pg.wait_for_timeout(400)
+        comprobar("búsqueda de activos", "EURUSD" in pg.inner_text("#dlResults"), True)
+        pg.click("#dlClose")
+        pg.wait_for_timeout(300)
+
         comprobar("errores de consola", len(errores), 0)
         if errores:
             print("   ", errores[:3])

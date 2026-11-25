@@ -3,9 +3,10 @@
 > Estado: **núcleo de datos hecho.** Hechos: F8.0 (feed + cargador), F8.1 (Binance REST),
 > F8.2 (ZIP con CHECKSUM estricto), F8.3 (FXAbsolute), F8.5 (puente MT5 con paginación por
 > rango), almacén M1 persistente en IndexedDB y descarga unificada que guarda el dataset con su
-> licencia, y UI de descarga en la biblioteca (buscador, aviso de licencia y progreso) para
-> Binance y FXAbsolute. Pendiente: `spec()` y mapa de símbolos de MT5, y comprobaciones E2E
-> automáticas de la fase.
+> licencia, UI de descarga en la biblioteca (buscador, aviso de licencia y progreso) para
+> Binance y FXAbsolute, y `spec()` + mapa de símbolos de MT5 (canoniza `EURUSD.a` →
+> `EURUSD`, guarda la ficha con el tick del bróker). Comprobaciones E2E automáticas de la fase: la suite ahora abre el diálogo, verifica fuentes,
+> licencia, progreso oculto y búsqueda de activos.
 > Fecha de la investigación: 25 de noviembre de 2026.
 > Alcance: **solo velas M1**. Sin órdenes, sin trading, sin cuentas de broker.
 >
@@ -384,4 +385,4 @@ limite de riesgo por operación y modo demo por defecto.
 5. Un replay en curso sobrevive a que lleguen velas viejas nuevas. — Se apoya en `prependBars`
    del motor; sin prueba E2E todavía.
 6. `python3 tools/verificar.py` sigue en verde y con comprobaciones nuevas para la fase. —
-   Verde (32/32), pero **aún sin comprobaciones nuevas** de la fase.
+   Verde (37/37): abre el diálogo, verifica fuentes, licencia, progreso oculto y búsqueda.

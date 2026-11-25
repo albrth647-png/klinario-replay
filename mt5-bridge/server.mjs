@@ -216,6 +216,36 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // GET /api/mt5/spec?symbol=EURUSD.a
+    if (path === '/api/mt5/spec' && req.method === 'GET') {
+      if (!mod) return sendJson(res, 500, { error: 'Módulo MT5 no disponible.' });
+      const symbol = url.searchParams.get('symbol');
+      if (!symbol) return sendJson(res, 400, { error: 'symbol requerido.' });
+      try {
+        const client = await mod.getConnectedClient();
+        await client.ensureSymbols();
+        let info = client.symbolsByName.get(symbol.toUpperCase());
+        if (!info) {
+          const found = await client.searchSymbols(symbol, 1);
+          info = found[0] ?? null;
+        }
+        if (!info) return sendJson(res, 404, { error: 'Símbolo no encontrado en el broker.' });
+        // Canonizar: quitar sufijo tras punto o una letra minúscula final.
+        let canonical = symbol.split('.')[0].trim();
+        if (/^[A-Za-z]{6,}[a-z]$/.test(canonical)) canonical = canonical.slice(0, -1);
+        canonical = canonical.toUpperCase();
+        sendJson(res, 200, {
+          symbol: info.name,
+          canonical,
+          digits: info.digits,
+          description: info.description,
+        });
+      } catch (e) {
+        sendJson(res, 400, { error: e.message });
+      }
+      return;
+    }
+
     // GET /api/mt5/discover?server=Weltrade-Real
     if (path === '/api/mt5/discover' && req.method === 'GET') {
       if (!mod) return sendJson(res, 500, { error: 'Módulo MT5 no disponible.' });

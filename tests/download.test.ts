@@ -97,6 +97,34 @@ describe('downloadDataset', () => {
     ).rejects.toThrow(/no devolvió velas/);
   });
 
+  test('fetchSymbol permite pedir al bróker un nombre distinto al canónico', async () => {
+    class FuenteEspia extends FakeDataSource {
+      pedidos: string[] = [];
+      override async fetchBars(req: BarRequest) {
+        this.pedidos.push(req.symbol);
+        return super.fetchBars(req);
+      }
+    }
+    const fuente = new FuenteEspia();
+    const store = new M1Store();
+    const { record } = await downloadDataset({
+      source: fuente,
+      symbol: 'EURUSD',
+      fetchSymbol: 'EURUSD.a',
+      days: 1,
+      now: NOW,
+      store,
+    });
+
+    expect(record.symbol).toBe('EURUSD');
+    expect(fuente.pedidos.length).toBeGreaterThan(0);
+    expect(fuente.pedidos.every((s) => s === 'EURUSD.a')).toBe(true);
+    const guardadas = await store.getBars('EURUSD', 'M1', 0, Number.MAX_SAFE_INTEGER);
+    expect(guardadas).toHaveLength(1440);
+    const delBroker = await store.getBars('EURUSD.a', 'M1', 0, Number.MAX_SAFE_INTEGER);
+    expect(delBroker).toHaveLength(0);
+  });
+
   test('acota los días a un rango razonable', async () => {
     const { record } = await downloadDataset({
       source: new FakeDataSource(),

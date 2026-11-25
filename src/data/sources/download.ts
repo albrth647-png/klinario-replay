@@ -26,6 +26,8 @@ export type DownloadOptions = {
   source: MarketDataSource;
   /** Símbolo canónico (el del catálogo, no el del bróker). */
   symbol: string;
+  /** Símbolo que se envía a la fuente al pedir velas (si difiere del canónico). */
+  fetchSymbol?: string;
   /** Días hacia atrás. Por defecto 30. */
   days?: number;
   /** "Ahora" inyectable para que los tests no dependan del reloj. */
@@ -97,6 +99,7 @@ function toColumns(bars: Bar[]): DatasetRecord['columns'] {
  */
 export async function downloadDataset(options: DownloadOptions): Promise<DownloadOutcome> {
   const { source, symbol } = options;
+  const fetchSymbol = options.fetchSymbol ?? symbol;
   const days = Math.min(Math.max(options.days ?? DEFAULT_DAYS, 1), 3_650);
   const store = options.store ?? new M1Store();
   const now = options.now ?? Date.now();
@@ -112,7 +115,7 @@ export async function downloadDataset(options: DownloadOptions): Promise<Downloa
   let pages = 0;
 
   while (cursor > target && pages < MAX_PAGES) {
-    const bars = await source.fetchBars({ symbol, timeframe: 'M1', before: cursor, limit });
+    const bars = await source.fetchBars({ symbol: fetchSymbol, timeframe: 'M1', before: cursor, limit });
     const older = bars.filter((b) => b.time < cursor && b.time >= target);
     if (older.length === 0) break;
 

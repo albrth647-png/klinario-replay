@@ -12,6 +12,8 @@
  */
 
 import type { MarketDataSource, BarRequest, Bar, SourceCapabilities, LicenseInfo } from './types';
+import type { InstrumentSpec } from '../instruments';
+import { inferInstrument, normalizeSpec } from '../instruments';
 
 export type Mt5BridgeConfig = {
   /** URL del puente MT5 local (ej. http://localhost:8080). */
@@ -25,6 +27,26 @@ export type Mt5BridgeConfig = {
 };
 
 export const DEFAULT_BRIDGE_URL = 'http://localhost:8080';
+
+/**
+ * Mapa de símbolos del bróker a símbolos canónicos.
+ *
+ * Los brokers MT5 suelen añadir un sufijo al nombre del activo (`.a`, `.pro`,
+ * `m`, `c`...) que no es parte del símbolo real. Lo quitamos para que la
+ * ficha, la caché M1 y el gráfico usen un nombre estable.
+ */
+export function canonicalSymbol(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  // Sufijo tras un punto: EURUSD.a → EURUSD.
+  const beforeDot = trimmed.split('.')[0] ?? trimmed;
+  let s = beforeDot.trim();
+  // Sufijo sin punto de una sola letra minúscula: EURUSDm → EURUSD.
+  if (/^[A-Za-z]{6,}[a-z]$/.test(s)) {
+    s = s.slice(0, -1);
+  }
+  return s.toUpperCase();
+}
 
 const CONFIG_KEY = 'klinario_mt5_config';
 
@@ -143,7 +165,7 @@ export class Mt5DataSource implements MarketDataSource {
     }
   }
 
-  /** Busca símbolos disponibles en el broker. */
+  /** Busca símbolos disponibles en el broker y los devuelve tal cual. */
   async searchSymbols(query: string): Promise<string[]> {
     try {
       const res = await fetch(`${this.bridgeUrl}/api/mt5/symbols?q=${encodeURIComponent(query)}`);
@@ -177,7 +199,37 @@ export class Mt5DataSource implements MarketDataSource {
       return [];
     }
     const symbols = await this.searchSymbols(query);
-    return symbols.map((s) => ({ symbol: s, label: `${s} (MT5)` }));
+    return symbols.map((s) => {
+      const canonical = canonicalSymbol(s);
+      const label = canonical !== s.toUpperCase() ? `${s} → ${canonical} (MT5)` : `${s} (MT5)`;
+      return { symbol: s, label };
+    });
+  }
+
+  /**
+   * Ficha del activo según el broker: tick (por las cifras del símbolo),
+   * clase y moneda inferidas del nombre canónico. Si el puente ofrece los
+   * decimales del símbolo, se usan para el `tickSize`.
+   */
+  async spec(symbol: string): Promise<InstrumentSpec> {
+    const canonical = canonicalSymbol(symbol);
+    const inferred = inferInstrument(canonical);
+    let tickSize = inferred.tickSize;
+    try {
+      const res = await fetch(
+        `${this.bridgeUrl}/api/mt5/spec?symbol=${encodeURIComponent(symbol)}`,
+        { signal: AbortSignal.timeout(5000) },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data.digits === 'number' && data.digits >= 0) {
+          tickSize = Math.pow(10, -data.digits);
+        }
+      }
+    } catch {
+      // Sin puente o sin el símbolo: nos quedamos con la inferencia.
+    }
+    return normalizeSpec({ ...inferred, symbol: canonical, tickSize, updatedAt: Date.now() });
   }
 
   async fetchBars(request: BarRequest): Promise<Bar[]> {

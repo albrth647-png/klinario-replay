@@ -14,7 +14,7 @@ import {
   type MarketDataSource,
   type SourceId,
 } from './data/sources';
-import { Mt5DataSource } from './data/sources/mt5';
+import { Mt5DataSource, canonicalSymbol } from './data/sources/mt5';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import {
   applyCosts,
@@ -1182,9 +1182,13 @@ function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTM
 
       try {
         // 30 días de M1, guardados en la biblioteca con su ficha y su licencia.
+        // El símbolo del bróker se canoniza (EURUSD.a → EURUSD) para que la
+        // caché, la ficha y el gráfico usen un nombre estable.
+        const canonical = canonicalSymbol(sym);
         const { record } = await downloadDataset({
           source,
-          symbol: sym,
+          symbol: canonical,
+          fetchSymbol: sym,
           days: 30,
           store: new IndexedDbM1Store(),
           onProgress: ({ bars }) => {
@@ -1192,6 +1196,13 @@ function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTM
           },
         });
         await store.saveDataset(record);
+        // Ficha del activo según el bróker: tick, clase, moneda...
+        try {
+          const spec = await source.spec(sym);
+          await store.saveInstrument(spec);
+        } catch {
+          // La ficha se infiere después si falla; no bloquea la descarga.
+        }
         statusSpan.textContent = `✅ ${record.count.toLocaleString('es-ES')} velas de 30 días`;
         statusSpan.style.color = 'var(--up, #4caf50)';
       } catch (e) {
