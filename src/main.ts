@@ -6,7 +6,14 @@ import { toBars, type Parsed, type Quality } from './data/csv';
 import * as store from './data/db';
 import type { CorporateAction, TradeRecord } from './data/db';
 import { applyCorporateActions } from './data/corporate';
-import { DataFeed, downloadDataset, getCatalog, IndexedDbM1Store } from './data/sources';
+import {
+  DataFeed,
+  downloadDataset,
+  getCatalog,
+  IndexedDbM1Store,
+  type MarketDataSource,
+  type SourceId,
+} from './data/sources';
 import { Mt5DataSource } from './data/sources/mt5';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import {
@@ -48,6 +55,18 @@ const el = {
   libNote: document.getElementById('libNote') as HTMLElement,
   libImport: document.getElementById('libImport') as HTMLButtonElement,
   libWipe: document.getElementById('libWipe') as HTMLButtonElement,
+  libDownload: document.getElementById('libDownload') as HTMLButtonElement,
+  dl: document.getElementById('download') as HTMLDialogElement,
+  dlClose: document.getElementById('dlClose') as HTMLButtonElement,
+  dlDone: document.getElementById('dlDone') as HTMLButtonElement,
+  dlSources: document.getElementById('dlSources') as HTMLElement,
+  dlLicense: document.getElementById('dlLicense') as HTMLElement,
+  dlForm: document.getElementById('dlForm') as HTMLFormElement,
+  dlQuery: document.getElementById('dlQuery') as HTMLInputElement,
+  dlResults: document.getElementById('dlResults') as HTMLElement,
+  dlProgress: document.getElementById('dlProgress') as HTMLElement,
+  dlBar: document.getElementById('dlBar') as HTMLProgressElement,
+  dlStatus: document.getElementById('dlStatus') as HTMLElement,
   progress: document.getElementById('progress') as HTMLElement,
   progressText: document.getElementById('progressText') as HTMLElement,
   toast: document.getElementById('toast') as HTMLElement,
@@ -842,6 +861,102 @@ async function removeDataset(symbol: string): Promise<void> {
   await renderLibrary();
 }
 
+/* ---------------------------- descarga de datos --------------------------- */
+
+/** Fuentes con descarga directa; MT5 tiene su propio asistente. */
+const DL_SOURCES: SourceId[] = ['binance', 'fxabsolute'];
+/** Días de M1 por descarga: ~43.200 velas, unos 14 MB. */
+const DL_DAYS = 30;
+
+let dlSourceId: SourceId = 'binance';
+let dlBusy = false;
+
+function fuenteDescarga(): MarketDataSource | null {
+  return getCatalog().get(dlSourceId) ?? null;
+}
+
+/** Pinta los botones de fuente y el aviso de licencia de la elegida. */
+function renderDownloadSources(): void {
+  el.dlSources.innerHTML = DL_SOURCES.map((id) => {
+    const source = getCatalog().get(id);
+    if (!source) return '';
+    const activo = id === dlSourceId ? ' active' : '';
+    return `<button class="dl-source${activo}" data-source="${id}">${source.label}</button>`;
+  }).join('');
+
+  const source = fuenteDescarga();
+  if (!source) {
+    el.dlLicense.textContent = 'No hay fuente disponible para descargar.';
+    return;
+  }
+  const lic = source.license();
+  const uso = lic.commercialUse ? 'uso comercial permitido' : 'solo uso personal, sin reventa';
+  el.dlLicense.textContent = `Fuente: ${lic.name} · ${uso}. ${lic.attribution ?? ''}`.trim();
+}
+
+/** Lista los activos que ofrece la fuente para la búsqueda pedida. */
+async function renderDownloadResults(query: string): Promise<void> {
+  const source = fuenteDescarga();
+  if (!source) return;
+
+  el.dlResults.innerHTML = '<p class="empty-note">Buscando…</p>';
+  try {
+    const found = await source.searchInstruments(query);
+    el.dlResults.innerHTML = found.length
+      ? found
+          .map(
+            (item) =>
+              `<button class="dl-item" data-symbol="${item.symbol}"><b>${item.symbol}</b><span>${item.label}</span></button>`,
+          )
+          .join('')
+      : '<p class="empty-note">Ningún activo coincide con la búsqueda.</p>';
+  } catch {
+    el.dlResults.innerHTML = '<p class="empty-note">No se pudo consultar la fuente.</p>';
+  }
+}
+
+/** Descarga 30 días de M1 y los guarda como dataset con su licencia. */
+async function startDownload(symbol: string): Promise<void> {
+  const source = fuenteDescarga();
+  if (!source || dlBusy) return;
+
+  dlBusy = true;
+  el.dlProgress.hidden = false;
+  el.dlBar.removeAttribute('value'); // indeterminada: no sabemos cuántas velas habrá
+  el.dlStatus.style.color = '';
+  el.dlStatus.textContent = `Descargando ${symbol}…`;
+
+  try {
+    const { record } = await downloadDataset({
+      source,
+      symbol,
+      days: DL_DAYS,
+      store: new IndexedDbM1Store(),
+      onProgress: ({ bars }) => {
+        el.dlStatus.textContent = `${symbol}: ${bars.toLocaleString('es-ES')} velas…`;
+      },
+    });
+
+    await store.saveDataset(record);
+    el.dlStatus.textContent = `✅ ${symbol}: ${record.count.toLocaleString('es-ES')} velas de ${DL_DAYS} días`;
+    toast(`${symbol} guardado en la biblioteca.`);
+    await renderLibrary();
+  } catch (error) {
+    el.dlStatus.style.color = 'var(--down, #f44336)';
+    el.dlStatus.textContent = `❌ ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    dlBusy = false;
+  }
+}
+
+function openDownload(): void {
+  renderDownloadSources();
+  el.dlQuery.value = '';
+  el.dlProgress.hidden = true;
+  el.dl.showModal();
+  void renderDownloadResults('');
+}
+
 /* -------------------------------- MT5 wizard ----------------------------- */
 
 let mt5Source: Mt5DataSource | null = null;
@@ -1153,6 +1268,29 @@ async function boot(): Promise<void> {
   el.libImport.addEventListener('click', () => {
     el.lib.close();
     el.file.click();
+  });
+  el.libDownload.addEventListener('click', () => {
+    el.lib.close();
+    openDownload();
+  });
+  el.dlClose.addEventListener('click', () => el.dl.close());
+  el.dlDone.addEventListener('click', () => el.dl.close());
+  el.dlSources.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-source]');
+    const id = btn?.dataset.source;
+    if (id !== 'binance' && id !== 'fxabsolute') return;
+    dlSourceId = id;
+    renderDownloadSources();
+    void renderDownloadResults(el.dlQuery.value);
+  });
+  el.dlResults.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-symbol]');
+    const symbol = btn?.dataset.symbol;
+    if (symbol) void startDownload(symbol);
+  });
+  el.dlForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void renderDownloadResults(el.dlQuery.value);
   });
   const libMt5 = document.getElementById('libMt5');
   if (libMt5) {

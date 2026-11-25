@@ -3,8 +3,9 @@
 > Estado: **núcleo de datos hecho.** Hechos: F8.0 (feed + cargador), F8.1 (Binance REST),
 > F8.2 (ZIP con CHECKSUM estricto), F8.3 (FXAbsolute), F8.5 (puente MT5 con paginación por
 > rango), almacén M1 persistente en IndexedDB y descarga unificada que guarda el dataset con su
-> licencia. Pendiente: UI de descarga para Binance/FXAbsolute, `spec()` y mapa de símbolos de
-> MT5, barra de progreso y aviso previo de licencia en pantalla, y comprobaciones E2E de la fase.
+> licencia, y UI de descarga en la biblioteca (buscador, aviso de licencia y progreso) para
+> Binance y FXAbsolute. Pendiente: `spec()` y mapa de símbolos de MT5, y comprobaciones E2E
+> automáticas de la fase.
 > Fecha de la investigación: 25 de noviembre de 2026.
 > Alcance: **solo velas M1**. Sin órdenes, sin trading, sin cuentas de broker.
 >
@@ -372,9 +373,10 @@ limite de riesgo por operación y modo demo por defecto.
 
 ## 9. Definición de "hecho"
 
-1. Abrir un activo cripto muestra M1 real sin importar nada. — **Pendiente**: falta la UI
-   de descarga (el adaptador y `downloadDataset` ya existen).
-2. Abrir un activo forex/índice/oro muestra M1 real sin importar nada. — **Pendiente**, igual.
+1. Abrir un activo cripto muestra M1 real sin importar nada. — **Hecho**: "Descargar datos"
+   → Binance → BTCUSDT guarda 30 días y lo abre en el gráfico.
+2. Abrir un activo forex/índice/oro muestra M1 real sin importar nada. — **Hecho** por el
+   mismo diálogo con la fuente FXAbsolute.
 3. El scroll hacia atrás sigue pidiendo velas y no se detiene hasta el primer día del par. —
    **Hecho** para Binance y FXAbsolute; MT5 ya pagina por rango.
 4. Cerrar y reabrir la app no vuelve a descargar lo que ya está guardado. — **Hecho**: los

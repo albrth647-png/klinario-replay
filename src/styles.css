@@ -174,7 +174,8 @@ button { font: inherit; cursor: pointer; }
 }
 
 dialog#ops,
-dialog#lib {
+dialog#lib,
+dialog#download {
   margin: 0;
   padding: 0;
   border: 0;
@@ -186,7 +187,8 @@ dialog#lib {
 }
 
 dialog#ops::backdrop,
-dialog#lib::backdrop { background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(3px); }
+dialog#lib::backdrop,
+dialog#download::backdrop { background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(3px); }
 
 .corporate { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
 .corp-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -408,3 +410,63 @@ dialog#lib::backdrop { background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(3p
 .mt5-dl-status { font-size: 0.85em; }
 .mt5-actions { display: flex; gap: 8px; margin: 12px 0; justify-content: flex-end; }
 .mt5-status { margin: 8px 0; font-size: 0.9em; min-height: 1.2em; }
+
+/* Descarga de datos */
+.dl-sources { display: flex; gap: 6px; padding: 0 14px 10px; }
+.dl-source {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+.dl-source.active { border-color: rgba(242, 169, 59, 0.45); background: rgba(242, 169, 59, 0.08); }
+.dl-license {
+  margin: 0;
+  padding: 0 14px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.dl-search { display: flex; gap: 6px; padding: 0 14px 10px; }
+.dl-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-size: 13px;
+}
+.dl-search button { flex: 0 0 auto; padding: 9px 14px; }
+.dl-results {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 10px 10px;
+  overflow-y: auto;
+  flex: 1;
+}
+.dl-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+}
+.dl-item b { font-size: 13px; letter-spacing: 0.02em; }
+.dl-item span { color: var(--muted); font-size: 11.5px; }
+.dl-item:active { border-color: rgba(242, 169, 59, 0.45); }
+.dl-progress { display: flex; flex-direction: column; gap: 6px; padding: 0 14px 10px; }
+.dl-progress[hidden] { display: none; }
+.dl-progress progress { width: 100%; height: 6px; }
+.dl-status { color: var(--muted); font-size: 12px; }

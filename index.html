@@ -86,9 +86,36 @@
         <p id="libNote" class="empty-note"></p>
         <div id="libList" class="lib"></div>
         <footer>
+          <button id="libDownload" class="ghost">Descargar datos</button>
           <button id="libImport" class="ghost">Importar archivos</button>
           <button id="libMt5" class="ghost">Conectar MT5</button>
           <button id="libWipe" class="ghost danger">Vaciar todo</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <dialog id="download">
+      <div class="sheet">
+        <header>
+          <h2>Descargar datos</h2>
+          <button id="dlClose" class="icon" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" /></svg>
+          </button>
+        </header>
+        <div id="dlSources" class="dl-sources"></div>
+        <p id="dlLicense" class="dl-license"></p>
+        <form id="dlForm" class="dl-search">
+          <input id="dlQuery" type="search" placeholder="Buscar activo (EURUSD, BTC…)" autocomplete="off" />
+          <button class="ghost" type="submit">Buscar</button>
+        </form>
+        <div id="dlResults" class="dl-results"></div>
+        <div id="dlProgress" class="dl-progress" hidden>
+          <progress id="dlBar"></progress>
+          <span id="dlStatus" class="dl-status"></span>
+        </div>
+        <footer>
+          <span class="empty-note">30 días de velas M1, guardados en el móvil.</span>
+          <button id="dlDone" class="ghost">Cerrar</button>
         </footer>
       </div>
     </dialog>
