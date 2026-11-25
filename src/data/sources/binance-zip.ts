@@ -188,22 +188,31 @@ export async function downloadMonthlyZip(
   // Descargar ZIP.
   const zipBuffer = await fetchBuffer(zipUrl);
 
-  // Verificar checksum si se solicita.
+  // Verificar checksum si se solicita. Si el .CHECKSUM no se puede descargar
+  // (sin red, 404) se avisa y se sigue; si se descarga y NO coincide, el
+  // archivo se rechaza: puede ser una descarga corrupta.
   let checksumVerified = false;
   if (verifyChecksumFlag) {
+    let expectedHash: string | null = null;
     try {
       const checksumUrl = buildChecksumUrl(symbol, year, month);
-      const checksumText = await fetch(checksumUrl).then((r) => r.text());
-      // El archivo CHECKSUM contiene: "HASH  filename" o solo "HASH".
-      const expectedHash = checksumText.trim().split(/\s+/)[0];
-      checksumVerified = await verifyChecksum(zipBuffer, expectedHash);
-      if (!checksumVerified) {
-        throw new Error(`CHECKSUM no coincide para ${symbol} ${year}-${month}.`);
+      const response = await fetch(checksumUrl);
+      if (response.ok) {
+        // El archivo CHECKSUM contiene: "HASH  filename" o solo "HASH".
+        const checksumText = await response.text();
+        expectedHash = checksumText.trim().split(/\s+/)[0] ?? null;
       }
     } catch (error) {
-      // Si no se puede verificar el checksum, continuar con advertencia.
-      console.warn(`No se pudo verificar CHECKSUM para ${symbol} ${year}-${month}:`, error);
-      checksumVerified = false;
+      console.warn(`No se pudo descargar el CHECKSUM de ${symbol} ${year}-${month}:`, error);
+    }
+
+    if (expectedHash) {
+      checksumVerified = await verifyChecksum(zipBuffer, expectedHash);
+      if (!checksumVerified) {
+        throw new Error(
+          `CHECKSUM no coincide para ${symbol} ${year}-${month}: descarga corrupta, se rechaza.`,
+        );
+      }
     }
   }
 

@@ -7,7 +7,7 @@
  */
 
 import type { MarketDataSource, BarRequest, Bar } from './types';
-import { M1Store, monthKeyFromTime } from './m1store';
+import { M1Store, monthKeyFromTime, type M1StoreLike } from './m1store';
 import { agregar, minutosDe } from '../aggregate';
 
 export type EnsureCoverageRequest = {
@@ -39,12 +39,12 @@ export type HistoryLoaderOptions = {
 };
 
 export class DataFeed {
-  private store: M1Store;
+  private store: M1StoreLike;
   private source: MarketDataSource | null;
 
-  constructor(source: MarketDataSource | null, store?: M1Store) {
+  constructor(source: MarketDataSource | null, store: M1StoreLike = new M1Store()) {
     this.source = source;
-    this.store = store ?? new M1Store();
+    this.store = store;
   }
 
   /** Cambia la fuente de datos. `null` = este activo no tiene fuente. */
@@ -58,7 +58,7 @@ export class DataFeed {
   }
 
   /** Devuelve el almacén subyacente. */
-  getStore(): M1Store {
+  getStore(): M1StoreLike {
     return this.store;
   }
 
@@ -78,7 +78,7 @@ export class DataFeed {
     const toNeeded = before - stepMs; // sin la vela en formación
 
     // 2. Consultar cobertura actual.
-    const cachedBars = this.store.getBars(symbol, timeframe, fromNeeded, toNeeded);
+    const cachedBars = await this.store.getBars(symbol, timeframe, fromNeeded, toNeeded);
 
     // 3. Si ya tenemos todo lo pedido, servir del cache.
     if (cachedBars.length >= limit * 0.9) {
@@ -108,17 +108,17 @@ export class DataFeed {
     const validFetched = fetched.filter((b) => b.time < before);
 
     // 6. Guardar en bloques mensuales.
-    this.saveToStore(symbol, timeframe, validFetched);
+    await this.saveToStore(symbol, timeframe, validFetched);
 
     // 7. Fusionar cache + nuevas, dedupe por time, ordenar.
-    const allBars = this.store.getBars(symbol, timeframe, fromNeeded, toNeeded);
+    const allBars = await this.store.getBars(symbol, timeframe, fromNeeded, toNeeded);
     return allBars.slice(-limit);
   }
 
   /**
    * Guarda velas en el almacén por bloques de mes.
    */
-  private saveToStore(symbol: string, timeframe: 'M1', bars: Bar[]): void {
+  private async saveToStore(symbol: string, timeframe: 'M1', bars: Bar[]): Promise<void> {
     // Agrupar por mes.
     const byMonth = new Map<string, Bar[]>();
     for (const bar of bars) {
@@ -137,7 +137,7 @@ export class DataFeed {
         sourceId: this.source?.id ?? 'none',
         savedAt: Date.now(),
       };
-      this.store.putBlock(symbol, timeframe, block);
+      await this.store.putBlock(symbol, timeframe, block);
     }
   }
 

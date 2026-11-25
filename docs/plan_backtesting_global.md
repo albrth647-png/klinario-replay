@@ -35,7 +35,7 @@ Cualquier fase que altere ese +213,04 (con multiplicador 1) es un fallo.
 
 | # | Fase | Toca | Riesgo | Estado |
 |---|------|------|--------|--------|
-| 0 | Red de seguridad: suite de caracterización y congelar estado | `tools/verificar.py` | — | **hecha** (33 comprobaciones) |
+| 0 | Red de seguridad: suite de caracterización y congelar estado | `tools/verificar.py` | — | **hecha** (32 comprobaciones) |
 | 1 | Ficha de instrumento (tick, multiplicador, contrato, spread, comisión, sesión, zona) | `instruments.ts`, `db.ts`, diario | Bajo | **hecha y verificada** |
 | 2 | Costes y slippage por clase de activo | ficha + `onFill` + `TradeRecord` | Bajo-medio | **hecha y verificada** |
 | 3 | Importador universal + calidad de datos (formato, tz, activo, clase, huecos) | `csv.ts`, worker, biblioteca | Medio | **hecha y verificada** |
@@ -43,7 +43,7 @@ Cualquier fase que altere ese +213,04 (con multiplicador 1) es un fallo.
 | 5 | MFE/MAE por operación | `TradeRecord` + diario | Bajo | **hecha y verificada** |
 | 6 | Cartera multi-mercado + conversión de divisa | arquitectura | **Alto** | **hecha y verificada (base)** |
 | 7 | Splits, dividendos y rollover de futuros | importación | Alto | **hecha y verificada** |
-| 8 | Escenarios, semilla y examen B2B | capa nueva + export/import | Bajo | pendiente |
+| 8 | Fuentes M1 (antes: escenarios y examen B2B, pospuesto) | `src/data/sources` + `mt5-bridge` | Medio | **núcleo hecho**: adaptadores, almacén persistente y descarga con dataset; falta UI de descarga y `spec` de MT5 |
 
 ### Por qué este orden
 
@@ -89,7 +89,7 @@ Cada fase se da por buena solo si:
   P&L a coste cero, detección de formato MT5, zona horaria con offset, contadores de calidad y
   errores de consola.
 - Uso: servir `dist/` y ejecutar `python3 tools/verificar.py --url http://127.0.0.1:4187`.
-- Resultado de la última ejecución: **33 comprobaciones, 0 fallos**.
+- Resultado de la última ejecución: **32 comprobaciones, 0 fallos**.
 
 ## Fase 1 · Ficha de instrumento (detalle) — hecha
 
@@ -271,7 +271,7 @@ Sin ajustes pendientes no se toca ninguna vela: el resultado es idéntico al ant
 - Split + dividendo + rollover combinados: 100,1 → 49,55 y los tres ajustes registrados.
 - Cero errores de consola en 390×844.
 
-## Fase 8 · Fuentes de datos M1 (detalle) — plan, sin implementar
+## Fase 8 · Fuentes de datos M1 (detalle) — núcleo implementado
 
 Objetivo: que el usuario abra un activo y vea su gráfico de M1 sin importar ningún archivo.
 Orden acordado: **cripto (Binance) → forex/índices/oro (FXAbsolute) → MT5 EA Bridge**. Solo **M1**.

@@ -187,10 +187,15 @@ export class Mt5DataSource implements MarketDataSource {
 
     const { symbol, before, limit } = request;
     const fetchLimit = Math.min(limit, 1000);
+    // Ventana hacia atrás: el puente solo devolvía "las últimas N", así que el
+    // scroll pedía siempre el mismo tramo. Ahora viaja el rango explícito.
+    const to = Math.max(0, before - 1);
+    const from = to - fetchLimit * 60_000;
 
     try {
       const res = await fetch(
-        `${this.bridgeUrl}/api/mt5/candles?symbol=${encodeURIComponent(symbol)}&interval=1m&limit=${fetchLimit}`,
+        `${this.bridgeUrl}/api/mt5/candles?symbol=${encodeURIComponent(symbol)}&interval=1m&limit=${fetchLimit}` +
+          `&from=${from}&to=${to}`,
       );
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));

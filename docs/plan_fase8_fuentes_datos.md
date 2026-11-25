@@ -1,6 +1,10 @@
 # Fase 8 — Fuentes de datos: descarga automática de M1
 
-> Estado: **F8.0, F8.1, F8.2, F8.3, F8.4, F8.5 implementados.**
+> Estado: **núcleo de datos hecho.** Hechos: F8.0 (feed + cargador), F8.1 (Binance REST),
+> F8.2 (ZIP con CHECKSUM estricto), F8.3 (FXAbsolute), F8.5 (puente MT5 con paginación por
+> rango), almacén M1 persistente en IndexedDB y descarga unificada que guarda el dataset con su
+> licencia. Pendiente: UI de descarga para Binance/FXAbsolute, `spec()` y mapa de símbolos de
+> MT5, barra de progreso y aviso previo de licencia en pantalla, y comprobaciones E2E de la fase.
 > Fecha de la investigación: 25 de noviembre de 2026.
 > Alcance: **solo velas M1**. Sin órdenes, sin trading, sin cuentas de broker.
 >
@@ -202,7 +206,8 @@ M1 es el marco temporal más caro que existe:
 1. **Ventana por defecto de 2 años** (≈50 MB por activo), configurable, con aviso de espacio.
 2. **Descarga hacia atrás por cursor**, no por saltos fijos: se avanza desde el `time` de la
    última vela recibida.
-3. **Almacenamiento por bloques de mes** en lugar de un único registro gigante.
+3. **Almacenamiento por bloques de mes** en lugar de un único registro gigante. Hecho:
+   store `m1blocks` (IndexedDB v3), un registro por símbolo y mes, con fusión al guardar.
 4. **Descarga única por instrumento** para FXAbsolute (38 MB una vez, cacheado).
 
 ---
@@ -216,9 +221,10 @@ src/data/sources/
   binance.ts      REST M1 paginado + ZIP mensual
   fxabsolute.ts   Descarga binaria + parseo con DataView
   mt5.ts          Puente MT5 (datos, no órdenes)
-src/data/
+src/data/sources/
   feed.ts         hueco → bloques → fusión → guardado → evento
-  m1store.ts      almacenamiento por meses + índice de cobertura
+  m1store.ts      almacenamiento por meses (memoria e IndexedDB) + índice de cobertura
+  download.ts     descarga de N días → bloques + DatasetRecord con licencia
 ```
 
 ### 5.1 Interfaz
@@ -366,9 +372,14 @@ limite de riesgo por operación y modo demo por defecto.
 
 ## 9. Definición de "hecho"
 
-1. Abrir un activo cripto muestra M1 real sin importar nada.
-2. Abrir un activo forex/índice/oro muestra M1 real sin importar nada.
-3. El scroll hacia atrás sigue pidiendo velas y no se detiene hasta el primer día del par.
-4. Cerrar y reabrir la app no vuelve a descargar lo que ya está guardado.
-5. Un replay en curso sobrevive a que lleguen velas viejas nuevas.
-6. `python3 tools/verificar.py` sigue en verde y con comprobaciones nuevas para la fase.
+1. Abrir un activo cripto muestra M1 real sin importar nada. — **Pendiente**: falta la UI
+   de descarga (el adaptador y `downloadDataset` ya existen).
+2. Abrir un activo forex/índice/oro muestra M1 real sin importar nada. — **Pendiente**, igual.
+3. El scroll hacia atrás sigue pidiendo velas y no se detiene hasta el primer día del par. —
+   **Hecho** para Binance y FXAbsolute; MT5 ya pagina por rango.
+4. Cerrar y reabrir la app no vuelve a descargar lo que ya está guardado. — **Hecho**: los
+   bloques viven en IndexedDB.
+5. Un replay en curso sobrevive a que lleguen velas viejas nuevas. — Se apoya en `prependBars`
+   del motor; sin prueba E2E todavía.
+6. `python3 tools/verificar.py` sigue en verde y con comprobaciones nuevas para la fase. —
+   Verde (32/32), pero **aún sin comprobaciones nuevas** de la fase.

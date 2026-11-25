@@ -1,12 +1,17 @@
 /**
  * Fase 8 — Almacenamiento de velas M1 por bloques de mes.
  *
- * Guarda las velas en bloques mensuales para no reescribir 25 MB cada vez
- * que llega una vela. Mantiene un índice de cobertura para saber qué tramos
- * ya están guardados.
+ * Dos implementaciones del mismo contrato:
+ * - `M1Store`: en memoria (tests y sesiones sin persistencia).
+ * - `IndexedDbM1Store`: bloques en la base local, para no volver a descargar lo
+ *   que ya está guardado al reabrir la app.
+ *
+ * Al guardar se **fusiona** con lo que ya hubiera en ese mes: una descarga
+ * parcial nunca borra velas anteriores.
  */
 
 import type { Bar } from './types';
+import { db } from '../db';
 
 /** Clave de un bloque mensual: "YYYY-MM". */
 export type MonthKey = string;
@@ -41,6 +46,17 @@ export type CoverageIndex = {
   to: number | null;
 };
 
+/** Lo que el feed necesita de un almacén. */
+export type M1StoreLike = {
+  coverage(symbol: string, timeframe: 'M1'): Promise<CoverageIndex>;
+  getBars(symbol: string, timeframe: 'M1', from: number, to: number): Promise<Bar[]>;
+  putBlock(symbol: string, timeframe: 'M1', block: MonthBlock): Promise<void>;
+  firstTime(symbol: string, timeframe: 'M1'): Promise<number | null>;
+  lastTime(symbol: string, timeframe: 'M1'): Promise<number | null>;
+  clear(symbol: string, timeframe: 'M1'): Promise<void>;
+  clearAll(): Promise<void>;
+};
+
 /** Convierte una marca de tiempo en ms a clave de mes "YYYY-MM". */
 export function monthKeyFromTime(timeMs: number): MonthKey {
   const d = new Date(timeMs);
@@ -61,8 +77,33 @@ export function monthEndFromKey(key: MonthKey): number {
   return Date.UTC(y, m, 0, 23, 59, 59, 999);
 }
 
+/** Ordena las velas y recalcula los extremos del bloque. */
+function normalizar(block: MonthBlock): MonthBlock {
+  const bars = [...block.bars].sort((a, b) => a.time - b.time);
+  return {
+    month: block.month,
+    bars,
+    from: bars.length > 0 ? bars[0]!.time : block.from,
+    to: bars.length > 0 ? bars[bars.length - 1]!.time : block.to,
+    sourceId: block.sourceId,
+    savedAt: block.savedAt,
+  };
+}
+
+/**
+ * Fusiona el bloque nuevo con el que ya hubiera en ese mes.
+ * Nunca borra una vela guardada: en empate de tiempo gana la recién llegada.
+ */
+export function mergeMonth(existing: MonthBlock | undefined, incoming: MonthBlock): MonthBlock {
+  if (!existing) return normalizar(incoming);
+  const byTime = new Map<number, Bar>();
+  for (const bar of existing.bars) byTime.set(bar.time, bar);
+  for (const bar of incoming.bars) byTime.set(bar.time, bar);
+  return normalizar({ ...incoming, bars: [...byTime.values()] });
+}
+
 /** Almacén en memoria de bloques mensuales por símbolo. */
-export class M1Store {
+export class M1Store implements M1StoreLike {
   private blocks = new Map<string, Map<MonthKey, MonthBlock>>();
 
   /** Clave compuesta símbolo+temporalidad. */
@@ -71,27 +112,28 @@ export class M1Store {
   }
 
   /** Devuelve el índice de cobertura de un símbolo. */
-  coverage(symbol: string, timeframe: 'M1'): CoverageIndex {
+  async coverage(symbol: string, timeframe: 'M1'): Promise<CoverageIndex> {
     const store = this.blocks.get(this.key(symbol, timeframe));
     const months = store ? [...store.keys()].sort() : [];
     let from: number | null = null;
     let to: number | null = null;
     if (store && months.length > 0) {
-      const first = store.get(months[0]);
-      const last = store.get(months[months.length - 1]);
+      const first = store.get(months[0]!);
+      const last = store.get(months[months.length - 1]!);
       if (first) from = first.from;
       if (last) to = last.to;
     }
     return { symbol, timeframe, months, from, to };
   }
 
-  /** Guarda un bloque mensual. Si ya existe, lo reemplaza. */
-  putBlock(symbol: string, timeframe: 'M1', block: MonthBlock): void {
+  /** Guarda un bloque mensual, fusionando con lo que ya hubiera. */
+  async putBlock(symbol: string, timeframe: 'M1', block: MonthBlock): Promise<void> {
     const k = this.key(symbol, timeframe);
     if (!this.blocks.has(k)) {
       this.blocks.set(k, new Map());
     }
-    this.blocks.get(k)!.set(block.month, block);
+    const store = this.blocks.get(k)!;
+    store.set(block.month, mergeMonth(store.get(block.month), block));
   }
 
   /** Obtiene un bloque mensual. */
@@ -106,41 +148,134 @@ export class M1Store {
     return [...store.keys()].sort().map((k) => store.get(k)!);
   }
 
-  /** Devuelve todas las velas de un símbolo en un rango [from, to], ordenadas de antigua a nueva. */
-  getBars(symbol: string, timeframe: 'M1', from: number, to: number): Bar[] {
-    const blocks = this.getBlocks(symbol, timeframe);
+  /** Devuelve todas las velas de un símbolo en un rango [from, to], ordenadas. */
+  async getBars(symbol: string, timeframe: 'M1', from: number, to: number): Promise<Bar[]> {
     const result: Bar[] = [];
-    for (const block of blocks) {
+    for (const block of this.getBlocks(symbol, timeframe)) {
       for (const bar of block.bars) {
-        if (bar.time >= from && bar.time <= to) {
-          result.push(bar);
-        }
+        if (bar.time >= from && bar.time <= to) result.push(bar);
       }
     }
     return result.sort((a, b) => a.time - b.time);
   }
 
-  /** Devuelve la marca de tiempo de la primera vela guardada, o null si no hay datos. */
-  firstTime(symbol: string, timeframe: 'M1'): number | null {
-    const blocks = this.getBlocks(symbol, timeframe);
-    if (blocks.length === 0) return null;
-    return blocks[0].from;
+  /** Primera vela guardada, o null si no hay datos. */
+  async firstTime(symbol: string, timeframe: 'M1'): Promise<number | null> {
+    return (await this.coverage(symbol, timeframe)).from;
   }
 
-  /** Devuelve la marca de tiempo de la última vela guardada, o null si no hay datos. */
-  lastTime(symbol: string, timeframe: 'M1'): number | null {
-    const blocks = this.getBlocks(symbol, timeframe);
-    if (blocks.length === 0) return null;
-    return blocks[blocks.length - 1].to;
+  /** Última vela guardada, o null si no hay datos. */
+  async lastTime(symbol: string, timeframe: 'M1'): Promise<number | null> {
+    return (await this.coverage(symbol, timeframe)).to;
   }
 
   /** Limpia todos los datos de un símbolo. */
-  clear(symbol: string, timeframe: 'M1'): void {
+  async clear(symbol: string, timeframe: 'M1'): Promise<void> {
     this.blocks.delete(this.key(symbol, timeframe));
   }
 
   /** Limpia todo el almacén. */
-  clearAll(): void {
+  async clearAll(): Promise<void> {
     this.blocks.clear();
+  }
+}
+
+/* ------------------------- almacén persistente (IndexedDB) ------------------------ */
+
+const STORE = 'm1blocks';
+
+type BlockRecord = MonthBlock & { key: string; symbol: string; timeframe: 'M1' };
+
+function keyOf(symbol: string, timeframe: 'M1', month: MonthKey): string {
+  return `${symbol}::${timeframe}::${month}`;
+}
+
+function pedir<T>(request: IDBRequest): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result as T);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/** Bloques guardados de un símbolo, ordenados de antiguo a nuevo. */
+async function blocksOf(symbol: string, timeframe: 'M1'): Promise<BlockRecord[]> {
+  const database = await db();
+  const index = database.transaction(STORE, 'readonly').objectStore(STORE).index('symbol');
+  const all = await pedir<BlockRecord[]>(index.getAll(IDBKeyRange.only(symbol)));
+  return all.filter((b) => b.timeframe === timeframe).sort((a, b) => a.month.localeCompare(b.month));
+}
+
+/**
+ * Almacén en IndexedDB. Cada mes es un registro, así que una vela nueva solo
+ * reescribe su mes y no 25 MB.
+ */
+export class IndexedDbM1Store implements M1StoreLike {
+  async coverage(symbol: string, timeframe: 'M1'): Promise<CoverageIndex> {
+    const blocks = await blocksOf(symbol, timeframe);
+    return {
+      symbol,
+      timeframe,
+      months: blocks.map((b) => b.month),
+      from: blocks.length > 0 ? blocks[0]!.from : null,
+      to: blocks.length > 0 ? blocks[blocks.length - 1]!.to : null,
+    };
+  }
+
+  async getBars(symbol: string, timeframe: 'M1', from: number, to: number): Promise<Bar[]> {
+    const blocks = await blocksOf(symbol, timeframe);
+    const result: Bar[] = [];
+    for (const block of blocks) {
+      if (block.to < from || block.from > to) continue;
+      for (const bar of block.bars) {
+        if (bar.time >= from && bar.time <= to) result.push(bar);
+      }
+    }
+    return result.sort((a, b) => a.time - b.time);
+  }
+
+  async putBlock(symbol: string, timeframe: 'M1', block: MonthBlock): Promise<void> {
+    const database = await db();
+    const key = keyOf(symbol, timeframe, block.month);
+    // Lectura y escritura en transacciones distintas: entre las dos no puede
+    // quedar una transacción a medias por culpa de un `await`.
+    const existing = await pedir<BlockRecord | undefined>(
+      database.transaction(STORE, 'readonly').objectStore(STORE).get(key),
+    );
+    const merged = mergeMonth(existing, block);
+    await pedir(
+      database
+        .transaction(STORE, 'readwrite')
+        .objectStore(STORE)
+        .put({ ...merged, key, symbol, timeframe } satisfies BlockRecord),
+    );
+  }
+
+  async firstTime(symbol: string, timeframe: 'M1'): Promise<number | null> {
+    return (await this.coverage(symbol, timeframe)).from;
+  }
+
+  async lastTime(symbol: string, timeframe: 'M1'): Promise<number | null> {
+    return (await this.coverage(symbol, timeframe)).to;
+  }
+
+  async clear(symbol: string, timeframe: 'M1'): Promise<void> {
+    const database = await db();
+    const keys = (await blocksOf(symbol, timeframe)).map((b) => b.key);
+    const store = database.transaction(STORE, 'readwrite').objectStore(STORE);
+    for (const key of keys) store.delete(key);
+    await new Promise<void>((resolve, reject) => {
+      store.transaction.oncomplete = () => resolve();
+      store.transaction.onerror = () => reject(store.transaction.error);
+    });
+  }
+
+  async clearAll(): Promise<void> {
+    const database = await db();
+    const store = database.transaction(STORE, 'readwrite').objectStore(STORE);
+    store.clear();
+    await new Promise<void>((resolve, reject) => {
+      store.transaction.oncomplete = () => resolve();
+      store.transaction.onerror = () => reject(store.transaction.error);
+    });
   }
 }

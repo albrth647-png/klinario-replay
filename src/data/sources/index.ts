@@ -20,7 +20,16 @@ export {
 export type { FxAbsoluteManifest, FxAbsoluteSymbol } from './fxabsolute';
 export { createCatalog, getCatalog, setCatalog } from './registry';
 export type { SourceCatalog } from './registry';
-export { M1Store, monthKeyFromTime, monthStartFromKey, monthEndFromKey } from './m1store';
-export type { MonthKey, MonthBlock, CoverageIndex } from './m1store';
+export {
+  M1Store,
+  IndexedDbM1Store,
+  mergeMonth,
+  monthKeyFromTime,
+  monthStartFromKey,
+  monthEndFromKey,
+} from './m1store';
+export type { MonthKey, MonthBlock, CoverageIndex, M1StoreLike } from './m1store';
 export { DataFeed } from './feed';
 export type { EnsureCoverageRequest, FeedResult } from './feed';
+export { downloadDataset, DEFAULT_DAYS } from './download';
+export type { DownloadOptions, DownloadOutcome } from './download';

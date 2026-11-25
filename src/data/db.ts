@@ -63,8 +63,9 @@ export type TradeRecord = {
 };
 
 const DB_NAME = 'klinario';
-// v2 añade `instruments`; las bases viejas se migran sin tocar `datasets` ni `trades`.
-const DB_VERSION = 2;
+// v2 añade `instruments`; v3 añade `m1blocks` (velas descargadas de las fuentes).
+// Las bases viejas se migran sin tocar `datasets` ni `trades`.
+const DB_VERSION = 3;
 
 let handle: Promise<IDBDatabase> | null = null;
 let migration: Promise<void> | null = null;
@@ -87,6 +88,10 @@ export function db(): Promise<IDBDatabase> {
       }
       if (!database.objectStoreNames.contains('instruments')) {
         database.createObjectStore('instruments', { keyPath: 'symbol' });
+      }
+      if (!database.objectStoreNames.contains('m1blocks')) {
+        const blocks = database.createObjectStore('m1blocks', { keyPath: 'key' });
+        blocks.createIndex('symbol', 'symbol');
       }
     };
     request.onsuccess = () => {
@@ -224,7 +229,11 @@ async function migrateLegacy(target: IDBDatabase): Promise<void> {
   }
 }
 
-function tx<T>(store: 'datasets' | 'trades' | 'meta' | 'instruments', mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+function tx<T>(
+  store: 'datasets' | 'trades' | 'meta' | 'instruments' | 'm1blocks',
+  mode: IDBTransactionMode,
+  run: (s: IDBObjectStore) => IDBRequest,
+): Promise<T> {
   return db().then(
     (database) =>
       new Promise<T>((resolve, reject) => {

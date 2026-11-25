@@ -6,7 +6,7 @@ import { toBars, type Parsed, type Quality } from './data/csv';
 import * as store from './data/db';
 import type { CorporateAction, TradeRecord } from './data/db';
 import { applyCorporateActions } from './data/corporate';
-import { DataFeed, getCatalog } from './data/sources';
+import { DataFeed, downloadDataset, getCatalog, IndexedDbM1Store } from './data/sources';
 import { Mt5DataSource } from './data/sources/mt5';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import {
@@ -333,7 +333,8 @@ async function createChart(record: store.DatasetRecord): Promise<void> {
   // queda con los datos importados. Nunca se recurre a datos sintéticos.
   const fuente = getCatalog().forAssetClass(spec.assetClass);
   if (fuente) {
-    const feed = new DataFeed(fuente);
+    // Bloques en IndexedDB: lo descargado sobrevive a recargar la app.
+    const feed = new DataFeed(fuente, new IndexedDbM1Store());
     const historyLoader = feed.createHistoryLoader(record.symbol, {
       // El gráfico espera velas en la temporalidad visible, no en M1.
       timeframe: () => widget?.getTimeframe() ?? baseTf,
@@ -1065,14 +1066,18 @@ function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTM
       const statusSpan = item.querySelector('.mt5-dl-status') as HTMLElement;
 
       try {
-        // Pedir 1000 velas M1 (últimas disponibles)
-        const bars = await source.fetchBars({
+        // 30 días de M1, guardados en la biblioteca con su ficha y su licencia.
+        const { record } = await downloadDataset({
+          source,
           symbol: sym,
-          timeframe: 'M1',
-          before: Date.now(),
-          limit: 1000,
+          days: 30,
+          store: new IndexedDbM1Store(),
+          onProgress: ({ bars }) => {
+            statusSpan.textContent = `${bars.toLocaleString('es-ES')} velas...`;
+          },
         });
-        statusSpan.textContent = `✅ ${bars.length} velas descargadas`;
+        await store.saveDataset(record);
+        statusSpan.textContent = `✅ ${record.count.toLocaleString('es-ES')} velas de 30 días`;
         statusSpan.style.color = 'var(--up, #4caf50)';
       } catch (e) {
         statusSpan.textContent = `❌ ${e instanceof Error ? e.message : String(e)}`;
@@ -1088,7 +1093,7 @@ function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTM
   doneBtn.addEventListener('click', () => {
     dialog.close();
     void renderLibrary();
-    toast('Datos MT5 descargados. Reinicia la app para verlos en la biblioteca.');
+    toast('Datos MT5 guardados. Elige el activo en la biblioteca.');
   });
 }
 

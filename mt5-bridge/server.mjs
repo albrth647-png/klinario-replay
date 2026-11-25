@@ -187,8 +187,16 @@ const server = http.createServer(async (req, res) => {
       const tf = TF_MAP[interval] || 'M1';
       const TF_SECONDS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
       const secs = TF_SECONDS[tf] || 60;
-      const to = Math.floor(Date.now() / 1000);
-      const from = to - Math.min(Math.max(limit, 10), 1500) * secs;
+      // Ventana explícita si el cliente la pide (scroll hacia atrás); si no,
+      // las últimas `limit` velas hasta ahora.
+      const toParam = Number(url.searchParams.get('to'));
+      const fromParam = Number(url.searchParams.get('from'));
+      const to = Number.isFinite(toParam) && toParam > 0
+        ? Math.floor(toParam / 1000)
+        : Math.floor(Date.now() / 1000);
+      const from = Number.isFinite(fromParam) && fromParam > 0
+        ? Math.floor(fromParam / 1000)
+        : to - Math.min(Math.max(limit, 10), 1500) * secs;
 
       try {
         const client = await mod.getConnectedClient();

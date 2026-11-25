@@ -50,64 +50,75 @@ describe('claves de mes', () => {
 });
 
 describe('M1Store', () => {
-  test('guarda bloques y los devuelve ordenados por mes', () => {
+  test('guarda bloques y los devuelve ordenados por mes', async () => {
     const store = new M1Store();
-    store.putBlock('EURUSD', 'M1', bloque('2024-03', velas(5, Date.UTC(2024, 2, 1))));
-    store.putBlock('EURUSD', 'M1', bloque('2024-01', velas(5, Date.UTC(2024, 0, 1))));
+    await store.putBlock('EURUSD', 'M1', bloque('2024-03', velas(5, Date.UTC(2024, 2, 1))));
+    await store.putBlock('EURUSD', 'M1', bloque('2024-01', velas(5, Date.UTC(2024, 0, 1))));
 
     expect(store.getBlocks('EURUSD', 'M1').map((b) => b.month)).toEqual(['2024-01', '2024-03']);
     expect(store.getBlock('EURUSD', 'M1', '2024-03')?.month).toBe('2024-03');
     expect(store.getBlock('EURUSD', 'M1', '2020-01')).toBeUndefined();
   });
 
-  test('reemplaza el bloque si se vuelve a guardar el mismo mes', () => {
+  test('fusiona el bloque si se vuelve a guardar el mismo mes', async () => {
     const store = new M1Store();
-    store.putBlock('EURUSD', 'M1', bloque('2024-01', velas(3)));
-    store.putBlock('EURUSD', 'M1', bloque('2024-01', velas(10)));
+    await store.putBlock('EURUSD', 'M1', bloque('2024-01', velas(3)));
+    await store.putBlock('EURUSD', 'M1', bloque('2024-01', velas(10)));
     expect(store.getBlocks('EURUSD', 'M1')).toHaveLength(1);
-    expect(store.getBars('EURUSD', 'M1', 0, Number.MAX_SAFE_INTEGER)).toHaveLength(10);
+    expect(await store.getBars('EURUSD', 'M1', 0, Number.MAX_SAFE_INTEGER)).toHaveLength(10);
   });
 
-  test('filtra por rango y devuelve de antiguo a nuevo', () => {
+  test('una descarga parcial no borra las velas ya guardadas', async () => {
     const store = new M1Store();
     const bars = velas(10);
-    store.putBlock('EURUSD', 'M1', bloque('2024-01', bars));
+    // Primero el mes completo y después solo dos velas del mismo mes.
+    await store.putBlock('EURUSD', 'M1', bloque('2024-01', bars));
+    await store.putBlock('EURUSD', 'M1', bloque('2024-01', bars.slice(4, 6)));
 
-    const rango = store.getBars('EURUSD', 'M1', bars[2]!.time, bars[5]!.time);
+    const guardadas = await store.getBars('EURUSD', 'M1', 0, Number.MAX_SAFE_INTEGER);
+    expect(guardadas.map((b) => b.time)).toEqual(bars.map((b) => b.time));
+  });
+
+  test('filtra por rango y devuelve de antiguo a nuevo', async () => {
+    const store = new M1Store();
+    const bars = velas(10);
+    await store.putBlock('EURUSD', 'M1', bloque('2024-01', bars));
+
+    const rango = await store.getBars('EURUSD', 'M1', bars[2]!.time, bars[5]!.time);
     expect(rango).toHaveLength(4);
     expect(rango[0]!.time).toBe(bars[2]!.time);
     expect(rango[3]!.time).toBe(bars[5]!.time);
   });
 
-  test('informa de la cobertura', () => {
+  test('informa de la cobertura', async () => {
     const store = new M1Store();
-    expect(store.coverage('EURUSD', 'M1')).toMatchObject({ months: [], from: null, to: null });
+    expect(await store.coverage('EURUSD', 'M1')).toMatchObject({ months: [], from: null, to: null });
 
     const bars = velas(5);
-    store.putBlock('EURUSD', 'M1', bloque('2024-01', bars));
-    expect(store.coverage('EURUSD', 'M1')).toMatchObject({ months: ['2024-01'], from: bars[0]!.time, to: bars[4]!.time });
-    expect(store.firstTime('EURUSD', 'M1')).toBe(bars[0]!.time);
-    expect(store.lastTime('EURUSD', 'M1')).toBe(bars[4]!.time);
+    await store.putBlock('EURUSD', 'M1', bloque('2024-01', bars));
+    expect(await store.coverage('EURUSD', 'M1')).toMatchObject({ months: ['2024-01'], from: bars[0]!.time, to: bars[4]!.time });
+    expect(await store.firstTime('EURUSD', 'M1')).toBe(bars[0]!.time);
+    expect(await store.lastTime('EURUSD', 'M1')).toBe(bars[4]!.time);
   });
 
-  test('sin datos las fechas son null', () => {
+  test('sin datos las fechas son null', async () => {
     const store = new M1Store();
-    expect(store.firstTime('NADA', 'M1')).toBeNull();
-    expect(store.lastTime('NADA', 'M1')).toBeNull();
+    expect(await store.firstTime('NADA', 'M1')).toBeNull();
+    expect(await store.lastTime('NADA', 'M1')).toBeNull();
     expect(store.getBlocks('NADA', 'M1')).toEqual([]);
-    expect(store.getBars('NADA', 'M1', 0, DIA)).toEqual([]);
+    expect(await store.getBars('NADA', 'M1', 0, DIA)).toEqual([]);
   });
 
-  test('separa símbolos y limpia', () => {
+  test('separa símbolos y limpia', async () => {
     const store = new M1Store();
-    store.putBlock('AAA', 'M1', bloque('2024-01', velas(5)));
-    store.putBlock('BBB', 'M1', bloque('2024-01', velas(5, Date.UTC(2024, 0, 2))));
+    await store.putBlock('AAA', 'M1', bloque('2024-01', velas(5)));
+    await store.putBlock('BBB', 'M1', bloque('2024-01', velas(5, Date.UTC(2024, 0, 2))));
 
     expect(store.getBlocks('AAA', 'M1')[0]!.from).not.toBe(store.getBlocks('BBB', 'M1')[0]!.from);
-    store.clear('AAA', 'M1');
+    await store.clear('AAA', 'M1');
     expect(store.getBlocks('AAA', 'M1')).toEqual([]);
     expect(store.getBlocks('BBB', 'M1')).toHaveLength(1);
-    store.clearAll();
+    await store.clearAll();
     expect(store.getBlocks('BBB', 'M1')).toEqual([]);
   });
 });
