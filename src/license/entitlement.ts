@@ -153,6 +153,20 @@ export async function cargarYAsegurar(
 }
 
 /** Registra un pago verificado y persiste el nuevo derecho. */
+export function aplicarToken(
+  registro: LicenseRegistry,
+  payload: { expiresAt: number; plan: PlanId },
+  ahora: number,
+): LicenseRegistry {
+  const vencimientoActual = registro.derecho?.expiresAt ?? 0;
+  const nuevo = Math.max(vencimientoActual, payload.expiresAt);
+  return {
+    ...registro,
+    maxVisto: Math.max(registro.maxVisto, ahora),
+    derecho: { expiresAt: nuevo, plan: payload.plan },
+  };
+}
+
 export async function registrarPago(
   pago: { txid: string },
   plan: PlanId,
