@@ -26,6 +26,7 @@ export default mergeConfig(
           // Cableado de DOM (1.230 líneas de UI): se cubre con la suite E2E de
           // tools/verificar.py, que maneja la app entera en un navegador real.
           'src/main.ts',
+          'src/license/ui.ts',
           // Entrada de un Web Worker: no se puede ejecutar fuera del navegador.
           'src/data/parse.worker.ts',
           // Adaptadores de red y de binarios (descargas, ZIP, protocolo MT5):

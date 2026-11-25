@@ -15,6 +15,7 @@ import {
   type SourceId,
 } from './data/sources';
 import { Mt5DataSource, canonicalSymbol } from './data/sources/mt5';
+import { abrirLicencia, estadoLicencia } from './license/ui';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import {
   applyCosts,
@@ -36,6 +37,7 @@ const el = {
   file: document.getElementById('file') as HTMLInputElement,
   pick: document.getElementById('btnPick') as HTMLButtonElement,
   importBtn: document.getElementById('btnImport') as HTMLButtonElement,
+  licenseBtn: document.getElementById('btnLicense') as HTMLButtonElement,
   replay: document.getElementById('btnReplay') as HTMLButtonElement,
   ops: document.getElementById('btnOps') as HTMLButtonElement,
   opsBadge: document.getElementById('opsBadge') as HTMLElement,
@@ -1274,6 +1276,7 @@ async function boot(): Promise<void> {
     el.lib.showModal();
     void renderLibrary();
   });
+  el.licenseBtn.addEventListener('click', () => void abrirLicencia());
   el.libClose.addEventListener('click', () => el.lib.close());
   el.corporate.addEventListener('click', onCorporateClick);
   el.libImport.addEventListener('click', () => {
@@ -1375,6 +1378,17 @@ async function boot(): Promise<void> {
   const chosen = (active && datasets.find((d) => d.symbol === active)) ?? datasets[0];
   if (chosen) createChart(chosen);
   else el.empty.hidden = false;
+
+  // Gating por derecho de uso: en modo lectura se deshabilitan replay,
+  // descarga y exportación.
+  try {
+    const ent = await estadoLicencia();
+    if (!ent.puedeReplay) el.replay.disabled = true;
+    if (!ent.puedeDescargar) el.libDownload.disabled = true;
+    if (!ent.puedeExportar) el.exportBtn.disabled = true;
+  } catch {
+    // Si falla la lectura del registro, no bloqueamos la app.
+  }
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch(() => undefined);
