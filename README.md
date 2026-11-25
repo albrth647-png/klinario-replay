@@ -47,6 +47,19 @@ npm run build    # dist/
 El APK se genera con el workflow **APK Android** (`.github/workflows/apk.yml`), que se
 lanza a mano desde la pestaña Actions.
 
+## Licencias
+
+La app es gratuita durante 7 días (prueba completa). Al vencer, pasa a modo lectura:
+sin replay, sin descarga, sin exportación y sin coach. Para seguir usándola se
+paga una licencia en USDT (TRC-20 o BEP-20) a las direcciones fijas de la app;
+el pago se verifica on-chain y la licencia se guarda en el dispositivo. No hay
+servidor ni cuentas.
+
+Direcciones de cobro (no cambian nunca):
+
+- TRC-20: `TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi`
+- BEP-20: `0xe44B1391AbbcDF7579265B93AaA024810a5ECdcb`
+
 ## Aviso
 
 Los resultados son **simulados** y se calculan con datos históricos aportados por el

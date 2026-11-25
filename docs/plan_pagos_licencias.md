@@ -460,7 +460,10 @@ El coach no aparece, ni siquiera bloqueado. Con licencia, todo hasta el vencimie
 
 ## 12. Plan de implementación
 
-### Fase L0 — Claves y formato (sin tocar la UI)
+Estado (25-11-2026): **todas las fases L0–L5 implementadas y verificadas** (`npm run check` en verde,
+`tools/verificar.py` sin fallos). La clave privada vive en `licencias/privada.jwk` (gitignored).
+
+### Fase L0 — Claves y formato (sin tocar la UI) ✅ Hecho
 
 | Archivo | Qué hace |
 |---|---|
@@ -473,7 +476,7 @@ El coach no aparece, ni siquiera bloqueado. Con licencia, todo hasta el vencimie
 Prueba de aceptación: firmar un payload de prueba con el script y verificarlo con `crypto.subtle`;
 cambiar un byte y comprobar que falla.
 
-### Fase L1 — Verificación de cadena
+### Fase L1 — Verificación de cadena ✅ Hecho
 
 | Archivo | Qué hace |
 |---|---|
@@ -484,7 +487,7 @@ cambiar un byte y comprobar que falla.
 Prueba de aceptación: un TXID real de cada red, más cuatro casos negativos (monto bajo, destino
 ajeno, TXID inexistente, TXID de otra red).
 
-### Fase L2 — Derecho de uso y registro
+### Fase L2 — Derecho de uso y registro ✅ Hecho
 
 | Archivo | Qué hace |
 |---|---|
@@ -494,19 +497,19 @@ ajeno, TXID inexistente, TXID de otra red).
 Prueba de aceptación: renovar antes y después del vencimiento da la fecha esperada; TXID repetido se
 rechaza.
 
-### Fase L3 — Emisor de `.lic`
+### Fase L3 — Emisor de `.lic` ✅ Hecho
 
 `tools/generar-licencia.mjs`: pide plan, días, `hwid` opcional y TXID; valida que el TXID exista;
 firma con `dsaEncoding: 'ieee-p1363'`; escribe `KLR1.….….lic`. La privada se lee de `licencias/` y
 el script se niega a correr si esa ruta está dentro del repo sin ignorar.
 
-### Fase L4 — UI
+### Fase L4 — UI ✅ Hecho
 
 `src/license/ui.ts`: modal con plan, red, dirección completa, monto exacto, campo de TXID, estados
 (`esperando`, `confirmando`, `activo hasta X`, `error`). Se conecta desde `src/main.ts`, sin tocar el
 motor de replay.
 
-### Fase L5 — Recuperación y cierre
+### Fase L5 — Recuperación y cierre ✅ Hecho
 
 "Ya compré" (pegar varios TXID), "Importar `.lic`", aviso de reloj alterado, y el texto del modo
 prueba. Verificación final: `npm run build` en cero y `tools/verificar.py` sin fallos nuevos.
