@@ -20,6 +20,8 @@ export type Stats = {
   maxStreak: number;
   maxDrawdown: number;
   byReason: Record<string, number>;
+  /** Operaciones de otra divisa sin tipo de cambio: sus cifras van a 1:1. */
+  sinCambio: number;
 };
 
 export function computeStats(trades: TradeRecord[], capital = 0): Stats {
@@ -34,10 +36,13 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
   const withR = trades.filter((t) => t.r !== null && Number.isFinite(t.r));
   const rTotal = withR.reduce((sum, t) => sum + (t.r as number), 0);
 
+  // Racha, curva y extremos van en la misma unidad que `net` (divisa de la
+  // cuenta). Si una operación está en otra divisa y no se convierte, el
+  // drawdown y el neto no cuadrarían entre sí.
   let streak = 0;
   let maxStreak = 0;
   for (const trade of trades) {
-    if (trade.pnl > 0) {
+    if (pnlOf(trade) > 0) {
       streak = Math.max(1, streak + 1);
       maxStreak = Math.max(maxStreak, streak);
     } else {
@@ -49,10 +54,24 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
   let peak = 0;
   let maxDrawdown = 0;
   for (const trade of trades) {
-    equity += trade.pnl;
+    equity += pnlOf(trade);
     peak = Math.max(peak, equity);
     maxDrawdown = Math.max(maxDrawdown, peak - equity);
   }
+
+  // reduce en vez de Math.max(...array): con muchas operaciones el spread
+  // desborda la pila de llamadas.
+  let best: number | null = null;
+  let worst: number | null = null;
+  for (const trade of trades) {
+    const valor = pnlOf(trade);
+    if (best === null || valor > best) best = valor;
+    if (worst === null || valor < worst) worst = valor;
+  }
+
+  const sinCambio = trades.filter(
+    (t) => !(typeof t.fxRate === 'number' && Number.isFinite(t.fxRate) && t.fxRate > 0),
+  ).length;
 
   const byReason: Record<string, number> = {};
   for (const trade of trades) byReason[trade.reason] = (byReason[trade.reason] ?? 0) + 1;
@@ -74,11 +93,12 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
     profitFactor: grossLoss > 0 ? grossWin / grossLoss : null,
     rTotal,
     rAverage: withR.length ? rTotal / withR.length : null,
-    best: trades.length ? Math.max(...trades.map((t) => t.pnl)) : null,
-    worst: trades.length ? Math.min(...trades.map((t) => t.pnl)) : null,
+    best,
+    worst,
     maxStreak,
     maxDrawdown,
     byReason,
+    sinCambio,
   };
 }
 

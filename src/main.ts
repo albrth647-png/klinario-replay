@@ -6,6 +6,8 @@ import { toBars, type Parsed, type Quality } from './data/csv';
 import * as store from './data/db';
 import type { CorporateAction, TradeRecord } from './data/db';
 import { applyCorporateActions } from './data/corporate';
+import { DataFeed, getCatalog } from './data/sources';
+import { Mt5DataSource } from './data/sources/mt5';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import {
   applyCosts,
@@ -78,10 +80,15 @@ const openPositions = new Map<string, OpenPosition>();
 /** Ids ya anotados, para no duplicar si llega un segundo fill del mismo cierre. */
 const loggedPositions = new Set<string>();
 
-function fxRateToAccount(currency?: string): number {
+/**
+ * Tipo de cambio a la moneda de la cuenta. Devuelve `undefined` cuando falta: la
+ * operación se guarda sin tasa y el diario avisa, en vez de sumarla como si
+ * fuera 1:1 sin decirlo.
+ */
+function fxRateToAccount(currency?: string): number | undefined {
   if (!currency || currency === accountCurrency) return 1;
   const rate = fxRates[currency];
-  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : 1;
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : undefined;
 }
 
 function toast(message: string): void {
@@ -321,6 +328,21 @@ async function createChart(record: store.DatasetRecord): Promise<void> {
   widget.setData(bars);
   widget.getChart().setSymbolInfo(info);
 
+  // F8.0: conectar el motor de auto-descarga con la fuente de datos.
+  // Sin fuente para la clase de activo no se instala cargador: el gráfico se
+  // queda con los datos importados. Nunca se recurre a datos sintéticos.
+  const fuente = getCatalog().forAssetClass(spec.assetClass);
+  if (fuente) {
+    const feed = new DataFeed(fuente);
+    const historyLoader = feed.createHistoryLoader(record.symbol, {
+      // El gráfico espera velas en la temporalidad visible, no en M1.
+      timeframe: () => widget?.getTimeframe() ?? baseTf,
+      // Antes del primer dato importado no hay historia que servir.
+      since: () => bars[0]?.time,
+    });
+    widget.getChart().setHistoryLoader(historyLoader, { pageSize: 1500 });
+  }
+
   const last = bars[bars.length - 1];
   const from = bars[Math.max(0, bars.length - 460)].time;
   const stepMs = baseMinutes * 60_000;
@@ -362,14 +384,18 @@ async function createChart(record: store.DatasetRecord): Promise<void> {
     const data = chart.getData();
     const bar = typeof p?.barIndex === 'number' ? data[p.barIndex] : data[data.length - 1];
     if (bar) markPrice = bar.close;
-    // Excursiones máximas (MFE/MAE) por posición abierta.
-    if (markPrice && openPositions.size > 0) {
+    // Excursiones máximas (MFE/MAE) por posición abierta. Se miden con el máximo
+    // y el mínimo de la vela, no con el cierre: una mecha que atraviesa el stop
+    // cuenta, y si no contara el MAE saldría más pequeño de lo que fue.
+    if (bar && openPositions.size > 0) {
       const multiplier = instrument?.multiplier ?? 1;
       for (const pos of openPositions.values()) {
         const qty = pos.quantity || 1;
-        const pnl = (markPrice - pos.entry) * qty * (pos.side === 'buy' ? 1 : -1) * multiplier;
-        if (pnl > pos.mfe) pos.mfe = pnl;
-        const adverse = -pnl;
+        const favorable =
+          (pos.side === 'buy' ? bar.high - pos.entry : pos.entry - bar.low) * qty * multiplier;
+        const adverse =
+          (pos.side === 'buy' ? pos.entry - bar.low : bar.high - pos.entry) * qty * multiplier;
+        if (favorable > pos.mfe) pos.mfe = favorable;
         if (adverse > pos.mae) pos.mae = adverse;
       }
     }
@@ -446,7 +472,14 @@ async function onFill(event: FillEvent): Promise<void> {
   // A coste cero se conserva la fórmula de siempre: el resultado solo cambia cuando
   // la ficha tiene spread, deslizamiento o comisiones configurados.
   const costs = spec && hasCosts(spec)
-    ? applyCosts({ side: position.side, entry: position.entry, exit: event.price, quantity, spec })
+    ? applyCosts({
+        side: position.side,
+        entry: position.entry,
+        exit: event.price,
+        quantity,
+        spec,
+        fxRate: fxRateToAccount(spec.currency),
+      })
     : null;
   const entryNet = costs?.entry ?? position.entry;
   const exitNet = costs?.exit ?? event.price;
@@ -613,10 +646,10 @@ async function renderJournal(): Promise<void> {
       .filter((c) => c !== accountCurrency)
       .map(
         (c) =>
-          `<label><span>${c}→${accountCurrency}</span><input data-fx="${c}" inputmode="decimal" value="${fxRates[c] ?? 1}"></label>`,
+          `<label><span>${c}→${accountCurrency}</span><input data-fx="${c}" inputmode="decimal" placeholder="1" value="${fxRates[c] ?? ''}"></label>`,
       )
       .join('')}
-  </div>`;
+  </div>${s.sinCambio > 0 ? `<p class="open-note">${s.sinCambio} operación(es) sin tipo de cambio: se suman 1:1. Escribe el cambio arriba para que el neto y el drawdown sean reales.</p>` : ''}`;
 
   // Lo que el gráfico tiene abierto ahora mismo: así no parece que «no se anotó».
   const live = widget?.getChart()?.getPositions() ?? [];
@@ -755,11 +788,14 @@ async function renderLibrary(): Promise<void> {
         const adj = d.adjustments?.length
           ? ` · ${d.adjustments.length} ajuste${d.adjustments.length === 1 ? '' : 's'}`
           : '';
+        const lic = d.license
+          ? ` · <span class="lib-license" title="${d.license.name}${d.license.attribution ? ' · ' + d.license.attribution : ''}">${d.license.commercialUse ? '© comercial OK' : '© no comercial'}${d.sourceId ? ' · ' + d.sourceId : ''}</span>`
+          : '';
         return `<div class="lib-item${active}">
           <button class="lib-main" data-sym="${d.symbol}">
             <b>${d.symbol}</b>
             <span>${d.count.toLocaleString('es-ES')} velas ${tfLabel(d.timeframe)} · ${cls} · ${formatDate(d.from)} → ${formatDate(d.to)}</span>
-            <span>${d.source ?? 'CSV'} · ${d.timezone ?? 'UTC'}${adj}${issues ? ` · <em class="lib-warn">${issues}</em>` : ''}</span>
+            <span>${d.source ?? 'CSV'} · ${d.timezone ?? 'UTC'}${adj}${issues ? ` · <em class="lib-warn">${issues}</em>` : ''}${lic}</span>
           </button>
           <button class="lib-del" data-del="${d.symbol}" aria-label="Borrar ${d.symbol}">
             <svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
@@ -805,6 +841,257 @@ async function removeDataset(symbol: string): Promise<void> {
   await renderLibrary();
 }
 
+/* -------------------------------- MT5 wizard ----------------------------- */
+
+let mt5Source: Mt5DataSource | null = null;
+
+function getMt5Source(): Mt5DataSource {
+  if (!mt5Source) {
+    mt5Source = new Mt5DataSource();
+  }
+  return mt5Source;
+}
+
+function showMt5Wizard(): void {
+  const source = getMt5Source();
+  const existing = document.getElementById('mt5Wizard');
+  if (existing) existing.remove();
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'mt5Wizard';
+  dialog.className = 'sheet';
+  dialog.innerHTML = `
+    <div class="sheet">
+      <header>
+        <h2>Conectar MT5</h2>
+        <button id="mt5Close" class="icon" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" /></svg>
+        </button>
+      </header>
+      <div id="mt5Content"></div>
+    </div>
+  `;
+  document.body.appendChild(dialog);
+
+  const content = dialog.querySelector('#mt5Content') as HTMLElement;
+  const closeBtn = dialog.querySelector('#mt5Close') as HTMLButtonElement;
+  closeBtn.addEventListener('click', () => dialog.close());
+
+  // Renderizar paso 1: configuración
+  renderMt5Step1(content, source, dialog);
+  dialog.showModal();
+}
+
+function renderMt5Step1(content: HTMLElement, source: Mt5DataSource, dialog: HTMLDialogElement): void {
+  const cfg = source.getConfig();
+  content.innerHTML = `
+    <div class="mt5-step">
+      <h3>Paso 1: Configurar puente MT5</h3>
+      <p class="empty-note">El puente MT5 corre en tu PC. Arráncalo con: <code>cd mt5-bridge && npm start</code></p>
+      <label>URL del puente
+        <input id="mt5BridgeUrl" type="text" value="${cfg?.bridgeUrl ?? 'http://localhost:8080'}" placeholder="http://localhost:8080" />
+      </label>
+      <label>Servidor MT5
+        <input id="mt5Server" type="text" value="${cfg?.server ?? ''}" placeholder="Weltrade-Real" />
+      </label>
+      <label>Login
+        <input id="mt5Login" type="text" value="${cfg?.login ?? ''}" placeholder="12345678" />
+      </label>
+      <label>Contraseña
+        <input id="mt5Password" type="password" value="${cfg?.password ?? ''}" placeholder="••••••••" />
+      </label>
+      <p class="empty-note">💡 Usa la contraseña de inversor (solo lectura) por seguridad.</p>
+      <div class="mt5-actions">
+        <button id="mt5Test" class="ghost">Probar conexión</button>
+        <button id="mt5Save" class="primary">Guardar y conectar</button>
+      </div>
+      <div id="mt5Status" class="mt5-status"></div>
+    </div>
+  `;
+
+  const statusEl = content.querySelector('#mt5Status') as HTMLElement;
+
+  // Probar conexión (solo puente)
+  content.querySelector('#mt5Test')?.addEventListener('click', async () => {
+    const url = (content.querySelector('#mt5BridgeUrl') as HTMLInputElement).value;
+    statusEl.textContent = 'Probando puente...';
+    try {
+      const res = await fetch(`${url}/api/mt5/status`, { signal: AbortSignal.timeout(3000) });
+      if (res.ok) {
+        const data = await res.json();
+        statusEl.textContent = data.connected
+          ? `✅ Puente disponible. Conectado a ${data.server} (login ${data.login})`
+          : `✅ Puente disponible. No conectado al broker.`;
+        statusEl.style.color = 'var(--up, #4caf50)';
+      } else {
+        statusEl.textContent = '❌ Puente respondió con error.';
+        statusEl.style.color = 'var(--down, #f44336)';
+      }
+    } catch {
+      statusEl.textContent = '❌ No se pudo conectar al puente. ¿Está corriendo?';
+      statusEl.style.color = 'var(--down, #f44336)';
+    }
+  });
+
+  // Guardar y conectar
+  content.querySelector('#mt5Save')?.addEventListener('click', async () => {
+    const bridgeUrl = (content.querySelector('#mt5BridgeUrl') as HTMLInputElement).value;
+    const server = (content.querySelector('#mt5Server') as HTMLInputElement).value;
+    const login = (content.querySelector('#mt5Login') as HTMLInputElement).value;
+    const password = (content.querySelector('#mt5Password') as HTMLInputElement).value;
+
+    if (!server || !login || !password) {
+      statusEl.textContent = 'Rellena todos los campos.';
+      statusEl.style.color = 'var(--down, #f44336)';
+      return;
+    }
+
+    source.setConfig({ bridgeUrl, server, login, password });
+    statusEl.textContent = 'Conectando al broker...';
+    statusEl.style.color = '';
+
+    const result = await source.connect();
+    if (result.ok) {
+      statusEl.textContent = `✅ Conectado a ${result.account?.name || server}. Moneda: ${result.account?.currency || 'N/A'}`;
+      statusEl.style.color = 'var(--up, #4caf50)';
+      // Paso 2: seleccionar símbolos
+      setTimeout(() => renderMt5Step2(content, source, dialog), 1500);
+    } else {
+      statusEl.textContent = `❌ ${result.error}`;
+      statusEl.style.color = 'var(--down, #f44336)';
+    }
+  });
+}
+
+function renderMt5Step2(content: HTMLElement, source: Mt5DataSource, dialog: HTMLDialogElement): void {
+  content.innerHTML = `
+    <div class="mt5-step">
+      <h3>Paso 2: Seleccionar símbolos</h3>
+      <p class="empty-note">Busca y selecciona los símbolos que quieres descargar.</p>
+      <div class="mt5-search">
+        <input id="mt5SymbolSearch" type="text" placeholder="Buscar símbolo (ej. EUR, XAU, US30)" />
+        <button id="mt5SearchBtn" class="ghost">Buscar</button>
+      </div>
+      <div id="mt5SymbolList" class="mt5-symbols"></div>
+      <div class="mt5-actions">
+        <button id="mt5Back" class="ghost">Volver</button>
+        <button id="mt5Download" class="primary">Descargar seleccionados</button>
+      </div>
+      <div id="mt5Status" class="mt5-status"></div>
+    </div>
+  `;
+
+  const selected = new Set<string>();
+  const symbolList = content.querySelector('#mt5SymbolList') as HTMLElement;
+  const statusEl = content.querySelector('#mt5Status') as HTMLElement;
+
+  async function doSearch(query: string) {
+    statusEl.textContent = 'Buscando...';
+    const symbols = await source.searchSymbols(query || 'EUR');
+    if (symbols.length === 0) {
+      symbolList.innerHTML = '<p class="empty-note">No se encontraron símbolos.</p>';
+      statusEl.textContent = '';
+      return;
+    }
+    symbolList.innerHTML = symbols.map((s) => `
+      <label class="mt5-sym-item">
+        <input type="checkbox" data-sym="${s}" ${selected.has(s) ? 'checked' : ''} />
+        <span>${s}</span>
+      </label>
+    `).join('');
+
+    symbolList.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      cb.addEventListener('change', (e) => {
+        const sym = (e.target as HTMLInputElement).dataset.sym!;
+        if ((e.target as HTMLInputElement).checked) selected.add(sym);
+        else selected.delete(sym);
+      });
+    });
+    statusEl.textContent = `${symbols.length} símbolos encontrados.`;
+  }
+
+  // Búsqueda inicial
+  void doSearch('EUR');
+
+  content.querySelector('#mt5SearchBtn')?.addEventListener('click', () => {
+    const q = (content.querySelector('#mt5SymbolSearch') as HTMLInputElement).value;
+    void doSearch(q);
+  });
+
+  content.querySelector('#mt5SymbolSearch')?.addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key === 'Enter') {
+      const q = (e.target as HTMLInputElement).value;
+      void doSearch(q);
+    }
+  });
+
+  content.querySelector('#mt5Back')?.addEventListener('click', () => {
+    renderMt5Step1(content, source, dialog);
+  });
+
+  content.querySelector('#mt5Download')?.addEventListener('click', async () => {
+    if (selected.size === 0) {
+      statusEl.textContent = 'Selecciona al menos un símbolo.';
+      statusEl.style.color = 'var(--down, #f44336)';
+      return;
+    }
+    renderMt5Step3(content, source, dialog, [...selected]);
+  });
+}
+
+function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTMLDialogElement, symbols: string[]): void {
+  content.innerHTML = `
+    <div class="mt5-step">
+      <h3>Paso 3: Descargando datos</h3>
+      <p class="empty-note">Descargando M1 de ${symbols.length} símbolo(s)...</p>
+      <div id="mt5DownloadList" class="mt5-download-list"></div>
+      <div class="mt5-actions">
+        <button id="mt5Done" class="primary" disabled>Finalizar</button>
+      </div>
+    </div>
+  `;
+
+  const downloadList = content.querySelector('#mt5DownloadList') as HTMLElement;
+  const doneBtn = content.querySelector('#mt5Done') as HTMLButtonElement;
+
+  // Descargar cada símbolo
+  (async () => {
+    let completed = 0;
+    for (const sym of symbols) {
+      const item = document.createElement('div');
+      item.className = 'mt5-dl-item';
+      item.innerHTML = `<span>${sym}</span> <span class="mt5-dl-status">Descargando...</span>`;
+      downloadList.appendChild(item);
+      const statusSpan = item.querySelector('.mt5-dl-status') as HTMLElement;
+
+      try {
+        // Pedir 1000 velas M1 (últimas disponibles)
+        const bars = await source.fetchBars({
+          symbol: sym,
+          timeframe: 'M1',
+          before: Date.now(),
+          limit: 1000,
+        });
+        statusSpan.textContent = `✅ ${bars.length} velas descargadas`;
+        statusSpan.style.color = 'var(--up, #4caf50)';
+      } catch (e) {
+        statusSpan.textContent = `❌ ${e instanceof Error ? e.message : String(e)}`;
+        statusSpan.style.color = 'var(--down, #f44336)';
+      }
+      completed++;
+      if (completed === symbols.length) {
+        doneBtn.disabled = false;
+      }
+    }
+  })();
+
+  doneBtn.addEventListener('click', () => {
+    dialog.close();
+    void renderLibrary();
+    toast('Datos MT5 descargados. Reinicia la app para verlos en la biblioteca.');
+  });
+}
+
 /* --------------------------------- arranque ------------------------------- */
 
 function onPortfolioEvent(event: Event): void {
@@ -820,6 +1107,10 @@ function onPortfolioEvent(event: Event): void {
     const value = Number.parseFloat(((target as HTMLInputElement).value ?? '').replace(',', '.'));
     if (Number.isFinite(value) && value > 0) {
       fxRates[currency] = value;
+      void store.setMeta('fxRates', fxRates).then(() => void renderJournal());
+    } else if (fxRates[currency] !== undefined) {
+      // Campo vacío o no válido: se olvida el cambio, para no seguir usando uno viejo.
+      delete fxRates[currency];
       void store.setMeta('fxRates', fxRates).then(() => void renderJournal());
     }
   }
@@ -858,6 +1149,13 @@ async function boot(): Promise<void> {
     el.lib.close();
     el.file.click();
   });
+  const libMt5 = document.getElementById('libMt5');
+  if (libMt5) {
+    libMt5.addEventListener('click', () => {
+      el.lib.close();
+      showMt5Wizard();
+    });
+  }
   el.libWipe.addEventListener('click', async () => {
     if (!window.confirm('¿Borrar todos los activos y el diario de este móvil?')) return;
     for (const item of await store.listDatasets()) await store.deleteDataset(item.symbol);

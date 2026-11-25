@@ -271,6 +271,29 @@ Sin ajustes pendientes no se toca ninguna vela: el resultado es idéntico al ant
 - Split + dividendo + rollover combinados: 100,1 → 49,55 y los tres ajustes registrados.
 - Cero errores de consola en 390×844.
 
+## Fase 8 · Fuentes de datos M1 (detalle) — plan, sin implementar
+
+Objetivo: que el usuario abra un activo y vea su gráfico de M1 sin importar ningún archivo.
+Orden acordado: **cripto (Binance) → forex/índices/oro (FXAbsolute) → MT5 EA Bridge**. Solo **M1**.
+Sin órdenes ni cuentas de bróker en esta fase.
+
+El detalle completo —hallazgos medidos de cada API, aritmética de M1, arquitectura de adaptadores
+y criterios de aceptación— está en [`plan_fase8_fuentes_datos.md`](./plan_fase8_fuentes_datos.md).
+
+**Lo esencial**
+
+- La librería del gráfico ya trae el motor: `setHistoryLoader`, `prependBars`, `loadMoreHistory`
+  y reintentos con espera creciente. Solo falta el proveedor de datos.
+- `prependBars` es consciente del replay: cargar velas viejas **no** descoloca el cursor.
+- **Binance** (`data-api.binance.vision`) responde con CORS abierto, sin clave y 1.000 velas por
+  llamada: primario para cripto. Kraken queda descartado (720 velas y no va más atrás).
+- **FXAbsolute** (`fxabsolute.com/data/`) sirve binarios M1 sin clave, CORS `*`, ~38 MB por
+  instrumento, 15 instrumentos (forex, índices, oro, crypto). Descarga única, cacheada.
+- **MT5 EA Bridge** (puente local) da el M1 exacto del broker del usuario, gratis.
+- **Sin fuentes que exijan API key al usuario** (Twelve Data, LSE, AlgoSpecial descartadas).
+- El forex gratis (Dukascopy, HistData) **no pasa CORS**: exige proxy o petición nativa en la APK.
+  Esa decisión bloquea el arranque de la segunda mitad de la fase.
+
 ## Anexo · Riesgos comerciales (contexto, no implementación)
 
 - No empaquetar históricos de un bróker sin permiso: vender la herramienta, no el dataset.

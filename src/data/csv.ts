@@ -72,9 +72,26 @@ export function symbolFromName(name: string): string {
     .toUpperCase();
 }
 
+/**
+ * Sufijo del nombre de archivo → temporalidad de la app.
+ * MT5 nombra `EURUSD_H1` y `EURUSD_M15`; la app usa `1h` y `15m`. Sin esta
+ * traducción, `h1` no existe en la tabla de temporalidades y el archivo se
+ * trataba como M1, ofreciendo escalas que el propio archivo no tiene.
+ */
+function sufijoATemporalidad(sufijo: string): string {
+  const m = /^([MHDW])(\d+)$/i.exec(sufijo);
+  if (!m) return '';
+  const n = Number(m[2]);
+  const unidad = m[1].toUpperCase();
+  if (unidad === 'W') return '1w';
+  if (unidad === 'D') return '1d';
+  const letra = unidad === 'M' ? 'm' : 'h';
+  return `${n}${letra}`;
+}
+
 export function timeframeFromName(name: string): string {
   const m = stripExtension(name).match(TF_SUFFIX);
-  return m ? m[1].toLowerCase() : '';
+  return m ? sufijoATemporalidad(m[1]) : '';
 }
 
 const TF_SECONDS: Array<[string, number]> = [

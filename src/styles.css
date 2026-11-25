@@ -392,3 +392,19 @@ dialog#lib::backdrop { background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(3p
 .sheet > .empty-note { padding: 0 14px 10px; text-align: left; }
 
 .lib-warn { color: var(--down); font-style: normal; }
+.lib-license { color: var(--muted, #888); font-size: 0.85em; }
+
+/* MT5 Wizard */
+.mt5-step h3 { margin: 0 0 8px; font-size: 1.1em; }
+.mt5-step label { display: block; margin: 8px 0; font-size: 0.9em; }
+.mt5-step label input { width: 100%; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--border, #333); border-radius: 4px; background: var(--bg, #111); color: var(--text, #eee); }
+.mt5-step code { background: var(--bg2, #222); padding: 2px 6px; border-radius: 3px; font-size: 0.85em; }
+.mt5-search { display: flex; gap: 8px; margin: 8px 0; }
+.mt5-search input { flex: 1; padding: 6px 8px; border: 1px solid var(--border, #333); border-radius: 4px; background: var(--bg, #111); color: var(--text, #eee); }
+.mt5-symbols { max-height: 200px; overflow-y: auto; margin: 8px 0; }
+.mt5-sym-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+.mt5-sym-item input { margin: 0; }
+.mt5-dl-item { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border, #222); }
+.mt5-dl-status { font-size: 0.85em; }
+.mt5-actions { display: flex; gap: 8px; margin: 12px 0; justify-content: flex-end; }
+.mt5-status { margin: 8px 0; font-size: 0.9em; min-height: 1.2em; }

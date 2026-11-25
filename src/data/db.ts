@@ -24,6 +24,12 @@ export type DatasetRecord = {
   assetClass?: string;
   /** Ajustes corporativos aplicados a las velas al importar. */
   adjustments?: CorporateAction[];
+  /** Identificador de la fuente de datos (binance, fxabsolute, mt5, fake). */
+  sourceId?: string;
+  /** Información de licencia de la fuente. */
+  license?: { name: string; commercialUse: boolean; attribution?: string; url: string };
+  /** Marca de tiempo de cuándo se descargaron los datos. */
+  fetchedAt?: number;
 };
 
 export type TradeRecord = {
@@ -86,11 +92,12 @@ export function db(): Promise<IDBDatabase> {
     request.onsuccess = () => {
       const database = request.result;
       // Una sola vez: recoge los datos de la base anterior (si existe) y retírala.
-      // La app no lee hasta que termina, salvo que se atasque (3 s de cortesía).
-      migration ??= Promise.race([
-        migrateLegacy(database),
-        new Promise<void>((done) => window.setTimeout(done, 3000)),
-      ]);
+      // Se espera a que termine de verdad. Antes había un tope de 3 s: si la
+      // migración tardaba más, la app leía una base a medio migrar y perdía
+      // operaciones. Un fallo sí se absorbe: no poder migrar no puede impedir abrir.
+      migration ??= migrateLegacy(database).catch((error: unknown) => {
+        console.warn('No se pudieron migrar los datos de la versión anterior:', error);
+      });
       void migration.finally(() => resolve(database));
     };
     request.onerror = () => reject(request.error);

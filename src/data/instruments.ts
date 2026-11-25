@@ -207,6 +207,11 @@ export function hasCosts(spec: InstrumentSpec): boolean {
  * Aplica spread, deslizamiento y comisiones a una operación cerrada.
  * El spread se reparte entre los dos lados y siempre va en contra del trader;
  * la comisión se cobra por lado (entrada y salida).
+ *
+ * Unidades: el resultado (`pnl`, `gross`, `fees`) sale en la **divisa del
+ * activo**, que es la de `entry`/`exit`. La comisión de la ficha está en la
+ * divisa de la **cuenta**, así que se convierte con `fxRate` (unidades de
+ * cuenta por unidad del activo) antes de restarla. Sin `fxRate` se asume 1.
  */
 export function applyCosts(input: {
   side: 'buy' | 'sell';
@@ -214,15 +219,21 @@ export function applyCosts(input: {
   exit: number;
   quantity: number;
   spec: InstrumentSpec;
+  /** Tipo de cambio a la divisa de la cuenta al cerrar. */
+  fxRate?: number;
 }): ExecutionCosts {
   const { side, entry, exit, quantity, spec } = input;
+  const tipoCambio = typeof input.fxRate === 'number' && Number.isFinite(input.fxRate) && input.fxRate > 0 ? input.fxRate : 1;
   const perSide = spec.spread / 2 + spec.slippageTicks * spec.tickSize;
   const direction = side === 'buy' ? 1 : -1;
   const entryNet = entry + perSide * direction;
   const exitNet = exit - perSide * direction;
-  const gross = (exitNet - entryNet) * quantity * spec.multiplier;
+  // El signo lo fija el lado: en una venta se gana cuando la salida queda por
+  // debajo de la entrada, así que (salida − entrada) a secas daría el resultado
+  // invertido en todas las ventas.
+  const gross = (exitNet - entryNet) * quantity * spec.multiplier * direction;
   const spreadCost = (Math.abs(entryNet - entry) + Math.abs(exitNet - exit)) * quantity * spec.multiplier;
-  const commissionCost = (spec.commission + spec.commissionPerUnit * quantity) * 2;
+  const commissionCost = ((spec.commission + spec.commissionPerUnit * quantity) * 2) / tipoCambio;
 
   return {
     entry: entryNet,
