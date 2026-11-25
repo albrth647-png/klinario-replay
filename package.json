@@ -6,6 +6,7 @@
   "description": "Klinario Replay: replay manual y diario de operaciones para cualquier mercado, 100 % local",
   "scripts": {
     "dev": "vite --host",
+    "claves": "node tools/claves.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",

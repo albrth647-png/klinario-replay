@@ -2,7 +2,7 @@
 
 > Estado: **especificación redactada, nada implementado todavía.**
 > Fecha: 25 de noviembre de 2026.
-> Depende de `plan_backtesting_global.md` (fases 0–7 hechas, fase 8 pendiente),
+> Depende de `plan_backtesting_global.md` (fases 0–8 hechas, fase 8 cerrada),
 > `plan_pagos_licencias.md` (token `.lic`, planes y precios) y `plan_referidos.md` (informe compartible).
 >
 > **Decisiones cerradas por el dueño del producto:**

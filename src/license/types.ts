@@ -1,0 +1,47 @@
+/**
+ * Tipos del sistema de licencias.
+ *
+ * Solo describen el token firmado y el derecho de uso; la verificación vive en
+ * `token.ts` y el registro local llegará en la fase L2.
+ */
+
+/** Red de cobro. Cada una tiene su contrato, sus decimales y su forma de verificar. */
+export type Net = 'trc20' | 'bep20';
+
+/** Planes aprobados en el §8 del plan de pagos. */
+export type PlanId = '1m' | '3m' | '6m' | '12m';
+
+/** Pago que respalda el token. `amount` va en unidades mínimas, como cadena. */
+export type PayRecord = {
+  net: Net;
+  txid: string;
+  amount: string;
+  /** Segundos Unix del pago. */
+  at: number;
+};
+
+/**
+ * Contenido firmado de un `.lic`.
+ *
+ * Los campos son deliberadamente pocos: todo lo que no esté aquí no está
+ * firmado, y por tanto no se puede creer.
+ */
+export type TokenPayload = {
+  /** Versión del formato. Un token con otra versión se rechaza a propósito. */
+  v: 1;
+  /** Identificador del pedido, para cruzar con la planilla del dueño. */
+  pid: string;
+  plan: PlanId;
+  /** Días que agrega el token. */
+  days: number;
+  /** Segundos Unix de emisión. */
+  issuedAt: number;
+  /** Desde cuándo vale. */
+  notBefore: number;
+  /** Vencimiento absoluto, en segundos Unix. */
+  expiresAt: number;
+  /** Huella del equipo; cadena vacía = licencia portátil. */
+  hwid: string;
+  /** TXID que pagaron el token; sirve de recibo y de anti-replay local. */
+  pays: PayRecord[];
+};

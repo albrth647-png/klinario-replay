@@ -180,8 +180,8 @@ Las dos **direcciones de cobro** salen de la misma operación: TRON y BSC usan c
 directamente desde la wallet que el dueño ya usa. Este documento las deja como:
 
 ```
-TRC-20: PENDIENTE
-BEP-20: PENDIENTE
+TRC-20: TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi
+BEP-20: 0xe44B1391AbbcDF7579265B93AaA024810a5ECdcb
 ```
 
 **Regla de oro:** la dirección de cobro se publica en el README, en la app y en el mensaje de
@@ -423,8 +423,10 @@ aviso discreto del tiempo restante. El sistema de referidos cuelga de esta prueb
 exportación ni fuentes premium). Bloquear de golpe genera reseñas de una estrella y no convierte a
 nadie.
 
-*Pendiente de definición:* qué desbloquea exactamente la licencia. Hay que escribirlo antes de
-tocar la UI.
+**Cerrado:** durante la prueba (7 días) todo está disponible, sin límites. Al vencer sin licencia la
+app no se bloquea, pero entra en modo lectura: se pueden ver los datos ya importados, el gráfico
+y el diario, y **no** se puede usar el replay, ni descargar datos nuevos, ni exportar el diario.
+El coach no aparece, ni siquiera bloqueado. Con licencia, todo hasta el vencimiento.
 
 ---
 
@@ -555,7 +557,8 @@ red; cuota de Cloudflare Workers; y los proyectos open source de licenciamiento 
 
 ## 14. Pendientes antes de escribir código
 
-1. **Direcciones de cobro** (TRC-20 y BEP-20). Hoy: `PENDIENTE`.
+1. ~~Direcciones de cobro (TRC-20 y BEP-20).~~ **Cerrado:** `TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi`
+   (TRC-20) y `0xe44B1391AbbcDF7579265B93AaA024810a5ECdcb` (BEP-20). Viven en `src/license/config.ts`.
 2. **Qué desbloquea la licencia** exactamente (§10.4).
 3. **Generar el par de claves** y pegar la pública en `src/license/pubkey.ts`.
 4. ~~Decidir si el modo prueba es de 14 días o de 7.~~ **Cerrado: 7 días** (§10.4).

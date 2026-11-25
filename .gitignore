@@ -6,5 +6,8 @@ ios/
 *.aab
 .DS_Store
 
+# Licencias: la clave privada del emisor nunca entra al repositorio.
+licencias/
+
 # Tests
 coverage/
