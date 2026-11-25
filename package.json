@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --host",
     "claves": "node tools/claves.mjs",
+    "licencia": "node tools/generar-licencia.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",

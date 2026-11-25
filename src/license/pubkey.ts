@@ -11,8 +11,8 @@
 export const PUBKEY_JWK: JsonWebKey = {
   kty: 'EC',
   crv: 'P-256',
-  x: 'jQLXXh1JLfMnfODGprYN1tuq0t7hOEU0oRTCuxkCUxA',
-  y: 'TwUMuY7LP4V9FLE7rtHvloffWywgYSrLfgKpAwVrQp0',
+  x: 'd0Sm6UBNbkYk7WDh_3LtZqny4oeZFzswUArWagQWglU',
+  y: 'jL2A5Kr1i13RxeAei-MUktfwEayBb9MGYuVNG3QuFFY',
 };
 
 /** Ya no es la clave de desarrollo. */
