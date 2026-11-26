@@ -72,6 +72,16 @@ const el = {
   progress: document.getElementById('progress') as HTMLElement,
   progressText: document.getElementById('progressText') as HTMLElement,
   toast: document.getElementById('toast') as HTMLElement,
+  views: document.getElementById('views') as HTMLElement,
+  bottomNav: document.getElementById('bottomNav') as HTMLElement,
+  masMenu: document.getElementById('masMenu') as HTMLElement,
+  btnMas: document.getElementById('btnMas') as HTMLButtonElement,
+  btnOpenDiario: document.getElementById('btnOpenDiario') as HTMLButtonElement,
+  btnOpenBiblioteca: document.getElementById('btnOpenBiblioteca') as HTMLButtonElement,
+  btnOpenLicencia: document.getElementById('btnOpenLicencia') as HTMLButtonElement,
+  cmdk: document.getElementById('cmdk') as HTMLElement,
+  cmdkInput: document.getElementById('cmdkInput') as HTMLInputElement,
+  cmdkList: document.getElementById('cmdkList') as HTMLElement,
 };
 
 let widget: ChartWidget | null = null;
@@ -1263,6 +1273,174 @@ async function setupNativeShell(): Promise<void> {
   }
 }
 
+const VALID_VIEWS = new Set(['inicio', 'grafico', 'diario', 'biblioteca', 'licencia', 'ajustes']);
+
+function setViewActive(name: string): void {
+  if (!VALID_VIEWS.has(name)) name = 'inicio';
+  document.querySelectorAll<HTMLElement>('.view').forEach((v) => {
+    v.classList.toggle('active', v.id === `view-${name}`);
+    v.hidden = v.id !== `view-${name}`;
+  });
+  document.querySelectorAll<HTMLButtonElement>('.bn-item[data-view]').forEach((b) => {
+    b.setAttribute('aria-current', b.dataset.view === name ? 'page' : 'false');
+  });
+  if (el.masMenu) el.masMenu.hidden = true;
+  void store.setMeta('lastView', name).catch(() => undefined);
+  if (window.location.hash !== `#${name}`) {
+    window.location.hash = `#${name}`;
+  }
+  if (name === 'grafico') {
+    // El gráfico se inicializó oculto; forzamos recálculo de tamaño.
+    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
+  }
+  if (name === 'inicio') {
+    void renderHome();
+  }
+}
+
+function viewFromHash(): string {
+  const raw = window.location.hash.replace(/^#/, '').trim();
+  return VALID_VIEWS.has(raw) ? raw : '';
+}
+
+async function renderHome(): Promise<void> {
+  const container = document.getElementById('homeCards');
+  if (!container) return;
+
+  const datasets = await store.listDatasets();
+  const activeMeta = await store.getMeta<string>('active');
+  const chosen = (activeMeta && datasets.find((d) => d.symbol === activeMeta)) ?? datasets[0];
+  const trades = await store.listTrades();
+  const s = computeStats(trades, capital);
+
+  let licText = 'Sin datos de licencia';
+  try {
+    const e = await estadoLicencia();
+    if (e.estado === 'prueba') licText = `Prueba: ${e.diasRestantes} días restantes`;
+    else if (e.estado === 'licencia') licText = `Licencia activa hasta ${new Date(e.expiresAt * 1000).toLocaleString()}`;
+    else licText = 'Modo lectura: sin replay, sin descarga, sin exportación, sin coach.';
+  } catch {
+    licText = 'Sin datos de licencia';
+  }
+
+  const storedAccount = await store.getMeta<string>('accountCurrency');
+  const account = storedAccount || 'USD';
+
+  const cards = [
+    {
+      title: 'Tu gráfico',
+      state: chosen ? `${chosen.symbol} · ${chosen.count.toLocaleString('es-ES')} velas` : 'Sin activo cargado',
+      action: 'Ver gráfico',
+      view: 'grafico',
+    },
+    {
+      title: 'Diario de operaciones',
+      state: trades.length ? `${trades.length} operaciones · ${formatSigned(s.net)}` : 'Sin operaciones',
+      action: 'Ver diario',
+      view: 'diario',
+    },
+    {
+      title: 'Biblioteca de activos',
+      state: `${datasets.length} ${datasets.length === 1 ? 'activo guardado' : 'activos guardados'}`,
+      action: 'Abrir biblioteca',
+      view: 'biblioteca',
+    },
+    {
+      title: 'Descargar datos',
+      state: 'Fuentes disponibles: 2',
+      action: 'Descargar',
+      actionType: 'download',
+    },
+    {
+      title: 'Licencia',
+      state: licText,
+      action: 'Ver licencia',
+      actionType: 'license',
+    },
+    {
+      title: 'Ajustes',
+      state: `Moneda de cuenta: ${account}`,
+      action: 'Abrir ajustes',
+      view: 'ajustes',
+    },
+  ];
+
+  container.innerHTML = cards
+    .map(
+      (c) => `
+    <article class="home-card">
+      <h2>${c.title}</h2>
+      <div class="state">${c.state}</div>
+      <div class="actions">
+        <button type="button" ${c.view ? `data-view="${c.view}"` : ''} ${c.actionType ? `data-action="${c.actionType}"` : ''}>${c.action}</button>
+      </div>
+    </article>`,
+    )
+    .join('');
+}
+
+let cmdkItems: { label: string; hint: string; run: () => void }[] = [];
+let cmdkFiltered: { label: string; hint: string; run: () => void }[] = [];
+let cmdkActive = 0;
+
+async function populateCmdk(): Promise<void> {
+  const datasets = await store.listDatasets();
+  const sections = [
+    { label: 'Inicio', hint: 'Pantalla principal', run: () => setViewActive('inicio') },
+    { label: 'Gráfico', hint: 'Tu gráfico', run: () => setViewActive('grafico') },
+    { label: 'Diario', hint: 'Diario de operaciones', run: () => setViewActive('diario') },
+    { label: 'Biblioteca', hint: 'Activos guardados', run: () => setViewActive('biblioteca') },
+    { label: 'Licencia', hint: 'Estado de licencia', run: () => void abrirLicencia() },
+    { label: 'Ajustes', hint: 'Configuración', run: () => setViewActive('ajustes') },
+  ];
+  const assets = datasets.map((d) => ({
+    label: d.symbol,
+    hint: 'Activo',
+    run: () => {
+      void store.setMeta('active', d.symbol).then(() => window.location.reload());
+    },
+  }));
+  cmdkItems = [...sections, ...assets];
+}
+
+function renderCmdkList(filter: string): void {
+  const q = filter.trim().toLowerCase();
+  cmdkFiltered = cmdkItems.filter(
+    (i) => !q || i.label.toLowerCase().includes(q) || i.hint.toLowerCase().includes(q),
+  );
+  if (cmdkActive >= cmdkFiltered.length) cmdkActive = Math.max(0, cmdkFiltered.length - 1);
+  if (el.cmdkList) {
+    el.cmdkList.innerHTML = cmdkFiltered
+      .map(
+        (it, idx) =>
+          `<button class="cmdk-item ${idx === cmdkActive ? 'active' : ''}" data-idx="${idx}">${it.label}<small>${it.hint}</small></button>`,
+      )
+      .join('');
+  }
+}
+
+function closeCmdk(): void {
+  if (el.cmdk) el.cmdk.hidden = true;
+}
+
+async function openCmdk(): Promise<void> {
+  if (el.cmdk) el.cmdk.hidden = false;
+  if (el.cmdkInput) {
+    el.cmdkInput.value = '';
+    el.cmdkInput.focus();
+  }
+  cmdkActive = 0;
+  await populateCmdk();
+  renderCmdkList('');
+}
+
+function selectCmdkItem(idx: number): void {
+  const item = cmdkFiltered[idx];
+  if (!item) return;
+  closeCmdk();
+  item.run();
+}
+
 async function boot(): Promise<void> {
   void setupNativeShell();
   el.pick.addEventListener('click', () => el.file.click());
@@ -1354,9 +1532,110 @@ async function boot(): Promise<void> {
   });
 
   el.replay.addEventListener('click', () => {
-    if (!widget || !bars.length) return;
+    if (!widget || !bars.length) {
+      toast('Carga un activo para usar el replay.');
+      return;
+    }
     const start = indexAtOrAfter(visibleFrom || bars[Math.max(0, bars.length - 460)].time);
     widget.replayFrom(start, false);
+  });
+
+  // Navegación de la página central (hash router + vistas).
+  document.querySelectorAll<HTMLButtonElement>('.bn-item[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const view = btn.dataset.view;
+      if (view) setViewActive(view);
+    });
+  });
+  if (el.btnMas) {
+    el.btnMas.addEventListener('click', () => {
+      if (el.masMenu) el.masMenu.hidden = !el.masMenu.hidden;
+    });
+  }
+  el.masMenu?.querySelectorAll<HTMLButtonElement>('button[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const view = btn.dataset.view;
+      if (view) setViewActive(view);
+    });
+  });
+  if (el.btnOpenDiario) {
+    el.btnOpenDiario.addEventListener('click', () => {
+      el.sheet.showModal();
+      void renderJournal();
+    });
+  }
+  if (el.btnOpenBiblioteca) {
+    el.btnOpenBiblioteca.addEventListener('click', () => {
+      el.lib.showModal();
+      void renderLibrary();
+    });
+  }
+  if (el.btnOpenLicencia) {
+    el.btnOpenLicencia.addEventListener('click', () => void abrirLicencia());
+  }
+  window.addEventListener('hashchange', () => {
+    const fromHash = viewFromHash();
+    if (fromHash) setViewActive(fromHash);
+  });
+
+  const homeCards = document.getElementById('homeCards');
+  homeCards?.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-view], button[data-action]');
+    if (!btn) return;
+    const view = btn.dataset.view;
+    if (view) {
+      setViewActive(view);
+      return;
+    }
+    const action = btn.dataset.action;
+    if (action === 'download') {
+      el.lib.close();
+      openDownload();
+    } else if (action === 'license') {
+      void abrirLicencia();
+    }
+  });
+
+  // Búsqueda rápida ⌘K / Ctrl+K.
+  window.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (el.cmdk && el.cmdk.hidden) void openCmdk();
+      else closeCmdk();
+      return;
+    }
+    if (!el.cmdk || el.cmdk.hidden) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeCmdk();
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      cmdkActive = Math.min(cmdkActive + 1, cmdkFiltered.length - 1);
+      renderCmdkList(el.cmdkInput.value);
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      cmdkActive = Math.max(cmdkActive - 1, 0);
+      renderCmdkList(el.cmdkInput.value);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      selectCmdkItem(cmdkActive);
+      return;
+    }
+  });
+  el.cmdkInput?.addEventListener('input', () => renderCmdkList(el.cmdkInput.value));
+  el.cmdkList?.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.cmdk-item');
+    if (!btn) return;
+    selectCmdkItem(Number(btn.dataset.idx));
+  });
+  el.cmdk?.addEventListener('click', (event) => {
+    if (event.target === el.cmdk) closeCmdk();
   });
 
   await refreshBadge();
@@ -1390,8 +1669,21 @@ async function boot(): Promise<void> {
     // Si falla la lectura del registro, no bloqueamos la app.
   }
 
+  // Vista inicial: hash > última vista guardada > inicio.
+  const initialFromHash = viewFromHash();
+  const storedLastView = await store.getMeta<string>('lastView');
+  const initialView =
+    initialFromHash ||
+    (typeof storedLastView === 'string' && storedLastView ? storedLastView : 'inicio');
+  setViewActive(initialView);
+
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+    // `updateViaCache: 'none'` evita que el navegador reutilice un sw.js cacheado:
+    // sin esto, una versión vieja puede seguir sirviendo el HTML/build anterior.
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((registration) => registration.update())
+      .catch(() => undefined);
   }
 }
 

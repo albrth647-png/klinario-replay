@@ -37,23 +37,75 @@
       </nav>
     </header>
 
-    <main id="chart"></main>
+    <div id="views">
+      <section id="view-inicio" class="view" hidden>
+        <div class="view-inner">
+          <h1>Inicio</h1>
+          <div id="homeCards" class="home-cards"></div>
+        </div>
+      </section>
 
-    <section id="empty" hidden>
-      <div class="card">
-        <h1>Tu gráfico, sin internet</h1>
-        <p>Carga tus archivos <b>.csv.gz</b> o <b>.csv</b>, de uno en uno o varios a la vez. Todo se queda en este dispositivo: nada se sube a ningún servidor.</p>
-        <button id="btnPick" class="primary">Elegir archivos</button>
-        <ul>
-          <li>Se importan una sola vez y quedan guardados en el móvil.</li>
-          <li>Puedes cargar varios activos y cambiar entre ellos desde el nombre.</li>
-          <li>La temporalidad base (M1, M5, H4…) se detecta del propio archivo.</li>
-          <li>SL, TP y entradas siempre a mano.</li>
-        </ul>
-      </div>
-    </section>
+      <section id="view-grafico" class="view" hidden>
+        <main id="chart"></main>
+        <section id="empty" hidden>
+          <div class="card">
+            <h1>Tu gráfico, sin internet</h1>
+            <p>Carga tus archivos <b>.csv.gz</b> o <b>.csv</b>, de uno en uno o varios a la vez. Todo se queda en este dispositivo: nada se sube a ningún servidor.</p>
+            <button id="btnPick" class="primary">Elegir archivos</button>
+            <ul>
+              <li>Se importan una sola vez y quedan guardados en el móvil.</li>
+              <li>Puedes cargar varios activos y cambiar entre ellos desde el nombre.</li>
+              <li>La temporalidad base (M1, M5, H4…) se detecta del propio archivo.</li>
+              <li>SL, TP y entradas siempre a mano.</li>
+            </ul>
+          </div>
+        </section>
+        <div id="progress" hidden><span id="progressText">Leyendo…</span><div class="bar"><i></i></div></div>
+      </section>
 
-    <div id="progress" hidden><span id="progressText">Leyendo…</span><div class="bar"><i></i></div></div>
+      <section id="view-diario" class="view" hidden>
+        <div class="view-inner">
+          <h1>Diario</h1>
+          <p class="empty-note">Tu diario de operaciones.</p>
+          <button id="btnOpenDiario" class="primary">Abrir diario</button>
+        </div>
+      </section>
+
+      <section id="view-biblioteca" class="view" hidden>
+        <div class="view-inner">
+          <h1>Biblioteca</h1>
+          <p class="empty-note">Tus activos guardados.</p>
+          <button id="btnOpenBiblioteca" class="primary">Abrir biblioteca</button>
+        </div>
+      </section>
+
+      <section id="view-licencia" class="view" hidden>
+        <div class="view-inner">
+          <h1>Licencia</h1>
+          <p class="empty-note">Estado de tu licencia.</p>
+          <button id="btnOpenLicencia" class="primary">Ver licencia</button>
+        </div>
+      </section>
+
+      <section id="view-ajustes" class="view" hidden>
+        <div class="view-inner">
+          <h1>Ajustes</h1>
+          <p class="empty-note">Configuración de la cuenta.</p>
+        </div>
+      </section>
+    </div>
+
+    <nav id="bottomNav" aria-label="Navegación principal">
+      <button type="button" class="bn-item" data-view="inicio" aria-current="page">Inicio</button>
+      <button type="button" class="bn-item" data-view="grafico">Gráfico</button>
+      <button type="button" class="bn-item" data-view="diario">Diario</button>
+      <button type="button" class="bn-item" data-view="biblioteca">Biblioteca</button>
+      <button type="button" class="bn-item" id="btnMas">Más</button>
+    </nav>
+    <div id="masMenu" class="mas-menu" hidden>
+      <button type="button" data-view="licencia">Licencia</button>
+      <button type="button" data-view="ajustes">Ajustes</button>
+    </div>
 
     <dialog id="ops">
       <div class="sheet">
@@ -124,6 +176,13 @@
     </dialog>
 
     <input id="file" type="file" accept=".csv,.gz,application/gzip,text/csv,text/plain" multiple hidden />
+    <div id="cmdk" class="cmdk" hidden>
+      <div class="cmdk-panel">
+        <input id="cmdkInput" type="search" placeholder="Buscar sección o activo…" autocomplete="off" aria-label="Búsqueda rápida" />
+        <div id="cmdkList" class="cmdk-list"></div>
+      </div>
+    </div>
+
     <div id="toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="./src/main.ts"></script>

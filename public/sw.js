@@ -1,4 +1,4 @@
-const VERSION = 'klinario-replay-v1';
+const VERSION = 'klinario-replay-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
