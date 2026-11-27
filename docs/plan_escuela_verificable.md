@@ -441,11 +441,10 @@ funciona sin servidor, sin cuenta y sin tiendas.
 
 ## 7. Decisiones pendientes
 
-1. ¿La Casa es un modo de pago o la demo gratuita más fuerte? (recomendado: **gratuita**, es la que
-   convence).
+1. ¿La Casa es un modo de pago o la demo gratuita más fuerte? (pago)
 2. ¿El carnet y el título requieren plan de pago? (recomendado: carnet gratis hasta *Lector*, título solo
    con pago: el título es la prueba, y la prueba es el producto).
 3. ¿El `.krec` se firma también con la clave del vendedor cuando hay `.lic` activo? (doble firma: usuario +
-   vendedor = más difícil de fabricar; requiere decidir si el vendedor firma sin conexión).
+   vendedor = más difícil de fabricar; requiere decidir si el vendedor firma sin conexión).(si firma sin conexión)
 4. ¿Se publica un verificador estático en la web del producto? (coste 0, refuerza el claim).
 5. Aprobar los textos de La Casa antes de maquetar: es la pantalla donde el producto puede ofender.
