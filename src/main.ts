@@ -1,5 +1,14 @@
 import { ChartWidget } from '@tradecanvas/chart/widget';
-import { es } from '@tradecanvas/chart/widget/locales';
+import {
+  de as locDe,
+  en as locEn,
+  es as locEs,
+  fr as locFr,
+  ja as locJa,
+  ko as locKo,
+  pt as locPt,
+  zh as locZh,
+} from '@tradecanvas/chart/widget/locales';
 import { PaperExecutionAdapter } from '@tradecanvas/chart';
 import type { FillEvent, OHLCBar, SymbolInfo, TimeFrame, TradingPosition } from '@tradecanvas/chart';
 import { toBars, type Parsed, type Quality } from './data/csv';
@@ -17,6 +26,7 @@ import {
 import { Mt5DataSource, canonicalSymbol } from './data/sources/mt5';
 import { abrirLicencia, estadoLicencia } from './license/ui';
 import { analizarCoach, type OperacionCerrada } from './coach/coach';
+import { registrarRecuperacionDeChunks, registrarServiceWorker } from './pwa/actualizacion';
 import { iniciarHero3D } from './brand/hero3d';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import {
@@ -29,7 +39,33 @@ import {
   type InstrumentSession,
   type InstrumentSpec,
 } from './data/instruments';
+import { atribuirDesdeEnlace } from './referidos/atribucion';
+import { CHART_CODIGO, IDIOMAS, NOMBRE_IDIOMA, type Idioma } from './i18n/claves.ts';
+import { cambiarIdioma, fecha, fechaCorta, idioma, iniciarIdioma, num, t, tn } from './i18n/t.ts';
 import './styles.css';
+
+// Idioma primero: todo lo que se pinte después ya sale traducido. El enlace de
+// referido puede traer `?lang=en` y la atribución se hace igual, son parámetros
+// independientes.
+iniciarIdioma(location.href);
+
+/** Locale del gráfico: los 8 publicados, elegidos por idioma activo. */
+const LOCALES_GRAFICO: Record<Idioma, typeof locEs> = {
+  es: locEs,
+  en: locEn,
+  pt: locPt,
+  zh: locZh,
+  ja: locJa,
+  ko: locKo,
+  de: locDe,
+  fr: locFr,
+};
+
+// Atribución del referido al arrancar, no al abrir la licencia: si el comprador
+// llega por un enlace y no abre el modal hoy, el código no se pierde.
+void atribuirDesdeEnlace(location.href, Math.floor(Date.now() / 1000)).catch(() => {
+  // Sin IndexedDB no hay atribución; la app funciona igual y no se avisa.
+});
 
 const el = {
   chart: document.getElementById('chart') as HTMLElement,
@@ -74,6 +110,8 @@ const el = {
   progress: document.getElementById('progress') as HTMLElement,
   progressText: document.getElementById('progressText') as HTMLElement,
   toast: document.getElementById('toast') as HTMLElement,
+  pwaUpdate: document.getElementById('pwaUpdate') as HTMLElement,
+  pwaUpdateBtn: document.getElementById('pwaUpdateBtn') as HTMLButtonElement,
   views: document.getElementById('views') as HTMLElement,
   bottomNav: document.getElementById('bottomNav') as HTMLElement,
   masMenu: document.getElementById('masMenu') as HTMLElement,
@@ -152,16 +190,16 @@ worker.onmessage = (event: MessageEvent<{ id: number; ok: boolean; parsed?: Pars
   if (!job) return;
   jobs.delete(event.data.id);
   if (event.data.ok && event.data.parsed) job.resolve(event.data.parsed);
-  else job.reject(new Error(event.data.error ?? 'No se pudo leer el CSV'));
+  else job.reject(new Error(event.data.error ?? t('imp.csvIlegible')));
 };
 
 function qualityNote(quality: Quality): string {
   const parts: string[] = [];
-  if (quality.gaps > 0) parts.push(`${quality.gaps} hueco${quality.gaps === 1 ? '' : 's'}`);
-  if (quality.duplicates > 0) parts.push(`${quality.duplicates} duplicado${quality.duplicates === 1 ? '' : 's'}`);
-  if (quality.invalid > 0) parts.push(`${quality.invalid} vela${quality.invalid === 1 ? '' : 's'} inválida${quality.invalid === 1 ? '' : 's'}`);
-  if (quality.outOfOrder) parts.push('fechas desordenadas');
-  return parts.length ? ` · ${parts.join(', ')}` : ' · sin incidencias';
+  if (quality.gaps > 0) parts.push(tn('q.huecoUno', 'q.huecos', quality.gaps));
+  if (quality.duplicates > 0) parts.push(tn('q.duplicadoUno', 'q.duplicados', quality.duplicates));
+  if (quality.invalid > 0) parts.push(tn('q.invalidaUna', 'q.invalidas', quality.invalid));
+  if (quality.outOfOrder) parts.push(t('q.desordenadas'));
+  return parts.length ? ` · ${parts.join(', ')}` : ` · ${t('q.sinIncidencias')}`;
 }
 
 function parseFile(file: File): Promise<Parsed> {
@@ -189,7 +227,7 @@ async function importFiles(files: FileList): Promise<void> {
     for (let i = 0; i < total; i++) {
       const file = list[i];
       const label = total > 1 ? ` (${i + 1}/${total})` : '';
-      showProgress(`Leyendo ${file.name}${label}…`);
+      showProgress(t('imp.leyendo', { nombre: file.name, etiqueta: label }));
       let parsed: Parsed;
       const actions = saved === 0 && pendingCorporate.length > 0 ? pendingCorporate : [];
       try {
@@ -199,7 +237,9 @@ async function importFiles(files: FileList): Promise<void> {
         failures.push(`${file.name}: ${error instanceof Error ? error.message : 'error'}`);
         continue;
       }
-      showProgress(`Guardando ${parsed.symbol} · ${parsed.count.toLocaleString('es-ES')} velas${label}…`);
+      showProgress(
+        t('imp.guardando', { symbol: parsed.symbol, n: num(parsed.count), etiqueta: label }),
+      );
       const record: store.DatasetRecord = {
         symbol: parsed.symbol,
         timeframe: parsed.timeframe,
@@ -231,7 +271,7 @@ async function importFiles(files: FileList): Promise<void> {
     }
 
     if (saved === 0) {
-      throw new Error(failures[0] ?? 'No hay datos que guardar.');
+      throw new Error(failures[0] ?? t('imp.sinDatos'));
     }
     const current = await store.getMeta<string>('active');
     if (!current && largest) await store.setMeta('active', largest);
@@ -241,17 +281,23 @@ async function importFiles(files: FileList): Promise<void> {
       0,
     );
     if (failures.length > 0) {
-      toast(`${saved} de ${total} archivos importados. Falló: ${failures[0]}`);
+      toast(t('imp.falloUno', { ok: saved, total, error: failures[0] }));
     } else if (total === 1) {
       const q = importedQuality[0];
-      toast(`${largestCount.toLocaleString('es-ES')} velas · ${importedSource}${q ? qualityNote(q) : ''}`);
+      toast(
+        t('imp.unaLinea', { n: num(largestCount), fuente: importedSource }) +
+          (q ? qualityNote(q) : ''),
+      );
     } else {
-      toast(`${saved} activos guardados${issues > 0 ? ` · ${issues} avisos de calidad` : ''}`);
+      toast(
+        t('imp.varias', { n: saved }) +
+          (issues > 0 ? tn('imp.avisosUno', 'imp.avisosVarios', issues) : ''),
+      );
     }
     window.setTimeout(() => window.location.reload(), failures.length > 0 ? 2500 : 600);
   } catch (error) {
     hideProgress();
-    toast(error instanceof Error ? error.message : 'Error al importar');
+    toast(error instanceof Error ? error.message : t('imp.error'));
   }
 }
 
@@ -332,7 +378,12 @@ async function createChart(record: store.DatasetRecord): Promise<void> {
   };
 
   el.sym.textContent = record.symbol;
-  el.sub.textContent = `${record.count.toLocaleString('es-ES')} velas ${tfLabel(record.timeframe)} · ${new Date(record.from).toLocaleDateString('es-ES')} → ${new Date(record.to).toLocaleDateString('es-ES')}`;
+  el.sub.textContent = t('sub.activo', {
+    n: num(record.count),
+    tf: tfLabel(record.timeframe),
+    desde: fechaCorta(record.from),
+    hasta: fechaCorta(record.to),
+  });
   el.empty.hidden = true;
 
   // La base es la temporalidad real del archivo; arriba de ella se remuestrea.
@@ -344,8 +395,8 @@ async function createChart(record: store.DatasetRecord): Promise<void> {
     symbol: record.symbol,
     timeframe: baseTf,
     theme: 'dark',
-    locale: 'es',
-    messages: es,
+    locale: CHART_CODIGO[idioma()],
+    messages: LOCALES_GRAFICO[idioma()],
     trading: true,
     resampleTimeframes: true,
     customTimeframes: false,
@@ -562,12 +613,12 @@ function statCard(label: string, value: string, tone?: 'pos' | 'neg'): string {
 type SpecField = 'tickSize' | 'multiplier' | 'minQuantity' | 'spread' | 'commission' | 'slippageTicks';
 
 const SPEC_FIELDS: Array<[string, SpecField]> = [
-  ['Tick', 'tickSize'],
-  ['Multiplicador', 'multiplier'],
-  ['Lote mín.', 'minQuantity'],
-  ['Spread', 'spread'],
-  ['Comisión', 'commission'],
-  ['Desliz. (ticks)', 'slippageTicks'],
+  [t('spec.tick'), 'tickSize'],
+  [t('spec.multiplicador'), 'multiplier'],
+  [t('spec.loteMin'), 'minQuantity'],
+  [t('spec.spread'), 'spread'],
+  [t('spec.comision'), 'commission'],
+  [t('spec.desliz'), 'slippageTicks'],
 ];
 
 const SESSION_PRESETS: Record<string, { session: InstrumentSpec['session']; timezone: string; sessions?: InstrumentSession[] }> = {
@@ -603,13 +654,13 @@ function renderInstrument(): void {
   const sessionKey = sessionKeyOf(spec);
   const sessionOptions = [
     ['24x7', '24/7'],
-    ['forex', '24/5 (forex)'],
-    ['equity-us', 'RTH EE. UU.'],
-    ['equity-eu', 'RTH Europa'],
+    ['forex', t('ses.forex')],
+    ['equity-us', t('ses.equityUs')],
+    ['equity-eu', t('ses.equityEu')],
   ]
     .map(([key, label]) => `<option value="${key}"${key === sessionKey ? ' selected' : ''}>${label}</option>`)
     .join('');
-  el.instrument.innerHTML = `<p class="open-note">Instrumento · ${spec.symbol}</p>
+  el.instrument.innerHTML = `<p class="open-note">${t('ops.instrumento')} · ${spec.symbol}</p>
     <p class="spec-meta">${assetClassLabel(spec.assetClass)} · ${sessionLabel(spec)} · ${spec.currency}</p>
     <label class="spec-session"><span>Sesión</span><select data-spec="session">${sessionOptions}</select></label>
     <div class="spec-grid">${SPEC_FIELDS.map(
@@ -644,7 +695,8 @@ function onSpecChange(event: Event): void {
 
 function renderCapital(): void {
   el.capitalChips.innerHTML = CAPITALS.map(
-    (value) => `<button type="button" data-capital="${value}" class="${value === capital ? 'on' : ''}">$${value.toLocaleString('es-ES')}</button>`,
+    (value) =>
+      `<button type="button" data-capital="${value}" class="${value === capital ? 'on' : ''}">$${num(value)}</button>`,
   ).join('');
 }
 
@@ -655,16 +707,16 @@ async function renderJournal(): Promise<void> {
   const s = computeStats(trades, capital);
   const pf = s.profitFactor === null ? '—' : s.profitFactor.toFixed(2);
   el.stats.innerHTML = [
-    statCard('Capital', formatMoney(s.capital)),
+    statCard(t('ops.capitalStat'), formatMoney(s.capital)),
     statCard('Equity', formatMoney(s.equity), s.equity >= s.capital ? 'pos' : 'neg'),
     statCard('Neto', formatSigned(s.net), s.net >= 0 ? 'pos' : 'neg'),
     statCard('Costes', s.fees > 0 ? formatMoney(-s.fees) : '—', s.fees > 0 ? 'neg' : undefined),
-    statCard('Rentab.', `${formatSigned(s.returnPct, 1)}%`, s.returnPct >= 0 ? 'pos' : 'neg'),
+    statCard(t('stat.rentab'), `${formatSigned(s.returnPct, 1)}%`, s.returnPct >= 0 ? 'pos' : 'neg'),
     statCard('Ops', String(s.trades)),
-    statCard('Aciertos', `${s.winRate.toFixed(0)}%`),
-    statCard('Profit factor', pf),
-    statCard('R medio', s.rAverage === null ? '—' : formatSigned(s.rAverage, 2), (s.rAverage ?? 0) >= 0 ? 'pos' : 'neg'),
-    statCard('Mejor racha', String(s.maxStreak)),
+    statCard(t('stat.aciertos'), `${s.winRate.toFixed(0)}%`),
+    statCard(t('stat.pf'), pf),
+    statCard(t('stat.rMedio'), s.rAverage === null ? '—' : formatSigned(s.rAverage, 2), (s.rAverage ?? 0) >= 0 ? 'pos' : 'neg'),
+    statCard(t('stat.racha'), String(s.maxStreak)),
   ].join('');
 
   // Cartera multi-mercado: moneda de la cuenta y tipos de cambio.
@@ -705,7 +757,7 @@ async function renderJournal(): Promise<void> {
 
   if (trades.length === 0) {
     el.tradeList.innerHTML = `${portfolioHtml}${openHtml}<p class="empty-note">${
-      live.length ? 'Cierra la operación para que quede en el diario.' : 'Todavía no hay operaciones cerradas.'
+      live.length ? t('ops.cierra') : t('ops.vacio')
     }</p>`;
     return;
   }
@@ -740,13 +792,13 @@ function mb(bytes: number): string {
 
 function corporateLabel(action: CorporateAction): string {
   const date = new Date(action.date).toISOString().slice(0, 10);
-  if (action.type === 'split') return `Split ${action.ratio}:1 · ${date}`;
-  if (action.type === 'dividend') return `Dividendo ${action.amount} · ${date}`;
-  return `Rollover ${action.adjustment > 0 ? '+' : ''}${action.adjustment} · ${date}`;
+  if (action.type === 'split') return `${t('corp.split')} ${action.ratio}:1 · ${date}`;
+  if (action.type === 'dividend') return `${t('corp.dividendo')} ${action.amount} · ${date}`;
+  return `${t('corp.rollover')} ${action.adjustment > 0 ? '+' : ''}${action.adjustment} · ${date}`;
 }
 
 function renderCorporate(): void {
-  el.corporate.innerHTML = `<p class="open-note">Ajustes corporativos · opcional</p>
+  el.corporate.innerHTML = `<p class="open-note">${t('corp.titulo')}</p>
     <div class="corp-form">
       <select id="corpType" aria-label="Tipo de ajuste">
         <option value="split">Split</option>
@@ -778,23 +830,23 @@ function onCorporateClick(event: Event): void {
   const value = Number.parseFloat(rawValue.replace(',', '.'));
   const date = Date.parse(`${dateText}T00:00:00Z`);
   if (!type || !Number.isFinite(date)) {
-    toast('Indica una fecha válida para el ajuste.');
+    toast(t('corp.errFecha'));
     return;
   }
   if (!Number.isFinite(value)) {
-    toast('Indica un valor numérico para el ajuste.');
+    toast(t('corp.errValor'));
     return;
   }
   if (type === 'split' && value <= 0) {
-    toast('El ratio del split debe ser mayor que 0.');
+    toast(t('corp.errRatio'));
     return;
   }
   if (type === 'dividend' && value < 0) {
-    toast('El dividendo no puede ser negativo.');
+    toast(t('corp.errDividendo'));
     return;
   }
   if (type === 'rollover' && value === 0) {
-    toast('El salto del rollover no puede ser 0.');
+    toast(t('corp.errRollover'));
     return;
   }
 
@@ -829,7 +881,12 @@ async function renderLibrary(): Promise<void> {
         return `<div class="lib-item${active}">
           <button class="lib-main" data-sym="${d.symbol}">
             <b>${d.symbol}</b>
-            <span>${d.count.toLocaleString('es-ES')} velas ${tfLabel(d.timeframe)} · ${cls} · ${formatDate(d.from)} → ${formatDate(d.to)}</span>
+            <span>${t('sub.activo', {
+              n: num(d.count),
+              tf: tfLabel(d.timeframe),
+              desde: formatDate(d.from),
+              hasta: formatDate(d.to),
+            })} · ${cls}</span>
             <span>${d.source ?? 'CSV'} · ${d.timezone ?? 'UTC'}${adj}${issues ? ` · <em class="lib-warn">${issues}</em>` : ''}${lic}</span>
           </button>
           <button class="lib-del" data-del="${d.symbol}" aria-label="Borrar ${d.symbol}">
@@ -901,12 +958,12 @@ function renderDownloadSources(): void {
 
   const source = fuenteDescarga();
   if (!source) {
-    el.dlLicense.textContent = 'No hay fuente disponible para descargar.';
+    el.dlLicense.textContent = t('dl.sinFuente');
     return;
   }
   const lic = source.license();
-  const uso = lic.commercialUse ? 'uso comercial permitido' : 'solo uso personal, sin reventa';
-  el.dlLicense.textContent = `Fuente: ${lic.name} · ${uso}. ${lic.attribution ?? ''}`.trim();
+  const uso = t(lic.commercialUse ? 'dl.comercial' : 'dl.soloPersonal');
+  el.dlLicense.textContent = `${t('dl.fuente', { nombre: lic.name, uso })}. ${lic.attribution ?? ''}`.trim();
 }
 
 /** Lista los activos que ofrece la fuente para la búsqueda pedida. */
@@ -914,7 +971,7 @@ async function renderDownloadResults(query: string): Promise<void> {
   const source = fuenteDescarga();
   if (!source) return;
 
-  el.dlResults.innerHTML = '<p class="empty-note">Buscando…</p>';
+  el.dlResults.innerHTML = `<p class="empty-note">${t('dl.buscando')}</p>`;
   try {
     const found = await source.searchInstruments(query);
     el.dlResults.innerHTML = found.length
@@ -924,16 +981,16 @@ async function renderDownloadResults(query: string): Promise<void> {
               `<button class="dl-item" data-symbol="${item.symbol}"><b>${item.symbol}</b><span>${item.label}</span></button>`,
           )
           .join('')
-      : '<p class="empty-note">Ningún activo coincide con la búsqueda.</p>';
+      : `<p class="empty-note">${t('dl.sinResultados')}</p>`;
   } catch {
-    el.dlResults.innerHTML = '<p class="empty-note">No se pudo consultar la fuente.</p>';
+    el.dlResults.innerHTML = `<p class="empty-note">${t('dl.errorFuente')}</p>`;
   }
 }
 
 /** Descarga 30 días de M1 y los guarda como dataset con su licencia. */
 async function startDownload(symbol: string): Promise<void> {
   if (derecho && !derecho.puedeDescargar) {
-    toast('Modo lectura: no puedes descargar datos.');
+    toast(t('dl.modoLectura'));
     return;
   }
   const source = fuenteDescarga();
@@ -943,7 +1000,7 @@ async function startDownload(symbol: string): Promise<void> {
   el.dlProgress.hidden = false;
   el.dlBar.removeAttribute('value'); // indeterminada: no sabemos cuántas velas habrá
   el.dlStatus.style.color = '';
-  el.dlStatus.textContent = `Descargando ${symbol}…`;
+  el.dlStatus.textContent = t('dl.descargando', { symbol });
 
   try {
     const { record } = await downloadDataset({
@@ -952,13 +1009,17 @@ async function startDownload(symbol: string): Promise<void> {
       days: DL_DAYS,
       store: new IndexedDbM1Store(),
       onProgress: ({ bars }) => {
-        el.dlStatus.textContent = `${symbol}: ${bars.toLocaleString('es-ES')} velas…`;
+        el.dlStatus.textContent = t('dl.velas', { symbol, n: num(bars) });
       },
     });
 
     await store.saveDataset(record);
-    el.dlStatus.textContent = `✅ ${symbol}: ${record.count.toLocaleString('es-ES')} velas de ${DL_DAYS} días`;
-    toast(`${symbol} guardado en la biblioteca.`);
+    el.dlStatus.textContent = t('dl.listo', {
+      symbol,
+      n: num(record.count),
+      dias: DL_DAYS,
+    });
+    toast(t('dl.guardado', { symbol }));
     await renderLibrary();
   } catch (error) {
     el.dlStatus.style.color = 'var(--down, #f44336)';
@@ -970,7 +1031,7 @@ async function startDownload(symbol: string): Promise<void> {
 
 function openDownload(): void {
   if (derecho && !derecho.puedeDescargar) {
-    toast('Modo lectura: no puedes descargar datos.');
+    toast(t('dl.modoLectura'));
     return;
   }
   renderDownloadSources();
@@ -1053,7 +1114,7 @@ function renderMt5Step1(content: HTMLElement, source: Mt5DataSource, dialog: HTM
   // Probar conexión (solo puente)
   content.querySelector('#mt5Test')?.addEventListener('click', async () => {
     const url = (content.querySelector('#mt5BridgeUrl') as HTMLInputElement).value;
-    statusEl.textContent = 'Probando puente...';
+    statusEl.textContent = t('mt5.probando');
     try {
       const res = await fetch(`${url}/api/mt5/status`, { signal: AbortSignal.timeout(3000) });
       if (res.ok) {
@@ -1080,13 +1141,13 @@ function renderMt5Step1(content: HTMLElement, source: Mt5DataSource, dialog: HTM
     const password = (content.querySelector('#mt5Password') as HTMLInputElement).value;
 
     if (!server || !login || !password) {
-      statusEl.textContent = 'Rellena todos los campos.';
+      statusEl.textContent = t('mt5.faltanCampos');
       statusEl.style.color = 'var(--down, #f44336)';
       return;
     }
 
     source.setConfig({ bridgeUrl, server, login, password });
-    statusEl.textContent = 'Conectando al broker...';
+    statusEl.textContent = t('mt5.conectando');
     statusEl.style.color = '';
 
     const result = await source.connect();
@@ -1125,7 +1186,7 @@ function renderMt5Step2(content: HTMLElement, source: Mt5DataSource, dialog: HTM
   const statusEl = content.querySelector('#mt5Status') as HTMLElement;
 
   async function doSearch(query: string) {
-    statusEl.textContent = 'Buscando...';
+    statusEl.textContent = t('mt5.buscando');
     const symbols = await source.searchSymbols(query || 'EUR');
     if (symbols.length === 0) {
       symbolList.innerHTML = '<p class="empty-note">No se encontraron símbolos.</p>';
@@ -1170,7 +1231,7 @@ function renderMt5Step2(content: HTMLElement, source: Mt5DataSource, dialog: HTM
 
   content.querySelector('#mt5Download')?.addEventListener('click', async () => {
     if (selected.size === 0) {
-      statusEl.textContent = 'Selecciona al menos un símbolo.';
+      statusEl.textContent = t('mt5.eligeUno');
       statusEl.style.color = 'var(--down, #f44336)';
       return;
     }
@@ -1215,7 +1276,7 @@ function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTM
           days: 30,
           store: new IndexedDbM1Store(),
           onProgress: ({ bars }) => {
-            statusSpan.textContent = `${bars.toLocaleString('es-ES')} velas...`;
+            statusSpan.textContent = t('mt5.velas', { n: num(bars) });
           },
         });
         await store.saveDataset(record);
@@ -1226,7 +1287,7 @@ function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTM
         } catch {
           // La ficha se infiere después si falla; no bloquea la descarga.
         }
-        statusSpan.textContent = `✅ ${record.count.toLocaleString('es-ES')} velas de 30 días`;
+        statusSpan.textContent = t('mt5.listo', { n: num(record.count) });
         statusSpan.style.color = 'var(--up, #4caf50)';
       } catch (e) {
         statusSpan.textContent = `❌ ${e instanceof Error ? e.message : String(e)}`;
@@ -1242,7 +1303,7 @@ function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTM
   doneBtn.addEventListener('click', () => {
     dialog.close();
     void renderLibrary();
-    toast('Datos MT5 guardados. Elige el activo en la biblioteca.');
+    toast(t('mt5.guardado'));
   });
 }
 
@@ -1337,9 +1398,12 @@ async function renderCoach(): Promise<void> {
   panel.hidden = false;
   estadoEl.textContent =
     analisis.confianza === null
-      ? `Muestra insuficiente: ${analisis.operaciones}/5 operaciones cerradas.`
-      : `${analisis.operaciones} operaciones cerradas · confianza ${analisis.confianza}.`;
-  insightEl.textContent = analisis.insight ?? 'Aún no hay muestra suficiente para un veredicto.';
+      ? t('coach.muestraCorta', { n: analisis.operaciones })
+      : t('coach.resumen', {
+          n: analisis.operaciones,
+          confianza: analisis.confianza,
+        });
+  insightEl.textContent = analisis.insight ?? t('coach.sinVeredicto');
   accionEl.textContent = analisis.accion ?? '';
 }
 
@@ -1355,18 +1419,18 @@ async function renderLicenseView(): Promise<void> {
   try {
     const e = await estadoLicencia();
     if (e.estado === 'prueba') {
-      estadoEl.textContent = 'Prueba activa';
-      detalleEl.textContent = `${e.diasRestantes} días restantes con todas las funciones.`;
+      estadoEl.textContent = t('coach.pruebaActiva');
+      detalleEl.textContent = t('coach.detallePruebaDias', { n: e.diasRestantes });
     } else if (e.estado === 'licencia') {
-      estadoEl.textContent = 'Licencia activa';
-      detalleEl.textContent = `Válida hasta ${new Date(e.expiresAt * 1000).toLocaleString()}.`;
+      estadoEl.textContent = t('coach.activa');
+      detalleEl.textContent = t('coach.detalleLicencia', { fecha: fecha(e.expiresAt) });
     } else {
-      estadoEl.textContent = 'Modo lectura';
-      detalleEl.textContent = 'Sin replay, descarga, exportación ni coach.';
+      estadoEl.textContent = t('coach.modoLecturaCorto');
+      detalleEl.textContent = t('coach.detalleLectura');
     }
   } catch {
-    estadoEl.textContent = 'Sin datos de licencia';
-    detalleEl.textContent = 'Todo local, sin servidores.';
+    estadoEl.textContent = t('coach.sinDatos');
+    detalleEl.textContent = t('coach.todoLocal');
   }
 }
 
@@ -1379,14 +1443,15 @@ async function renderHome(): Promise<void> {
   const trades = await store.listTrades();
   const s = computeStats(trades, capital);
 
-  let licText = 'Sin datos de licencia';
+  let licText = t('coach.sinDatos');
   try {
     const e = await estadoLicencia();
-    if (e.estado === 'prueba') licText = `Prueba: ${e.diasRestantes} días restantes`;
-    else if (e.estado === 'licencia') licText = `Licencia activa hasta ${new Date(e.expiresAt * 1000).toLocaleString()}`;
-    else licText = 'Modo lectura: sin replay, sin descarga, sin exportación, sin coach.';
+    if (e.estado === 'prueba') licText = t('coach.prueba', { n: e.diasRestantes });
+    else if (e.estado === 'licencia')
+      licText = t('coach.licenciaHasta', { fecha: fecha(e.expiresAt) });
+    else licText = t('coach.modoLectura');
   } catch {
-    licText = 'Sin datos de licencia';
+    licText = t('coach.sinDatos');
   }
 
   const storedAccount = await store.getMeta<string>('accountCurrency');
@@ -1394,39 +1459,48 @@ async function renderHome(): Promise<void> {
 
   const cards = [
     {
-      title: 'Tu gráfico',
-      state: chosen ? `${chosen.symbol} · ${chosen.count.toLocaleString('es-ES')} velas` : 'Sin activo cargado',
-      action: 'Ver gráfico',
+      title: t('card.grafico'),
+      state: chosen
+        ? t('sub.activo', {
+            n: num(chosen.count),
+            tf: tfLabel(chosen.timeframe),
+            desde: fechaCorta(chosen.from),
+            hasta: fechaCorta(chosen.to),
+          })
+        : t('card.sinActivo'),
+      action: t('card.verGrafico'),
       view: 'grafico',
     },
     {
-      title: 'Diario de operaciones',
-      state: trades.length ? `${trades.length} operaciones · ${formatSigned(s.net)}` : 'Sin operaciones',
-      action: 'Ver diario',
+      title: t('card.diario'),
+      state: trades.length
+        ? t('card.operaciones', { n: trades.length, neto: formatSigned(s.net) })
+        : t('card.sinOperaciones'),
+      action: t('card.verDiario'),
       view: 'diario',
     },
     {
-      title: 'Biblioteca de activos',
-      state: `${datasets.length} ${datasets.length === 1 ? 'activo guardado' : 'activos guardados'}`,
-      action: 'Abrir biblioteca',
+      title: t('card.biblioteca'),
+      state: tn('lib.uno', 'lib.varios', datasets.length),
+      action: t('biblio.abrir'),
       view: 'biblioteca',
     },
     {
-      title: 'Descargar datos',
-      state: 'Fuentes disponibles: 2',
-      action: 'Descargar',
+      title: t('card.descargar'),
+      state: t('card.fuentes', { n: 2 }),
+      action: t('card.descargarBoton'),
       actionType: 'download',
     },
     {
-      title: 'Licencia',
+      title: t('card.licencia'),
       state: licText,
-      action: 'Ver licencia',
+      action: t('card.verLicencia'),
       actionType: 'license',
     },
     {
-      title: 'Ajustes',
-      state: `Moneda de cuenta: ${account}`,
-      action: 'Abrir ajustes',
+      title: t('card.ajustes'),
+      state: t('card.moneda', { moneda: account }),
+      action: t('card.abrirAjustes'),
       view: 'ajustes',
     },
   ];
@@ -1434,17 +1508,17 @@ async function renderHome(): Promise<void> {
   const heroStatus = document.getElementById('heroStatus');
   if (heroStatus) {
     heroStatus.textContent = chosen
-      ? `${chosen.symbol} · ${chosen.count.toLocaleString('es-ES')} velas listas`
-      : 'Sin activo cargado';
+      ? t('card.velasListas', { symbol: chosen.symbol, n: num(chosen.count) })
+      : t('hero.sinActivo');
   }
   const heroCta = document.getElementById('heroCta');
   if (heroCta) {
     if (chosen) {
-      heroCta.textContent = 'Abrir gráfico';
+      heroCta.textContent = t('hero.abrir');
       heroCta.dataset.view = 'grafico';
       delete heroCta.dataset.action;
     } else {
-      heroCta.textContent = 'Cargar activo';
+      heroCta.textContent = t('hero.cargar');
       heroCta.dataset.action = 'pick';
       delete heroCta.dataset.view;
     }
@@ -1473,16 +1547,24 @@ let cmdkActive = 0;
 async function populateCmdk(): Promise<void> {
   const datasets = await store.listDatasets();
   const sections = [
-    { label: 'Inicio', hint: 'Pantalla principal', run: () => setViewActive('inicio') },
-    { label: 'Gráfico', hint: 'Tu gráfico', run: () => setViewActive('grafico') },
-    { label: 'Diario', hint: 'Diario de operaciones', run: () => setViewActive('diario') },
-    { label: 'Biblioteca', hint: 'Activos guardados', run: () => setViewActive('biblioteca') },
-    { label: 'Licencia', hint: 'Estado de licencia', run: () => void abrirLicencia() },
-    { label: 'Ajustes', hint: 'Configuración', run: () => setViewActive('ajustes') },
+    { label: t('nav.inicio'), hint: t('cmdk.inicioHint'), run: () => setViewActive('inicio') },
+    { label: t('nav.grafico'), hint: t('cmdk.graficoHint'), run: () => setViewActive('grafico') },
+    { label: t('nav.diario'), hint: t('cmdk.diarioHint'), run: () => setViewActive('diario') },
+    {
+      label: t('nav.biblioteca'),
+      hint: t('cmdk.bibliotecaHint'),
+      run: () => setViewActive('biblioteca'),
+    },
+    {
+      label: t('card.licencia'),
+      hint: t('cmdk.licenciaHint'),
+      run: () => void abrirLicencia(),
+    },
+    { label: t('nav.mas'), hint: t('cmdk.ajustesHint'), run: () => setViewActive('ajustes') },
   ];
   const assets = datasets.map((d) => ({
     label: d.symbol,
-    hint: 'Activo',
+    hint: t('cmdk.activo'),
     run: () => {
       void store.setMeta('active', d.symbol).then(() => window.location.reload());
     },
@@ -1528,7 +1610,42 @@ function selectCmdkItem(idx: number): void {
   item.run();
 }
 
+/** Rellena el selector de Ajustes. Los nombres van en su propio idioma. */
+function montarSelectorIdioma(): void {
+  const select = document.getElementById('selectorIdioma') as HTMLSelectElement | null;
+  if (!select) return;
+  const pintar = () => {
+    select.innerHTML = IDIOMAS.map(
+      (codigo) => `<option value="${codigo}">${NOMBRE_IDIOMA[codigo]}</option>`,
+    ).join('');
+    select.value = idioma();
+  };
+  pintar();
+  select.addEventListener('change', () => {
+    cambiarIdioma(select.value as Idioma);
+  });
+  // Cambiar de idioma repinta el HTML estático y, aquí, lo que se genera por
+  // código: tarjetas de inicio, buscador rápido, diario, licencia y gráfico.
+  document.addEventListener('idioma', () => {
+    pintar();
+    void renderHome();
+    void populateCmdk();
+    void renderJournal();
+    void renderLicenseView();
+    const subtitulo = dataset;
+    if (subtitulo) {
+      el.sub.textContent = t('sub.activo', {
+        n: num(subtitulo.count),
+        tf: tfLabel(subtitulo.timeframe),
+        desde: fechaCorta(subtitulo.from),
+        hasta: fechaCorta(subtitulo.to),
+      });
+    }
+  });
+}
+
 async function boot(): Promise<void> {
+  registrarRecuperacionDeChunks();
   void setupNativeShell();
   el.pick.addEventListener('click', () => el.file.click());
   el.importBtn.addEventListener('click', () => el.file.click());
@@ -1610,7 +1727,7 @@ async function boot(): Promise<void> {
 
   el.exportBtn.addEventListener('click', async () => {
     if (derecho && !derecho.puedeExportar) {
-      toast('Modo lectura: no puedes exportar.');
+      toast(t('lectura.exportar'));
       return;
     }
     const trades = await store.listTrades();
@@ -1624,11 +1741,11 @@ async function boot(): Promise<void> {
 
   el.replay.addEventListener('click', () => {
     if (derecho && !derecho.puedeReplay) {
-      toast('Modo lectura: no puedes usar el replay.');
+      toast(t('lectura.replay'));
       return;
     }
     if (!widget || !bars.length) {
-      toast('Carga un activo para usar el replay.');
+      toast(t('lectura.cargaActivo'));
       return;
     }
     const start = indexAtOrAfter(visibleFrom || bars[Math.max(0, bars.length - 460)].time);
@@ -1792,18 +1909,20 @@ async function boot(): Promise<void> {
     initialFromHash ||
     (typeof storedLastView === 'string' && storedLastView ? storedLastView : 'inicio');
   setViewActive(initialView);
+  montarSelectorIdioma();
   iniciarHero3D();
 
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    // `updateViaCache: 'none'` evita que el navegador reutilice un sw.js cacheado:
-    // sin esto, una versión vieja puede seguir sirviendo el HTML/build anterior.
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      window.location.reload();
+  if (import.meta.env.PROD) {
+    const solicitarActualizacion = registrarServiceWorker({
+      mostrar: () => {
+        el.pwaUpdate.hidden = false;
+      },
+      ocupado: () => {
+        el.pwaUpdateBtn.disabled = true;
+        el.pwaUpdateBtn.textContent = t('pwa.actualizando');
+      },
     });
-    navigator.serviceWorker
-      .register('./sw.js', { updateViaCache: 'none' })
-      .then((registration) => registration.update())
-      .catch(() => undefined);
+    el.pwaUpdateBtn.addEventListener('click', () => solicitarActualizacion?.());
   }
 }
 

@@ -26,6 +26,11 @@ export type LicenseRegistry = {
   firstRun: number;
   /** Derecho de uso vigente, o `null` si nunca se pagó. */
   derecho: Derecho | null;
+  /**
+   * Código de referido propio, tal como vino firmado en el `.lic`. Se guarda
+   * aquí para que la pantalla "Mi código" funcione sin volver a importar.
+   */
+  codigoPropio?: string;
 };
 
 export function registroVacio(ahora: number): LicenseRegistry {
@@ -57,6 +62,9 @@ export async function cargarRegistro(ahora: number): Promise<LicenseRegistry> {
       guardado.derecho && typeof guardado.derecho.expiresAt === 'number'
         ? { expiresAt: guardado.derecho.expiresAt, plan: guardado.derecho.plan }
         : null,
+    ...(typeof guardado.codigoPropio === 'string' && guardado.codigoPropio !== ''
+      ? { codigoPropio: guardado.codigoPropio }
+      : {}),
   };
 }
 

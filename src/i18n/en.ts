@@ -1,0 +1,347 @@
+/**
+ * English. Tipado como `Record<Clave, string>`: si `es.ts` gana una cadena y
+ * aquí falta, **no compila**. Ese es el seguro contra la traducción a medias.
+ *
+ * No es una traducción literal: se redacta como texto propio en inglés, con
+ * los mismos hechos (7 días de prueba, 10 USDT de mínimo, modo lectura…).
+ */
+import type { Clave } from './claves.ts';
+
+export const en: Record<Clave, string> = {
+  // ------------------------------------------------------------ metadatos
+  'meta.title': 'Klinario Replay — offline manual replay, journal and license',
+  'meta.desc':
+    'Manual market replay, trade journal and license. 100% on your device, no account, no internet needed.',
+  'meta.ogTitle': 'Klinario Replay — practise offline',
+  'meta.ogDesc':
+    'Manual replay, trade journal and no account: it works offline and uploads nothing to any server.',
+
+  // ---------------------------------------------------------------- cabecera
+  'head.sub': 'all local · offline',
+  'head.cambiarActivo': 'Switch instrument',
+  'head.replay': 'Manual replay',
+  'head.diario': 'Trade journal',
+  'head.licencia': 'License',
+  'head.importar': 'Import CSV',
+
+  // -------------------------------------------------------------------- pwa
+  'pwa.actualizacion': 'New version available',
+  'pwa.actualizar': 'Update',
+  'pwa.actualizando': 'Updating…',
+
+  // -------------------------------------------------------------------- home
+  'hero.title': 'The market,\nin your hands.',
+  'hero.lead': 'Professional replay, journal and license. All on your device, no servers.',
+  'hero.cargar': 'Load instrument',
+  'hero.abrir': 'Open chart',
+  'hero.verGrafico': 'View chart',
+  'hero.chipLocal': '100% local',
+  'hero.chipOffline': 'Works offline',
+  'hero.chipReplay': 'Manual replay',
+  'hero.sinActivo': 'No instrument loaded',
+
+  // ------------------------------------------------------------- gráfico vacío
+  'sub.activo': '{n} {tf} bars · {desde} → {hasta}',
+  'empty.title': 'Your chart, without internet',
+  'empty.lead':
+    'Load your .csv.gz or .csv files, one at a time or several together. Everything stays on this device: nothing is uploaded to any server.',
+  'empty.elegir': 'Choose files',
+  'empty.li1': 'They are imported once and stay on your phone.',
+  'empty.li2': 'You can load several instruments and switch between them from the name.',
+  'empty.li3': 'The base timeframe (M1, M5, H4…) is read from the file itself.',
+  'empty.li4': 'SL, TP and entries always by hand.',
+  'empty.leyendo': 'Reading…',
+
+  // ------------------------------------------------------------------ diario
+  'diario.title': 'Journal',
+  'diario.lead': 'Your trade journal.',
+  'diario.abrir': 'Open journal',
+  'coach.kicker': 'Coach',
+
+  // -------------------------------------------------------------- biblioteca
+  'biblio.title': 'Library',
+  'biblio.lead': 'Your saved instruments.',
+  'biblio.abrir': 'Open library',
+
+  // ---------------------------------------------------------------- licencia
+  'lic.title': 'License',
+  'lic.kicker': 'Your license',
+  'lic.comprobando': 'Checking…',
+  'lic.lead': 'All local, no servers.',
+  'lic.gestionar': 'Manage license',
+  'lic.li1': '7-day trial with every feature.',
+  'lic.li2': 'Payment in USDT over TRC-20 or BEP-20.',
+  'lic.li3': 'When it expires, read-only mode: your data stays on your phone.',
+
+  // ----------------------------------------------------------------- ajustes
+  'ajustes.title': 'Settings',
+  'ajustes.lead': 'Account settings.',
+  'ajustes.idioma': 'Language',
+  'ajustes.idiomaAyuda': 'Saved on this device. Never sent to a server.',
+
+  // ------------------------------------------------------------- navegación
+  'nav.inicio': 'Home',
+  'nav.grafico': 'Chart',
+  'nav.diario': 'Journal',
+  'nav.biblioteca': 'Library',
+  'nav.mas': 'More',
+  'nav.principal': 'Main navigation',
+
+  // ------------------------------------------------------- diario (modal ops)
+  'ops.capital': 'Starting capital',
+  'ops.exportar': 'Export JSON',
+  'ops.borrar': 'Delete journal',
+  'ops.instrumento': 'Instrument',
+  'ops.sesion': 'Session',
+  'ops.ajusta': 'Match these values to your broker. Spread, slippage and commission are deducted on close. Changing the session reloads the chart.',
+  'ops.loteMin': 'Min. lot',
+  'ops.comision': 'Commission',
+  'stat.rentab': 'Return',
+  'stat.aciertos': 'Win rate',
+  'stat.pf': 'Profit factor',
+  'stat.rMedio': 'Avg R',
+  'stat.racha': 'Best streak',
+  'spec.tick': 'Tick',
+  'spec.multiplicador': 'Multiplier',
+  'spec.loteMin': 'Min. lot',
+  'spec.spread': 'Spread',
+  'spec.comision': 'Commission',
+  'spec.desliz': 'Slippage (ticks)',
+  'ses.forex': '24/5 (forex)',
+  'ses.equityUs': 'US RTH',
+  'ses.equityEu': 'EU RTH',
+  'dl.buscando': 'Searching…',
+  'ops.capitalStat': 'Capital',
+  'ops.sinCambioUno':
+    '{n} trade without an exchange rate: it is added 1:1. Enter the rate above so net and drawdown are real.',
+  'ops.sinCambioVarios':
+    '{n} trades without an exchange rate: they are added 1:1. Enter the rate above so net and drawdown are real.',
+  'ops.cierra': 'Close the trade so it lands in the journal.',
+  'ops.vacio': 'No closed trades yet.',
+  'ops.confirmarBorrar': 'Delete the whole trade journal?',
+
+  // ---------------------------------------------------------- ajustes corporativos
+  'corp.titulo': 'Corporate actions · optional',
+  'corp.tipo': 'Action type',
+  'corp.fecha': 'Action date',
+  'corp.valor': 'Action value',
+  'corp.placeholderValor': 'ratio / amount / gap',
+  'corp.anadir': 'Add',
+  'corp.quitar': 'Remove {etiqueta}',
+  'corp.ayuda':
+    'They apply to the next file you import. Split: ratio (2 = 2:1). Dividend: amount per share. Rollover: price gap between contracts.',
+  'corp.split': 'Split',
+  'corp.dividendo': 'Dividend',
+  'corp.rollover': 'Rollover',
+  'corp.errFecha': 'Enter a valid date for the action.',
+  'corp.errValor': 'Enter a numeric value for the action.',
+  'corp.errRatio': 'The split ratio must be greater than 0.',
+  'corp.errDividendo': 'The dividend cannot be negative.',
+  'corp.errRollover': 'The rollover gap cannot be 0.',
+
+  // ------------------------------------------------------ biblioteca (modal lib)
+  'lib.titulo': 'Instruments',
+  'lib.cerrar': 'Close',
+  'lib.vacia': 'You have not imported any instrument yet.',
+  'lib.descargar': 'Download data',
+  'lib.importar': 'Import files',
+  'lib.mt5': 'Connect MT5',
+  'lib.vaciar': 'Wipe everything',
+  'lib.borrarUno': 'Delete {symbol} from this phone? You can import the files again.',
+  'lib.borrarTodo': 'Delete every instrument and the journal from this phone?',
+  'lib.borrarAria': 'Delete {symbol}',
+  'lib.uno': '{n} saved instrument',
+  'lib.varios': '{n} saved instruments',
+
+  // ----------------------------------------------------------- descarga
+  'dl.titulo': 'Download data',
+  'dl.buscarPlaceholder': 'Search instrument (EURUSD, BTC…)',
+  'dl.buscar': 'Search',
+  'dl.pie': '30 days of M1 bars, saved on your phone.',
+  'dl.soloPersonal': 'personal use only, no resale',
+  'dl.comercial': 'commercial use allowed',
+  'dl.fuente': 'Source: {nombre} · {uso}',
+  'dl.sinFuente': 'No source available for download.',
+  'dl.sinResultados': 'No instrument matches the search.',
+  'dl.errorFuente': 'Could not reach the source.',
+  'dl.descargando': 'Downloading {symbol}…',
+  'dl.velas': '{symbol}: {n} bars…',
+  'dl.listo': '{symbol}: {n} bars from {dias} days',
+  'dl.guardado': '{symbol} saved to the library.',
+  'dl.modoLectura': 'Read-only mode: you cannot download data.',
+
+  // ------------------------------------------------------- puente MT5
+  'mt5.titulo': 'Connect MT5',
+  'mt5.ayuda': 'The MT5 bridge runs on your PC. Start it with:',
+  'mt5.inversor': '💡 Use the investor password (read-only) for safety.',
+  'mt5.probar': 'Test connection',
+  'mt5.probando': 'Testing the bridge...',
+  'mt5.buscando': 'Searching...',
+  'mt5.puenteOk': '✅ Bridge available. Not connected to the broker.',
+  'mt5.puenteError': '❌ The bridge returned an error.',
+  'mt5.puenteCaido': '❌ Could not reach the bridge. Is it running?',
+  'mt5.faltanCampos': 'Fill in every field.',
+  'mt5.conectando': 'Connecting to the broker...',
+  'mt5.conectado': '✅ Connected to {cuenta}. Currency: {moneda}',
+  'mt5.buscarPlaceholder': 'Search symbol (e.g. EUR, XAU, US30)',
+  'mt5.selecciona': 'Search and pick the symbols you want to download.',
+  'mt5.sinSimbolos': 'No symbols found.',
+  'mt5.encontrados': '{n} symbols found.',
+  'mt5.eligeUno': 'Pick at least one symbol.',
+  'mt5.descargando': 'Downloading M1 for {n} symbol(s)...',
+  'mt5.descargandoUno': 'Downloading...',
+  'mt5.velas': '{n} bars...',
+  'mt5.listo': '✅ {n} bars from 30 days',
+  'mt5.descargarSel': 'Download selected',
+  'mt5.guardado': 'MT5 data saved. Pick the instrument in the library.',
+
+  // -------------------------------------------------------------- coach
+  'coach.muestraCorta': 'Not enough sample: {n}/5 closed trades.',
+  'coach.resumen': '{n} closed trades · confidence {confianza}.',
+  'coach.sinVeredicto': 'Not enough of a sample for a verdict yet.',
+  'coach.detallePrueba': '{n} days left with every feature.',
+  'coach.detalleLicencia': 'Valid until {fecha}.',
+  'coach.detalleLectura': 'No replay, download, export or coach.',
+  'coach.activa': 'License active',
+  'coach.pruebaActiva': 'Trial active',
+  'coach.sinDatos': 'No license data',
+  'coach.todoLocal': 'All local, no servers.',
+  'coach.prueba': 'Trial: {n} days left',
+  'coach.licenciaHasta': 'License active until {fecha}',
+  'coach.modoLecturaCorto': 'Read-only mode',
+  'coach.detallePruebaDias': 'Days left with every feature: {n}.',
+  'coach.modoLectura': 'Read-only mode: no replay, no download, no export, no coach.',
+
+  // ------------------------------------------------------------ tarjetas home
+  'card.grafico': 'Your chart',
+  'card.sinActivo': 'No instrument loaded',
+  'card.verGrafico': 'View chart',
+  'card.diario': 'Trade journal',
+  'card.operaciones': '{n} trades · {neto}',
+  'card.sinOperaciones': 'No trades',
+  'card.biblioteca': 'Instrument library',
+  'card.descargar': 'Download data',
+  'card.descargarBoton': 'Download',
+  'card.licencia': 'License',
+  'card.ajustes': 'Settings',
+  'card.moneda': 'Account currency: {moneda}',
+  'card.verDiario': 'View journal',
+  'card.verLicencia': 'View license',
+  'card.abrirAjustes': 'Open settings',
+  'card.fuentes': 'Available sources: {n}',
+  'cmdk.activo': 'Instrument',
+  'card.velasListas': '{symbol} · {n} bars ready',
+
+  // ------------------------------------------------------------ paleta (cmdk)
+  'cmdk.placeholder': 'Search section or instrument…',
+  'cmdk.aria': 'Quick search',
+  'cmdk.inicioHint': 'Main screen',
+  'cmdk.graficoHint': 'Your chart',
+  'cmdk.diarioHint': 'Trade journal',
+  'cmdk.bibliotecaHint': 'Saved instruments',
+  'cmdk.licenciaHint': 'License status',
+  'cmdk.ajustesHint': 'Settings',
+
+  // ---------------------------------------------------------------- importación
+  'imp.leyendo': 'Reading {nombre}{etiqueta}…',
+  'imp.guardando': 'Saving {symbol} · {n} bars{etiqueta}…',
+  'imp.sinDatos': 'There is nothing to save.',
+  'imp.falloUno': '{ok} of {total} files imported. Failed: {error}',
+  'imp.unaLinea': '{n} bars · {fuente}',
+  'imp.varias': '{n} instruments saved',
+  'imp.avisosUno': ' · {n} quality warning',
+  'imp.avisosVarios': ' · {n} quality warnings',
+  'imp.error': 'Import failed',
+  'imp.csvIlegible': 'Could not read the CSV',
+
+  // ------------------------------------------------------------- calidad CSV
+  'q.huecoUno': '{n} gap',
+  'q.huecos': '{n} gaps',
+  'q.duplicadoUno': '{n} duplicate',
+  'q.duplicados': '{n} duplicates',
+  'q.invalidaUna': '{n} invalid bar',
+  'q.invalidas': '{n} invalid bars',
+  'q.desordenadas': 'dates out of order',
+  'q.sinIncidencias': 'no issues',
+
+  // ---------------------------------------------------------------- lectura
+  'lectura.replay': 'Read-only mode: you cannot use the replay.',
+  'lectura.exportar': 'Read-only mode: you cannot export.',
+  'lectura.cargaActivo': 'Load an instrument to use the replay.',
+
+  // ------------------------------------------------------------ licencia (ui.ts)
+  'lp.titulo': 'License',
+  'lp.plan': 'Plan',
+  'lp.mesUno': '{plan} — {n} month ({dias} days)',
+  'lp.meses': '{plan} — {n} months ({dias} days)',
+  'lp.red': 'Network',
+  'lp.bep20': 'BEP-20 (USDT) — recommended',
+  'lp.trc20': 'TRC-20 (USDT)',
+  'lp.direccion': 'Address',
+  'lp.copiarDireccion': 'Copy address',
+  'lp.copiado': 'Copied',
+  'lp.monto': 'Exact amount',
+  'lp.unidades': '{n} smallest units',
+  'lp.miCodigo': 'My code',
+  'lp.copiarCodigo': 'Copy code',
+  'lp.compartir': 'Share link',
+  'lp.tengo': 'I have a code',
+  'lp.ayudaCodigo':
+    'If someone gave you one, type it here and paste it next to the TXID: without the code the purchase cannot be attributed.',
+  'lp.txidPlaceholder': '0x… (BEP-20) or 64-hex hash (TRC-20)',
+  'lp.verificar': 'Verify payment',
+  'lp.recuperar': 'Recover purchase',
+  'lp.varios': 'I already paid (several TXIDs)',
+  'lp.comprobante': 'Copy receipt',
+  'lp.importar': 'Import .lic',
+  'lp.cancelar': 'Cancel',
+  'lp.pie': 'The trial lasts 7 days; after that, read-only mode.',
+  'lp.cerrar': 'Close',
+  'lp.comisionBep20':
+    'BEP-20 network fee: you pay it (a few cents), it is not refunded. Finality in ~1 s.',
+  'lp.comisionTrc20':
+    'TRC-20 network fee: you pay it (higher), it is not refunded. Finality in ~1 min.',
+  'lp.codigoInvalido': 'That code is not valid: check the letters and dashes.',
+  'lp.codigoAnotado': 'Code saved: {codigo}. Paste it in the message next to the TXID.',
+  'lp.sinCodigo': 'You have no code yet: one is assigned when you buy with a referral.',
+  'lp.noCopiar': 'Could not copy; select the code and copy it by hand.',
+  'lp.enlaceCopiado': 'Link copied: paste it wherever you want to share it.',
+  'lp.noCompartir': 'Could not share; copy the code by hand.',
+  'lp.codigoRoto': 'The saved code is not valid; contact support.',
+  'lp.comprobanteCopiado': 'Receipt copied. Send it to the seller together with the TXID.',
+  'lp.esperandoTrc': 'Waiting for finality on TRON (~1 min)…',
+  'lp.esperandoBep': 'Waiting for confirmation on BSC (~1 s)…',
+  'lp.pagado': 'Payment confirmed. License active until {fecha}.',
+  'lp.excedente':
+    ' You paid {pagado} USDT ({esperado} expected); the excess is not refunded.',
+  'lp.enviaComprobante':
+    ' Copy the receipt and send it to the seller so they add the referral days.',
+  'lp.cancelada': 'Verification cancelled. You can recover the purchase later.',
+  'lp.errorVerificar': 'Verification failed',
+  'lp.pegaTxid': 'Paste the payment TXID.',
+  'lp.variosPrompt': 'Paste the TXIDs separated by commas or line breaks:',
+  'lp.activados': 'Activated {ok}/{total}.',
+  'lp.verificando': 'Verifying token…',
+  'lp.importada':
+    'License imported ({plan}): issued {emitida}, valid from {desde}, active until {hasta}.',
+  'lp.equipo': 'Device: {equipo}.',
+  'lp.portatil': 'laptop',
+  'lp.pagoUno': '1 payment',
+  'lp.pagos': '{n} payments',
+  'lp.extra': ' Includes {n} referral days ({total} in total).',
+  'lp.tokenInvalido': 'Invalid token',
+  'lp.comprobando': 'Checking license…',
+  'lp.relojAtras': 'Warning: the clock was turned back; the last known date was used.',
+  'lp.pruebaDias': 'Trial active: {n} days left.',
+  'lp.activaHasta': 'License active until {fecha}.',
+  'lp.lectura': 'Read-only mode: no replay, no download, no export, no coach.',
+  'lp.noLeer': 'Could not read the license.',
+  'lp.pendiente': 'Pending: {txid}… ({red}, {plan})',
+  'lp.atribuido': 'Code of the person who referred you: {codigo}.',
+  'lp.quedaraHasta': 'It will stay active until {fecha}.',
+
+  // ----------------------------------------------------------- compartir
+  'share.titulo': 'Share your code',
+  'share.texto':
+    "I'm using Klinario Replay to practise. With my code {codigo} you get extra days when you buy: {url}",
+};

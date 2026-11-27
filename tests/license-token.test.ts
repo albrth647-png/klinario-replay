@@ -143,7 +143,8 @@ describe('verifyToken', () => {
 
   test('rechaza un token que aún no rige', async () => {
     const { privada, publica } = par();
-    const token = firmar(payload({ notBefore: AHORA + 10 }), privada);
+    // El vencimiento se mueve con el inicio: la duración declarada no cambia.
+    const token = firmar(payload({ notBefore: AHORA + 10, expiresAt: AHORA + 10 + 90 * DIA }), privada);
     expect(await codigoDe(verifyToken(token, { pubkey: publica, now: AHORA }))).toBe('NO_VIGENTE');
   });
 

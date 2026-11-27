@@ -50,4 +50,13 @@ export type TokenPayload = {
   hwid: string;
   /** TXID que pagaron el token; sirve de recibo y de anti-replay local. */
   pays: PayRecord[];
+  /**
+   * Código de quien trajo la venta. Va firmado para que la app pueda enseñarlo
+   * y el dueño cruzarlo, sin poder inventarlo. Ausente en los `.lic` viejos.
+   */
+  ref?: string;
+  /** Días extra por el referido. **Ya están dentro de `expiresAt`.** */
+  dias_extra?: number;
+  /** Código propio del comprador, para que la app sepa qué compartir. */
+  codigo_propio?: string;
 };

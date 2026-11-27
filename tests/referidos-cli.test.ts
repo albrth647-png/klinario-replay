@@ -1,0 +1,299 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterAll, beforeEach, describe, expect, test } from 'vitest';
+
+import { generar } from '../src/referidos/codigo.ts';
+
+const GUION = join(process.cwd(), 'tools', 'referidos.mjs');
+const BASE = mkdtempSync(join(tmpdir(), 'klr-ref-'));
+let dir = '';
+
+afterAll(() => rmSync(BASE, { recursive: true, force: true }));
+
+beforeEach(() => {
+  dir = mkdtempSync(join(BASE, 'caso-'));
+});
+
+function cli(args: string[]) {
+  const r = spawnSync(process.execPath, [GUION, ...args, '--dir', dir], { encoding: 'utf8' });
+  return { codigo: r.status ?? -1, salida: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+function lineas(fichero: string): string[] {
+  const ruta = join(dir, fichero);
+  if (!existsSync(ruta)) return [];
+  return readFileSync(ruta, 'utf8')
+    .split('\n')
+    .filter((l) => l.trim() !== '');
+}
+
+const TX1 = `0x${'a'.repeat(64)}`;
+const TX2 = `0x${'b'.repeat(64)}`;
+const TXPAGO = `0x${'c'.repeat(64)}`;
+const PAYER1 = `0x${'1'.repeat(40)}`;
+const PAYER2 = `0x${'2'.repeat(40)}`;
+const DIRECCION = `0x${'d'.repeat(40)}`;
+
+function alta(modo: 'dias' | 'usdt' = 'usdt'): string {
+  const r = cli(['crear', 'pedro', '--estado', 'pago', '--modo', modo]);
+  expect(r.codigo).toBe(0);
+  const m = r.salida.match(/KL-[0-9A-Z]{6}-[0-9A-Z]/);
+  expect(m).not.toBeNull();
+  return m?.[0] as string;
+}
+
+// Cada prueba arranca el CLI varias veces (~0,5 s por proceso): con la máquina
+// cargada, el límite por defecto de 10 s se queda corto.
+describe('CLI de referidos', { timeout: 60_000 }, () => {
+  test('flujo completo: alta, dos ventas, vesting, lote y pago', () => {
+    const codigo = alta();
+    expect(cli(['venta', TX1, '3m', PAYER1]).codigo).toBe(0);
+    expect(cli(['venta', TX2, '3m', PAYER2]).codigo).toBe(0);
+    expect(cli(['atribuir', TX1, codigo]).codigo).toBe(0);
+    expect(cli(['atribuir', TX2, codigo]).codigo).toBe(0);
+
+    const devengos = lineas('eventos.jsonl').map((l) => JSON.parse(l));
+    expect(devengos).toHaveLength(2);
+    expect(devengos[0]).toMatchObject({ tipo: 'devengo', moneda: 'usdt', usdt: 6, plan: '3m', codigo });
+
+    expect(cli(['direccion', codigo, DIRECCION]).codigo).toBe(0);
+    expect(cli(['vestir', codigo]).codigo).toBe(0);
+
+    const saldos = JSON.parse(readFileSync(join(dir, 'saldos.json'), 'utf8'));
+    expect(saldos.saldos[codigo].disponible_usdt).toBe(12);
+
+    const r = cli(['pagar']);
+    expect(r.codigo).toBe(0);
+    const pagos = readdirSync(join(dir, 'pagos'));
+    expect(pagos).toHaveLength(1);
+    const lote = JSON.parse(readFileSync(join(dir, 'pagos', pagos[0] as string), 'utf8').trim());
+    expect(lote).toMatchObject({ codigo, usdt: 12, direccion: DIRECCION });
+    expect(lote.consume).toHaveLength(2);
+
+    expect(cli(['confirmar-pago', codigo, '--txid', TXPAGO]).codigo).toBe(0);
+    const final = JSON.parse(readFileSync(join(dir, 'saldos.json'), 'utf8'));
+    expect(final.saldos[codigo].pagado_usdt).toBe(12);
+    expect(final.pasivo).toBe(0);
+  });
+
+  test('no se devenga dos veces por el mismo txid', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '1m', PAYER1]);
+    expect(cli(['atribuir', TX1, codigo]).codigo).toBe(0);
+    const repetido = cli(['atribuir', TX1, codigo]);
+    expect(repetido.codigo).not.toBe(0);
+    expect(lineas('eventos.jsonl')).toHaveLength(1);
+  });
+
+  test('no se devenga sobre una venta que el libro no conoce', () => {
+    const codigo = alta();
+    const r = cli(['atribuir', TX1, codigo]);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('venta_no_registrada');
+    expect(lineas('eventos.jsonl')).toHaveLength(0);
+  });
+
+  test('un payer solo genera comision una vez, aunque cambie el txid', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['venta', TX2, '3m', PAYER1]);
+    expect(cli(['atribuir', TX1, codigo]).codigo).toBe(0);
+    const segundo = cli(['atribuir', TX2, codigo]);
+    expect(segundo.codigo).not.toBe(0);
+    expect(segundo.salida).toContain('payer_repetido');
+    expect(lineas('eventos.jsonl')).toHaveLength(1);
+  });
+
+  test('un codigo con el checksum roto se rechaza', () => {
+    cli(['venta', TX1, '3m', PAYER1]);
+    const r = cli(['atribuir', TX1, 'KL-AAAAAA-Z']);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('codigo_invalido');
+  });
+
+  test('un codigo desconocido pero valido se da de alta como app y devenga 5 dias', () => {
+    cli(['venta', TX1, '3m', PAYER1]);
+    const nuevo = generar();
+    const r = cli(['atribuir', TX1, nuevo]);
+    expect(r.codigo).toBe(0);
+    expect(r.salida).toContain('alta_automatica');
+
+    const ref = lineas('referidores.jsonl').map((l) => JSON.parse(l)).find((x) => x.codigo === nuevo);
+    expect(ref).toMatchObject({ estado: 'prueba', origen: 'app', modo: 'dias' });
+
+    const ev = JSON.parse(lineas('eventos.jsonl')[0] as string);
+    expect(ev).toMatchObject({ moneda: 'dias', dias: 5 });
+  });
+
+  test('rechaza direcciones de otra red y el contrato del token', () => {
+    const codigo = alta();
+    expect(cli(['direccion', codigo, `T${'a'.repeat(39)}`]).codigo).not.toBe(0);
+    expect(cli(['direccion', codigo, '0x55d398326f99059fF775485246999027B3197955']).codigo).not.toBe(0);
+    expect(cli(['direccion', codigo, DIRECCION]).codigo).toBe(0);
+  });
+
+  test('saldos imprime el pasivo en la primera linea', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    const r = cli(['saldos']);
+    expect(r.codigo).toBe(0);
+    expect(r.salida.split('\n')[0]).toMatch(/pasivo/i);
+  });
+
+  test('aplicar gasta dias disponibles, admite parciales y no repite pedido', () => {
+    const codigo = alta('dias');
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['vestir', codigo]);
+
+    expect(cli(['aplicar', codigo, '20', 'klr-1']).codigo).toBe(0);
+    const saldo = JSON.parse(readFileSync(join(dir, 'saldos.json'), 'utf8')).saldos[codigo];
+    expect(saldo.disponible_dias).toBe(10);
+    expect(saldo.aplicado_dias).toBe(20);
+
+    const excede = cli(['aplicar', codigo, '20', 'klr-2']);
+    expect(excede.codigo).not.toBe(0);
+    expect(excede.salida).toContain('sin_dias_disponibles');
+
+    const repetido = cli(['aplicar', codigo, '5', 'klr-1']);
+    expect(repetido.codigo).not.toBe(0);
+    expect(repetido.salida).toContain('pid_repetido');
+  });
+
+  test('auditar deja limpio un libro que se construyo con el propio CLI', () => {
+    const codigo = alta('dias');
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['vestir', codigo]);
+    cli(['aplicar', codigo, '20', 'klr-1']);
+
+    const r = cli(['auditar']);
+    expect(r.codigo).toBe(0);
+    expect(r.salida).toContain('libro limpio');
+  });
+
+  test('respaldar y restaurar devuelven las piezas intactas', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+
+    const respaldo = join(dir, 'respaldo.klr');
+    expect(cli(['respaldar', '--clave', 'clave-de-prueba-larga', '--salida', respaldo]).codigo).toBe(0);
+    expect(existsSync(respaldo)).toBe(true);
+
+    const destino = mkdtempSync(join(BASE, 'restaurado-'));
+    const r = spawnSync(
+      process.execPath,
+      [GUION, 'restaurar', respaldo, '--clave', 'clave-de-prueba-larga', '--dir', destino],
+      { encoding: 'utf8' },
+    );
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(destino, 'eventos.jsonl'), 'utf8')).toBe(
+      readFileSync(join(dir, 'eventos.jsonl'), 'utf8'),
+    );
+
+    const mala = spawnSync(process.execPath, [GUION, 'restaurar', respaldo, '--clave', 'otra-clave-larga', '--dir', destino], {
+      encoding: 'utf8',
+    });
+    expect(mala.status).not.toBe(0);
+    expect(`${mala.stdout}${mala.stderr}`).toContain('clave_incorrecta');
+  });
+
+  test('el snapshot firmado verifica, y se rechaza si se toca', () => {
+    const codigo = alta('dias');
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const privada = join(dir, 'privada.jwk');
+    const publica = join(dir, 'publica.jwk');
+    writeFileSync(privada, JSON.stringify(privateKey.export({ format: 'jwk' })));
+    writeFileSync(publica, JSON.stringify(publicKey.export({ format: 'jwk' })));
+
+    const archivo = join(dir, 'snapshot.klrsnap');
+    expect(cli(['snapshot', codigo, '--clave', privada, '--salida', archivo]).codigo).toBe(0);
+
+    const ok = cli(['verificar-snapshot', archivo, '--publica', publica]);
+    expect(ok.codigo).toBe(0);
+    expect(ok.salida).toContain('válido');
+
+    // Cambiar un byte del contenido invalida la firma.
+    const partes = readFileSync(archivo, 'utf8').trim().split('.');
+    const bytes = Buffer.from(partes[1] as string, 'base64url').toString('utf8').replace('KL-', 'KM-');
+    const roto = `KLRSNP1.${Buffer.from(bytes).toString('base64url')}.${partes[2]}`;
+    writeFileSync(archivo, `${roto}\n`);
+    expect(cli(['verificar-snapshot', archivo, '--publica', publica]).codigo).not.toBe(0);
+  });
+
+  test('cobrar registra la venta y devenga en un paso', () => {
+    const codigo = alta('dias');
+    const comprobante = join(dir, 'comp.txt');
+    writeFileSync(
+      comprobante,
+      [
+        'Compra de Klinario Replay',
+        'Plan: 3 meses (25,47 USDT)',
+        'Red: BEP-20',
+        `TXID: ${TX1}`,
+        `Desde: ${PAYER1}`,
+        `Código de referido: ${codigo}`,
+        'Equipo: AB12-CD34',
+      ].join('\n'),
+    );
+
+    const simulado = cli(['cobrar', comprobante, '--simular']);
+    expect(simulado.codigo).toBe(0);
+    expect(lineas('licencias.jsonl')).toHaveLength(0);
+
+    const real = cli(['cobrar', comprobante]);
+    expect(real.codigo).toBe(0);
+    expect(real.salida).toContain('devengo: 30 días');
+    expect(lineas('licencias.jsonl')).toHaveLength(1);
+
+    const saldo = JSON.parse(readFileSync(join(dir, 'saldos.json'), 'utf8')).saldos[codigo];
+    expect(saldo.pendiente_dias).toBe(30);
+
+    // El mismo comprobante no se puede cobrar dos veces.
+    expect(cli(['cobrar', comprobante]).codigo).not.toBe(0);
+  });
+
+  test('cobrar sin código deja la venta registrada y no inventa referidor', () => {
+    const comprobante = join(dir, 'sin-ref.txt');
+    writeFileSync(
+      comprobante,
+      ['Plan: 1m', 'Red: BEP-20', `TXID: ${TX2}`, `Desde: ${PAYER2}`, 'Código de referido: ninguno'].join('\n'),
+    );
+
+    const r = cli(['cobrar', comprobante]);
+    expect(r.codigo).toBe(0);
+    expect(lineas('licencias.jsonl')).toHaveLength(1);
+    expect(lineas('eventos.jsonl')).toHaveLength(0);
+    expect(lineas('referidores.jsonl')).toHaveLength(0);
+  });
+
+  test('cobrar dice qué falta si el comprobante viene mocho', () => {
+    const comprobante = join(dir, 'mocho.txt');
+    writeFileSync(comprobante, 'Plan: 3 meses\nRed: BEP-20');
+
+    const r = cli(['cobrar', comprobante]);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('sin_txid');
+    expect(lineas('licencias.jsonl')).toHaveLength(0);
+  });
+
+  test('pagar no genera lote por debajo de 10 USDT', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '1m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['direccion', codigo, DIRECCION]);
+    cli(['vestir', codigo]);
+    const r = cli(['pagar']);
+    expect(r.codigo).toBe(0);
+    expect(existsSync(join(dir, 'pagos')) ? readdirSync(join(dir, 'pagos')) : []).toHaveLength(0);
+  });
+});

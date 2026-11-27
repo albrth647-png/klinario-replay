@@ -1,0 +1,351 @@
+/**
+ * Diccionario fuente (español). Es la única lista de claves que existe:
+ * `Clave` se deriva de aquí y cualquier otro idioma está tipado contra ella,
+ * así que una cadena nueva sin traducir rompe el build, no la app.
+ *
+ * Reglas de redacción (valen para todos los idiomas):
+ * - Se escribe para el usuario, no para el código: los códigos de error
+ *   (`CONTENIDO`, `venta_no_registrada`…) no se traducen nunca.
+ * - Los parámetros van entre llaves: `{n}`, `{symbol}`. No se anidan frases.
+ * - Nada de concatenar trozos traducidos: en alemán y en japonés el orden
+ *   cambia y la frase se rompe. Cada mensaje es una cadena completa.
+ */
+export const es = {
+  // ------------------------------------------------------------ metadatos
+  'meta.title': 'Klinario Replay — replay manual, diario y licencia sin conexión',
+  'meta.desc':
+    'Replay manual del mercado, diario de operaciones y licencia. 100 % en tu dispositivo, sin cuenta y sin internet.',
+  'meta.ogTitle': 'Klinario Replay — practica sin conexión',
+  'meta.ogDesc':
+    'Replay manual, diario de operaciones y sin cuenta: funciona sin internet y no sube nada a ningún servidor.',
+
+  // ---------------------------------------------------------------- cabecera
+  'head.sub': 'todo local · sin conexión',
+  'head.cambiarActivo': 'Cambiar de activo',
+  'head.replay': 'Replay manual',
+  'head.diario': 'Diario de operaciones',
+  'head.licencia': 'Licencia',
+  'head.importar': 'Importar CSV',
+
+  // -------------------------------------------------------------------- pwa
+  'pwa.actualizacion': 'Nueva versión disponible',
+  'pwa.actualizar': 'Actualizar',
+  'pwa.actualizando': 'Actualizando…',
+
+  // -------------------------------------------------------------------- home
+  'hero.title': 'El mercado,\nen tus manos.',
+  'hero.lead': 'Replay profesional, diario y licencia. Todo en tu dispositivo, sin servidores.',
+  'hero.cargar': 'Cargar activo',
+  'hero.abrir': 'Abrir gráfico',
+  'hero.verGrafico': 'Ver gráfico',
+  'hero.chipLocal': '100 % local',
+  'hero.chipOffline': 'Sin conexión',
+  'hero.chipReplay': 'Replay manual',
+  'hero.sinActivo': 'Sin activo cargado',
+
+  // ------------------------------------------------------------- gráfico vacío
+  'sub.activo': '{n} velas {tf} · {desde} → {hasta}',
+  'empty.title': 'Tu gráfico, sin internet',
+  'empty.lead':
+    'Carga tus archivos .csv.gz o .csv, de uno en uno o varios a la vez. Todo se queda en este dispositivo: nada se sube a ningún servidor.',
+  'empty.elegir': 'Elegir archivos',
+  'empty.li1': 'Se importan una sola vez y quedan guardados en el móvil.',
+  'empty.li2': 'Puedes cargar varios activos y cambiar entre ellos desde el nombre.',
+  'empty.li3': 'La temporalidad base (M1, M5, H4…) se detecta del propio archivo.',
+  'empty.li4': 'SL, TP y entradas siempre a mano.',
+  'empty.leyendo': 'Leyendo…',
+
+  // ------------------------------------------------------------------ diario
+  'diario.title': 'Diario',
+  'diario.lead': 'Tu diario de operaciones.',
+  'diario.abrir': 'Abrir diario',
+  'coach.kicker': 'Coach',
+
+  // -------------------------------------------------------------- biblioteca
+  'biblio.title': 'Biblioteca',
+  'biblio.lead': 'Tus activos guardados.',
+  'biblio.abrir': 'Abrir biblioteca',
+
+  // ---------------------------------------------------------------- licencia
+  'lic.title': 'Licencia',
+  'lic.kicker': 'Tu licencia',
+  'lic.comprobando': 'Comprobando…',
+  'lic.lead': 'Todo local, sin servidores.',
+  'lic.gestionar': 'Gestionar licencia',
+  'lic.li1': 'Prueba de 7 días con todas las funciones.',
+  'lic.li2': 'Pago en USDT por TRC-20 o BEP-20.',
+  'lic.li3': 'Al vencer, modo lectura: tus datos siguen en el móvil.',
+
+  // ----------------------------------------------------------------- ajustes
+  'ajustes.title': 'Ajustes',
+  'ajustes.lead': 'Configuración de la cuenta.',
+  'ajustes.idioma': 'Idioma',
+  'ajustes.idiomaAyuda': 'Se guarda en este dispositivo. No se envía a ningún servidor.',
+
+  // ------------------------------------------------------------- navegación
+  'nav.inicio': 'Inicio',
+  'nav.grafico': 'Gráfico',
+  'nav.diario': 'Diario',
+  'nav.biblioteca': 'Biblioteca',
+  'nav.mas': 'Más',
+  'nav.principal': 'Navegación principal',
+
+  // ------------------------------------------------------- diario (modal ops)
+  'ops.capital': 'Capital inicial',
+  'ops.exportar': 'Exportar JSON',
+  'ops.borrar': 'Borrar diario',
+  'ops.instrumento': 'Instrumento',
+  'ops.sesion': 'Sesión',
+  'ops.ajusta': 'Ajusta los valores a tu bróker. Spread, deslizamiento y comisión se descuentan al cerrar. Cambiar la sesión recarga el gráfico.',
+  'ops.loteMin': 'Lote mín.',
+  'ops.comision': 'Comisión',
+  'stat.rentab': 'Rentab.',
+  'stat.aciertos': 'Aciertos',
+  'stat.pf': 'Profit factor',
+  'stat.rMedio': 'R medio',
+  'stat.racha': 'Mejor racha',
+  'spec.tick': 'Tick',
+  'spec.multiplicador': 'Multiplicador',
+  'spec.loteMin': 'Lote mín.',
+  'spec.spread': 'Spread',
+  'spec.comision': 'Comisión',
+  'spec.desliz': 'Desliz. (ticks)',
+  'ses.forex': '24/5 (forex)',
+  'ses.equityUs': 'RTH EE. UU.',
+  'ses.equityEu': 'RTH Europa',
+  'dl.buscando': 'Buscando…',
+  'ops.capitalStat': 'Capital',
+  'ops.sinCambioUno':
+    '{n} operación sin tipo de cambio: se suma 1:1. Escribe el cambio arriba para que el neto y el drawdown sean reales.',
+  'ops.sinCambioVarios':
+    '{n} operaciones sin tipo de cambio: se suman 1:1. Escribe el cambio arriba para que el neto y el drawdown sean reales.',
+  'ops.cierra': 'Cierra la operación para que quede en el diario.',
+  'ops.vacio': 'Todavía no hay operaciones cerradas.',
+  'ops.confirmarBorrar': '¿Borrar todo el diario de operaciones?',
+
+  // ---------------------------------------------------------- ajustes corporativos
+  'corp.titulo': 'Ajustes corporativos · opcional',
+  'corp.tipo': 'Tipo de ajuste',
+  'corp.fecha': 'Fecha del ajuste',
+  'corp.valor': 'Valor del ajuste',
+  'corp.placeholderValor': 'ratio / importe / salto',
+  'corp.anadir': 'Añadir',
+  'corp.quitar': 'Quitar {etiqueta}',
+  'corp.ayuda':
+    'Se aplican al próximo archivo que importes. Split: ratio (2 = 2:1). Dividendo: importe por acción. Rollover: salto de precio entre contratos.',
+  'corp.split': 'Split',
+  'corp.dividendo': 'Dividendo',
+  'corp.rollover': 'Rollover',
+  'corp.errFecha': 'Indica una fecha válida para el ajuste.',
+  'corp.errValor': 'Indica un valor numérico para el ajuste.',
+  'corp.errRatio': 'El ratio del split debe ser mayor que 0.',
+  'corp.errDividendo': 'El dividendo no puede ser negativo.',
+  'corp.errRollover': 'El salto del rollover no puede ser 0.',
+
+  // ------------------------------------------------------ biblioteca (modal lib)
+  'lib.titulo': 'Activos',
+  'lib.cerrar': 'Cerrar',
+  'lib.vacia': 'Todavía no has importado ningún activo.',
+  'lib.descargar': 'Descargar datos',
+  'lib.importar': 'Importar archivos',
+  'lib.mt5': 'Conectar MT5',
+  'lib.vaciar': 'Vaciar todo',
+  'lib.borrarUno': '¿Borrar {symbol} del móvil? Se pueden volver a importar los archivos.',
+  'lib.borrarTodo': '¿Borrar todos los activos y el diario de este móvil?',
+  'lib.borrarAria': 'Borrar {symbol}',
+  'lib.uno': '{n} activo guardado',
+  'lib.varios': '{n} activos guardados',
+
+  // ----------------------------------------------------------- descarga
+  'dl.titulo': 'Descargar datos',
+  'dl.buscarPlaceholder': 'Buscar activo (EURUSD, BTC…)',
+  'dl.buscar': 'Buscar',
+  'dl.pie': '30 días de velas M1, guardados en el móvil.',
+  'dl.soloPersonal': 'solo uso personal, sin reventa',
+  'dl.comercial': 'uso comercial permitido',
+  'dl.fuente': 'Fuente: {nombre} · {uso}',
+  'dl.sinFuente': 'No hay fuente disponible para descargar.',
+  'dl.sinResultados': 'Ningún activo coincide con la búsqueda.',
+  'dl.errorFuente': 'No se pudo consultar la fuente.',
+  'dl.descargando': 'Descargando {symbol}…',
+  'dl.velas': '{symbol}: {n} velas…',
+  'dl.listo': '{symbol}: {n} velas de {dias} días',
+  'dl.guardado': '{symbol} guardado en la biblioteca.',
+  'dl.modoLectura': 'Modo lectura: no puedes descargar datos.',
+
+  // ------------------------------------------------------- puente MT5
+  'mt5.titulo': 'Conectar MT5',
+  'mt5.ayuda': 'El puente MT5 corre en tu PC. Arráncalo con:',
+  'mt5.inversor': '💡 Usa la contraseña de inversor (solo lectura) por seguridad.',
+  'mt5.probar': 'Probar conexión',
+  'mt5.probando': 'Probando puente...',
+  'mt5.buscando': 'Buscando...',
+  'mt5.puenteOk': '✅ Puente disponible. No conectado al broker.',
+  'mt5.puenteError': '❌ Puente respondió con error.',
+  'mt5.puenteCaido': '❌ No se pudo conectar al puente. ¿Está corriendo?',
+  'mt5.faltanCampos': 'Rellena todos los campos.',
+  'mt5.conectando': 'Conectando al broker...',
+  'mt5.conectado': '✅ Conectado a {cuenta}. Moneda: {moneda}',
+  'mt5.buscarPlaceholder': 'Buscar símbolo (ej. EUR, XAU, US30)',
+  'mt5.selecciona': 'Busca y selecciona los símbolos que quieres descargar.',
+  'mt5.sinSimbolos': 'No se encontraron símbolos.',
+  'mt5.encontrados': '{n} símbolos encontrados.',
+  'mt5.eligeUno': 'Selecciona al menos un símbolo.',
+  'mt5.descargando': 'Descargando M1 de {n} símbolo(s)...',
+  'mt5.descargandoUno': 'Descargando...',
+  'mt5.velas': '{n} velas...',
+  'mt5.listo': '✅ {n} velas de 30 días',
+  'mt5.guardado': 'Datos MT5 guardados. Elige el activo en la biblioteca.',
+  'mt5.descargarSel': 'Descargar seleccionados',
+
+  // -------------------------------------------------------------- coach
+  'coach.muestraCorta': 'Muestra insuficiente: {n}/5 operaciones cerradas.',
+  'coach.resumen': '{n} operaciones cerradas · confianza {confianza}.',
+  'coach.sinVeredicto': 'Aún no hay muestra suficiente para un veredicto.',
+  'coach.detallePrueba': '{n} días restantes con todas las funciones.',
+  'coach.detalleLicencia': 'Válida hasta {fecha}.',
+  'coach.detalleLectura': 'Sin replay, descarga, exportación ni coach.',
+  'coach.activa': 'Licencia activa',
+  'coach.pruebaActiva': 'Prueba activa',
+  'coach.sinDatos': 'Sin datos de licencia',
+  'coach.todoLocal': 'Todo local, sin servidores.',
+  'coach.prueba': 'Prueba: {n} días restantes',
+  'coach.licenciaHasta': 'Licencia activa hasta {fecha}',
+  'coach.modoLecturaCorto': 'Modo lectura',
+  'coach.detallePruebaDias': 'Días restantes con todas las funciones: {n}.',
+  'coach.modoLectura': 'Modo lectura: sin replay, sin descarga, sin exportación, sin coach.',
+
+  // ------------------------------------------------------------ tarjetas home
+  'card.grafico': 'Tu gráfico',
+  'card.sinActivo': 'Sin activo cargado',
+  'card.verGrafico': 'Ver gráfico',
+  'card.diario': 'Diario de operaciones',
+  'card.operaciones': '{n} operaciones · {neto}',
+  'card.sinOperaciones': 'Sin operaciones',
+  'card.biblioteca': 'Biblioteca de activos',
+  'card.descargar': 'Descargar datos',
+  'card.descargarBoton': 'Descargar',
+  'card.licencia': 'Licencia',
+  'card.ajustes': 'Ajustes',
+  'card.moneda': 'Moneda de cuenta: {moneda}',
+  'card.verDiario': 'Ver diario',
+  'card.verLicencia': 'Ver licencia',
+  'card.abrirAjustes': 'Abrir ajustes',
+  'card.fuentes': 'Fuentes disponibles: {n}',
+  'cmdk.activo': 'Activo',
+  'card.velasListas': '{symbol} · {n} velas listas',
+
+  // ------------------------------------------------------------ paleta (cmdk)
+  'cmdk.placeholder': 'Buscar sección o activo…',
+  'cmdk.aria': 'Búsqueda rápida',
+  'cmdk.inicioHint': 'Pantalla principal',
+  'cmdk.graficoHint': 'Tu gráfico',
+  'cmdk.diarioHint': 'Diario de operaciones',
+  'cmdk.bibliotecaHint': 'Activos guardados',
+  'cmdk.licenciaHint': 'Estado de licencia',
+  'cmdk.ajustesHint': 'Configuración',
+
+  // ---------------------------------------------------------------- importación
+  'imp.leyendo': 'Leyendo {nombre}{etiqueta}…',
+  'imp.guardando': 'Guardando {symbol} · {n} velas{etiqueta}…',
+  'imp.sinDatos': 'No hay datos que guardar.',
+  'imp.falloUno': '{ok} de {total} archivos importados. Falló: {error}',
+  'imp.unaLinea': '{n} velas · {fuente}',
+  'imp.varias': '{n} activos guardados',
+  'imp.avisosUno': ' · {n} aviso de calidad',
+  'imp.avisosVarios': ' · {n} avisos de calidad',
+  'imp.error': 'Error al importar',
+  'imp.csvIlegible': 'No se pudo leer el CSV',
+
+  // ------------------------------------------------------------- calidad CSV
+  'q.huecoUno': '{n} hueco',
+  'q.huecos': '{n} huecos',
+  'q.duplicadoUno': '{n} duplicado',
+  'q.duplicados': '{n} duplicados',
+  'q.invalidaUna': '{n} vela inválida',
+  'q.invalidas': '{n} velas inválidas',
+  'q.desordenadas': 'fechas desordenadas',
+  'q.sinIncidencias': 'sin incidencias',
+
+  // ---------------------------------------------------------------- lectura
+  'lectura.replay': 'Modo lectura: no puedes usar el replay.',
+  'lectura.exportar': 'Modo lectura: no puedes exportar.',
+  'lectura.cargaActivo': 'Carga un activo para usar el replay.',
+
+  // ------------------------------------------------------------ licencia (ui.ts)
+  'lp.titulo': 'Licencia',
+  'lp.plan': 'Plan',
+  'lp.mesUno': '{plan} — {n} mes ({dias} días)',
+  'lp.meses': '{plan} — {n} meses ({dias} días)',
+  'lp.red': 'Red',
+  'lp.bep20': 'BEP-20 (USDT) — recomendada',
+  'lp.trc20': 'TRC-20 (USDT)',
+  'lp.direccion': 'Dirección',
+  'lp.copiarDireccion': 'Copiar dirección',
+  'lp.copiado': 'Copiado',
+  'lp.monto': 'Monto exacto',
+  'lp.unidades': '{n} unidades mínimas',
+  'lp.miCodigo': 'Mi código',
+  'lp.copiarCodigo': 'Copiar código',
+  'lp.compartir': 'Compartir enlace',
+  'lp.tengo': 'Tengo un código',
+  'lp.ayudaCodigo':
+    'Si te lo dio alguien, escríbelo y pégalo junto al TXID: sin el código no hay forma de atribuir la compra.',
+  'lp.txidPlaceholder': '0x… (BEP-20) o hash de 64 hex (TRC-20)',
+  'lp.verificar': 'Verificar pago',
+  'lp.recuperar': 'Recuperar compra',
+  'lp.varios': 'Ya compré (varios TXID)',
+  'lp.comprobante': 'Copiar comprobante',
+  'lp.importar': 'Importar .lic',
+  'lp.cancelar': 'Cancelar',
+  'lp.pie': 'La prueba dura 7 días; al vencer, modo lectura.',
+  'lp.cerrar': 'Cerrar',
+  'lp.comisionBep20':
+    'Comisión de red BEP-20: la pagas tú (unos céntimos), no se devuelve. Finalidad en ~1 s.',
+  'lp.comisionTrc20':
+    'Comisión de red TRC-20: la pagas tú (más alta), no se devuelve. Finalidad en ~1 min.',
+  'lp.codigoInvalido': 'Ese código no es válido: revisa las letras y los guiones.',
+  'lp.codigoAnotado': 'Código anotado: {codigo}. Pégalo en el mensaje junto al TXID.',
+  'lp.sinCodigo': 'Todavía no tienes código: se asigna al comprar con un referido.',
+  'lp.noCopiar': 'No se pudo copiar; selecciona el código y cópialo a mano.',
+  'lp.enlaceCopiado': 'Enlace copiado: pégalo donde quieras compartirlo.',
+  'lp.noCompartir': 'No se pudo compartir; copia el código a mano.',
+  'lp.codigoRoto': 'El código guardado no es válido; avisa a soporte.',
+  'lp.comprobanteCopiado': 'Comprobante copiado. Envíalo al vendedor junto al TXID.',
+  'lp.esperandoTrc': 'Esperando finalidad en TRON (~1 min)…',
+  'lp.esperandoBep': 'Esperando confirmación en BSC (~1 s)…',
+  'lp.pagado': 'Pago confirmado. Licencia activa hasta {fecha}.',
+  'lp.excedente':
+    ' Pagaste {pagado} USDT ({esperado} esperados); el excedente no se devuelve.',
+  'lp.enviaComprobante':
+    ' Copia el comprobante y envíalo al vendedor para que te sume los días del referido.',
+  'lp.cancelada': 'Verificación cancelada. Puedes recuperar la compra más tarde.',
+  'lp.errorVerificar': 'Error al verificar',
+  'lp.pegaTxid': 'Pega el TXID del pago.',
+  'lp.variosPrompt': 'Pega los TXID separados por comas o saltos de línea:',
+  'lp.activados': 'Activados {ok}/{total}.',
+  'lp.verificando': 'Verificando token…',
+  'lp.importada':
+    'Licencia importada ({plan}): emitida {emitida}, válida desde {desde}, activa hasta {hasta}.',
+  'lp.equipo': 'Equipo: {equipo}.',
+  'lp.portatil': 'portátil',
+  'lp.pagoUno': '1 pago',
+  'lp.pagos': '{n} pagos',
+  'lp.extra': ' Incluye {n} días por referido ({total} en total).',
+  'lp.tokenInvalido': 'Token inválido',
+  'lp.comprobando': 'Comprobando licencia…',
+  'lp.relojAtras':
+    'Aviso: se detectó el reloj hacia atrás; se usó la última fecha conocida.',
+  'lp.pruebaDias': 'Prueba activa: {n} días restantes.',
+  'lp.activaHasta': 'Licencia activa hasta {fecha}.',
+  'lp.lectura': 'Modo lectura: sin replay, sin descarga, sin exportación, sin coach.',
+  'lp.noLeer': 'No se pudo leer la licencia.',
+  'lp.pendiente': 'Pendiente: {txid}… ({red}, {plan})',
+  'lp.atribuido': 'Código de quien te recomendó: {codigo}.',
+  'lp.quedaraHasta': 'Quedará activa hasta {fecha}.',
+
+  // ----------------------------------------------------------- compartir
+  'share.titulo': 'Comparte tu código',
+  'share.texto':
+    'Estoy usando Klinario Replay para practicar. Con mi código {codigo} te dan días extra al comprar: {url}',
+} as const;

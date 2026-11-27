@@ -12,6 +12,9 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
+    // Los módulos de `src/referidos` los ejecuta también Node (tools/referidos.mjs)
+    // sin compilar, y Node exige la extensión explícita en cada import.
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "types": []
   },

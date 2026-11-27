@@ -1,4 +1,5 @@
 import type { TradeRecord } from '../data/db';
+import { locale } from '../i18n/t.ts';
 
 export type Stats = {
   trades: number;
@@ -103,7 +104,10 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
 }
 
 export function formatPrice(value: number, digits = 2): string {
-  return value.toLocaleString('es-ES', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return new Intl.NumberFormat(locale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
 }
 
 export function formatSigned(value: number, digits = 2): string {
@@ -113,15 +117,21 @@ export function formatSigned(value: number, digits = 2): string {
 
 export function formatMoney(value: number): string {
   const sign = value < 0 ? '-' : '';
-  return `${sign}$${Math.abs(value).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const cifra = new Intl.NumberFormat(locale(), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(value));
+  return `${sign}$${cifra}`;
 }
 
 export function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('es-ES', {
+  // `Intl` lanza `RangeError` con una marca inválida; antes devolvía «Invalid Date».
+  if (!Number.isFinite(ms)) return '—';
+  return new Intl.DateTimeFormat(locale(), {
     day: '2-digit',
     month: '2-digit',
     year: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-  });
+  }).format(new Date(ms));
 }
