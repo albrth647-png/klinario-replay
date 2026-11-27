@@ -18,6 +18,7 @@ import { obtenerHwid } from './hwid';
 import { PLANES, montoEsperado, precioUsdt } from './plans';
 import { guardarRegistro } from './store';
 import { verifyToken } from './token';
+import { resumenToken } from './token-resumen';
 import type { Net, PlanId } from './types';
 
 const CLAVE_PENDIENTE = 'licensePendiente';
@@ -325,7 +326,14 @@ function asegurarDialogo(): HTMLDialogElement {
         const { registro } = await cargarYAsegurar(ahora);
         const nuevo = aplicarToken(registro, payload, ahora);
         await guardarRegistro(nuevo);
-        msg.textContent = `Licencia importada: activa hasta ${fecha(payload.expiresAt)}.`;
+        const r = resumenToken(payload);
+        const equipo = r.portatil ? 'portátil' : r.hwid;
+        const pagos = r.pagos === 1 ? '1 pago' : `${r.pagos} pagos`;
+        const redes = r.redes.length > 0 ? ` (${r.redes.join(' + ')})` : '';
+        msg.textContent =
+          `Licencia importada (${r.plan}): emitida ${fecha(r.issuedAt)}, ` +
+          `válida desde ${fecha(r.notBefore)}, activa hasta ${fecha(r.expiresAt)}. ` +
+          `Equipo: ${equipo}. ${pagos}${redes}.`;
         await actualizarDatos();
       } catch (error) {
         msg.textContent = error instanceof Error ? error.message : 'Token inválido';

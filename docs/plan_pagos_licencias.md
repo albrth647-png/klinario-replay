@@ -177,9 +177,9 @@ Reglas de custodia, sin excepciones:
 - Si se pierde la privada: no se pueden emitir `.lic` nuevos, pero **los pagos on-chain siguen
   funcionando**, porque el modo A no depende de la clave. Perder la clave no mata el negocio.
 
-Las dos **direcciones de cobro** salen de la misma operación: TRON y BSC usan curvas distintas
-(secp256k1 ambas), así que se derivan con `tools/claves.mjs` a partir de una clave de cada red, o
-directamente desde la wallet que el dueño ya usa. Este documento las deja como:
+Las **direcciones de cobro** son fijas y las aporta el dueño desde sus propias wallets (TRON y BSC
+usan secp256k1). **No se derivan de la clave P-256 que firma los `.lic`**: son claves distintas y
+`tools/claves.mjs` solo genera el par de firma. Este documento las deja como:
 
 ```
 TRC-20: TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi
@@ -356,9 +356,11 @@ bolsillo. Los dos botones van a la vista, sin jerarquía forzada, con el costo e
    recordatorio de que la comisión de red la paga él.
 3. El usuario paga desde su wallet. **Copia el hash de la transacción.**
 4. Pega el hash en la app y toca "Verificar".
-5. La app consulta la cadena (§6 o §7), muestra el progreso ("esperando solidificación") y, al
-   confirmarse, calcula `expiresAt = block_timestamp + días`.
-6. Se guarda en el registro local: `{ txid, net, amount, plan, at, expiresAt }`.
+5. La app consulta la cadena (§6 o §7), muestra el progreso ("esperando finalidad") y, al
+   confirmarse, calcula `base = max(block_timestamp, ahora, vencimientoActual)` y
+   `expiresAt = base + días`.
+6. Se guarda en el registro local: `{ txid, net, amount, plan, at, expiresAt }`; el `amount` es el
+   real de la cadena y, si supera el precio, el excedente no se devuelve.
 7. Listo. Sin cuenta, sin email, sin servidor.
 
 **Si el usuario cierra la app antes de verificar:** el pago no se pierde. Al reabrir, la app ofrece
@@ -468,8 +470,9 @@ El coach no aparece, ni siquiera bloqueado. Con licencia, todo hasta el vencimie
 
 ## 12. Plan de implementación
 
-Estado (25-11-2026): **todas las fases L0–L5 implementadas y verificadas** (`npm run check` en verde,
-`tools/verificar.py` sin fallos). La clave privada vive en `licencias/privada.jwk` (gitignored).
+Estado (27-11-2026): **fases L0–L5 y fases A-C de `plan_implementacion_licencias.md` implementadas y
+verificadas** (`npm run check` en verde con 263 tests, `tools/verificar.py` sin fallos). La clave
+privada vive en `licencias/privada.jwk` (gitignored).
 
 ### Fase L0 — Claves y formato (sin tocar la UI) ✅ Hecho
 
@@ -499,23 +502,27 @@ ajeno, TXID inexistente, TXID de otra red).
 
 | Archivo | Qué hace |
 |---|---|
-| `src/license/store.ts` | `licencias.json` en IndexedDB: `usados`, `maxVisto`, `derecho` |
-| `src/license/entitlement.ts` | `max(ahora, vencimientoActual) + días`, plan activo, días restantes |
+| `src/license/store.ts` | Registro en IndexedDB, store `meta`, clave `license`: `usados`, `pagos[]`, `maxVisto`, `firstRun`, `derecho` |
+| `src/license/entitlement.ts` | `base = max(at, ahora, vencimientoActual)`, `base + días`, anti-replay `YA_USADO` |
 
 Prueba de aceptación: renovar antes y después del vencimiento da la fecha esperada; TXID repetido se
 rechaza.
 
 ### Fase L3 — Emisor de `.lic` ✅ Hecho
 
-`tools/generar-licencia.mjs`: pide plan, días, `hwid` opcional y TXID; valida que el TXID exista;
-firma con `dsaEncoding: 'ieee-p1363'`; escribe `KLR1.….….lic`. La privada se lee de `licencias/` y
-el script se niega a correr si esa ruta está dentro del repo sin ignorar.
+`tools/generar-licencia.mjs`: pide plan, `hwid` opcional y TXID (`0x`+64 hex en BEP-20 o 64 hex en
+TRC-20; una dirección `T…` se rechaza). Con `--verificar` consulta la cadena y usa `pays.amount` y
+`pays.at` reales; sin él, `at` es la fecha de emisión y el script lo avisa. `--issued-at` y
+`--pago-at` permiten fijar la ventana. Firma con `dsaEncoding: 'ieee-p1363'` y escribe
+`KLR1.….….lic`. La privada se lee de `licencias/` y nunca se imprime.
 
 ### Fase L4 — UI ✅ Hecho
 
 `src/license/ui.ts`: modal con plan, red, dirección completa, monto exacto, campo de TXID, estados
-(`esperando`, `confirmando`, `activo hasta X`, `error`). Se conecta desde `src/main.ts`, sin tocar el
-motor de replay.
+(`esperando finalidad`, `activo hasta X`, `error`), BEP-20 por defecto, preview del nuevo
+vencimiento, `Recuperar compra` con TXID pendiente y aviso de comisión. Al importar un `.lic` muestra
+`issuedAt`, `notBefore`, `pays` y el equipo. Se conecta desde `src/main.ts`, sin tocar el motor de
+replay.
 
 ### Fase L5 — Recuperación y cierre ✅ Hecho
 
@@ -566,10 +573,13 @@ red; cuota de Cloudflare Workers; y los proyectos open source de licenciamiento 
 
 ---
 
-## 14. Pendientes antes de escribir código
+## 14. Decisiones cerradas antes de escribir código
 
 1. ~~Direcciones de cobro (TRC-20 y BEP-20).~~ **Cerrado:** `TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi`
-   (TRC-20) y `0xe44B1391AbbcDF7579265B93AaA024810a5ECdcb` (BEP-20). Viven en `src/license/config.ts`.
-2. **Qué desbloquea la licencia** exactamente (§10.4).
-3. **Generar el par de claves** y pegar la pública en `src/license/pubkey.ts`.
+   (TRC-20) y `0xe44B1391AbbcDF7579265B93AaA024810a5ECdcb` (BEP-20). Viven en `src/license/config.ts`
+   y no se derivan de la clave de firma.
+2. ~~Qué desbloquea la licencia.~~ **Cerrado:** replay, descarga, exportación y coach; importar sigue
+   permitido siempre (§10.4).
+3. ~~Generar el par de claves.~~ **Cerrado:** pública en `src/license/pubkey.ts`; privada en
+   `licencias/privada.jwk`, gitignored y nunca compilada.
 4. ~~Decidir si el modo prueba es de 14 días o de 7.~~ **Cerrado: 7 días** (§10.4).

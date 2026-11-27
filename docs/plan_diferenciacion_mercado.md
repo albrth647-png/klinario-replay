@@ -4,6 +4,7 @@
 > Fecha: 27 de noviembre de 2026.
 > Depende de `plan_backtesting_global.md` (fases 0–8), `plan_coach_determinista.md` (motor de dibujos y
 > `src/coach/geometria.ts`) y `plan_pagos_licencias.md` (token `.lic`).
+> Continuación de otra capa (ideas de categoría, no incrementales): `plan_escuela_verificable.md`.
 >
 > **Aviso de alcance.** Este documento usa «nadie» en el sentido estricto de *«no aparece en ninguna de las
 > fuentes revisadas el 26–27 de noviembre de 2026»* (comparativas de 2026, fichas de Google Play y App
@@ -97,8 +98,18 @@ competidor de la investigación las reúne a la vez.
 | Auditoría contra tus propios dibujos | — | — | — | — | — | — | — | — | **—** |
 | Velocidad adaptativa a tus niveles | — | — | — | — | — | — | — | — | **—** |
 | Coach determinista offline | — | — | — | ◐ | ● | — | — | — | **—** (en curso) |
+| Escribir una estrategia y ejecutarla | — | ◐ (EA de MT4/5) | ● (Pine) | — | — | — | — | — | **—** |
+| Ese script corre sin internet | — | ● | — | — | — | — | — | — | **—** |
+| Bots adversarios como contraparte | — | — | — | — | — | — | — | — | **—** |
+| Tu script contra bots, misma arena | — | — | — | — | — | — | — | — | **—** |
+| Simulación repetible y verificable | — | ◐ | ◐ | — | — | — | — | — | **—** |
 
-Las siete últimas filas son el negocio. Las cinco primeras son higiene: sin ellas no eres opción, con
+**Ojo con la fila de scripts: ahí sí hay competencia y hay que decirlo.** Pine Script existe desde 2013 y
+Forex Tester ejecuta EAs de MT4/MT5. El claim **no** es «tienes scripting»; es la tríada: *offline*, **con
+contraparte adversarial** y **reproducible hasta el hash**. Un backtest de Pine te dice cuánto habrías
+ganado en un mercado que se deja ganar; el de aquí te dice cuánto pierdes cuando alguien te ve venir.
+
+Las filas del coach en adelante son el negocio. Las cinco primeras son higiene: sin ellas no eres opción, con
 ellas no te diferencias.
 
 ---
@@ -119,7 +130,7 @@ Verificado en el código antes de escribir este plan:
 
 ---
 
-## 5. Las ocho propuestas
+## 5. Las nueve propuestas
 
 Cada una lleva: qué es, por qué nadie la tiene, cómo se construye sobre lo existente, archivos, esfuerzo y
 **prueba de aceptación** (la condición que la da por terminada).
@@ -365,6 +376,219 @@ sin tocar código.
 
 ---
 
+### D-9 · El Laboratorio — scripts propios y bots adversarios
+
+**Qué es.** La pieza que falta para que el replay deje de ser un vídeo y pase a ser un mercado. Tres capas:
+
+1. **Scripts.** El usuario escribe su estrategia en JavaScript y la ejecuta sobre la misma ventana del
+   replay. Offline, sin cuenta, sin instalar nada.
+2. **Bots adversarios.** Seis agentes deterministas que operan en el mismo mercado, cada uno con un vicio
+   distinto del real: el que cotiza, el que finge liquidez, el que caza tus stops, el que persigue la
+   ruptura.
+3. **Arena.** Tu script y los bots, misma semilla, misma ventana, marcador al final. Repetible: la misma
+   semilla da el mismo resultado, bit a bit, y se puede demostrar.
+
+**Por qué es lo que falta.** El replay actual es un mercado pasivo: el precio se mueve y tú reaccionas.
+Nadie reacciona a ti. Eso hace que todos los backtests del mundo compartan el mismo punto ciego: suponen
+que tu orden no cambia nada y que nadie está al otro lado. Los bots son la única forma de meter ese
+supuesto en el producto y **verlo fallar**.
+
+**Por qué nadie lo tiene así.** Los robots de Forex Tester necesitan Windows y no hay contraparte. Pine
+Script existe, pero su *broker emulator* rellena «usando solo los datos del gráfico, después de que cierre
+la vela», punto. Los *strategy builders* sin código (JarvQuant) son nube. Los agentes que compiten sobre
+cinta ciega (TradeOpen) son experimentales y de servidor. **Scripts offline + bots adversarios + resultado
+verificable no lo reúne nadie.**
+
+---
+
+#### D-9.1 · Cómo se ejecuta código de usuario sin regalarle la app
+
+Un `Web Worker` **no** es un sandbox: aísla la interfaz pero conserva `fetch`, `WebSocket`,
+`RTCPeerConnection` y el resto de la plataforma. Bloquear eso una por una es una lista negra que se rompe
+cada vez que el navegador añade una API. El enfoque correcto es el inverso, **lista blanca**:
+
+| Decisión | Elección | Motivo |
+|---|---|---|
+| Motor | **QuickJS compilado a WebAssembly** (`quickjs-emscripten`) | Solo existe lo que el anfitrión inyecta: ni `fetch`, ni `document`, ni `setTimeout`, ni `require` |
+| Aislamiento extra | El VM vive dentro de un `Worker` | Si el WASM revienta, `terminate()` y VM nueva; la interfaz nunca se congela |
+| Memoria | `setMemoryLimit(32 MB)` | Un `new Array(1e9)` falla dentro del VM y no tumba la pestaña |
+| Tiempo | `setInterruptHandler(() => deadline < ahora)` | Un `while(true)` muere a los 2 s con `interrupted` |
+| Aleatoriedad | `Math.random` sustituido por PRNG sembrado | Reproducibilidad; sin esto la arena no vale nada |
+| Reloj | `Date` no existe; `ctx.ahora` es el tiempo simulado | Un script no puede saber la hora real ni «esperar» |
+| Determinismo | Una sola implementación de `Math` | `Math.sin` difiere entre V8, JSC y SpiderMonkey; en QuickJS no |
+
+Ese último punto es el que casi nadie ve y es el que hace posible la promesa: **el mismo script da el mismo
+resultado en Android, iOS y escritorio** porque el motor es el mismo binario, no el del navegador.
+
+**Contrato del script** (cerrado, no se amplía sin migración de versión):
+
+```js
+registrar({
+  nombre: 'Cruce EMA con filtro de volumen',
+  params: { rapida: 9, lenta: 21, riesgo: 1 },
+
+  alCerrarVela(ctx) {
+    const { rapida, lenta, riesgo } = ctx.params;
+    const cruce = ctx.ema(rapida).cruce(ctx.ema(lenta));   // -1, 0, 1
+    const confirma = ctx.volumen > ctx.volumenMedio(20) * 1.2;
+
+    if (cruce > 0 && confirma && !ctx.posicion) {
+      ctx.comprar({ tipo: 'mercado', tamano: ctx.tamanoPorRiesgo(riesgo) });
+    }
+    if (cruce < 0 && ctx.posicion) ctx.cerrar();
+  }
+});
+```
+
+| Se le da | Se le niega |
+|---|---|
+| `ctx.vela` (la última **cerrada**), `ctx.velas(n ≤ 500)` | la vela siguiente, el índice del replay, el futuro de cualquier forma |
+| `ctx.ema/sma/rsi/atr/max/min/volumenMedio(n)` | acceso a la serie completa: solo ventana y valores derivados |
+| `ctx.posicion`, `ctx.libro.lado('compra', 0..4)` (solo nivel 2) | `fetch`, `XMLHttpRequest`, `WebSocket`, `Date`, `setTimeout`, `import` |
+| `ctx.comprar/vender/enviar/cerrar/cancelar`, `ctx.rng()`, `ctx.log()` | cualquier escritura en disco, IndexedDB o `localStorage` |
+
+**Regla de ejecución, sin excepciones:** una orden emitida al cerrar la vela `t` es elegible a partir de la
+vela `t+1`. Es la misma regla que `plan_backtesting_global.md` ya aplica a los fills, y aquí se convierte en
+la frontera de seguridad del sandbox.
+
+**Coste real que hay que aceptar:** el binario WASM pesa entre 1 y 1,5 MB. Se carga **bajo demanda**, solo al
+abrir el laboratorio, y nunca en el arranque. En el APK se nota; se documenta y se decide.
+
+---
+
+#### D-9.2 · El mercado sintético, y por qué no puede ser «realista»
+
+Un libro de órdenes no se puede deducir de velas: no está en los datos. Cualquier intento de fingirlo sin
+decirlo es un backtest de juguete. Así que hay dos niveles, y cada uno **declara** qué reproduce y qué
+inventa:
+
+| Nivel | Reproduce exacto | Inventa | Sirve para |
+|---|---|---|---|
+| **N1 · Cinta de velas** | OHLCV, orden temporal, spread medio | todo el intrabar | estrategias de swing, La Casa (I-1), bots de estructura |
+| **N2 · Libro sintético** | volumen total de la vela, máximo, mínimo, spread y profundidad media | posición en cola, impacto, microestructura | market making, spoofing, caza de stops |
+
+El invariante del N2 es la condición que lo hace defendible y **es una prueba automática, no una promesa**:
+
+```
+∑ volumen ejecutado en la vela  =  volumen real de la vela        (exacto, tolerancia 0)
+máx(precio sintético)           =  high de la vela                (±0,5 tick)
+mín(precio sintético)           =  low de la vela                 (±0,5 tick)
+spread(t)                       ≥  tick del instrumento          (siempre)
+```
+
+El camino sintético se genera con un proceso sembrado y **se corrige al final de cada vela** para caer
+exactamente en los cuatro invariantes. Nada de «parece realista»: cuadra o no cuadra.
+
+**Sesgo conservador, escrito como regla:** cuando el simulador dude entre dos resultados, elige **el peor
+para el usuario**. Cola no modelada → tu orden va detrás de toda la liquidez. Impacto no modelado → tu
+orden se come el nivel entero. Así el error siempre va en la dirección segura.
+
+---
+
+#### D-9.3 · Los seis bots
+
+Todos cumplen el **mismo contrato que un script de usuario**: `decidir(estado, rng) → órdenes[]`. Eso
+significa que un bot se puede leer, modificar y poner en la arena contra otro bot. Ningún producto de la
+investigación deja al usuario abrir la contraparte y reescribirla.
+
+| Bot | Vicio que encarna | Qué hace | Nivel | Lo que enseña |
+|---|---|---|---|---|
+| **La Casa** | el margen | cotiza fijo, liquida, cobra doble | N1 | ya definido en I-1: tu coste estructural |
+| **El Creador** | el inventario | dos lados alrededor del medio, sesga por inventario, ensancha tras pérdida | N2 | por qué el fill «gratis» no existe |
+| **El Pintor** | la apariencia | publica profundidad que no piensa ejecutar y la retira al acercarse el precio | N2 | el tamaño en el libro no es intención |
+| **El Cazador** | tu stop | localiza el grupo de stops sobre los extremos recientes y empuja hasta tocarlo | N2 | tu stop es la entrada de alguien |
+| **El Rebaño** | la ruptura | compra fuerza y vende debilidad, amplifica el movimiento | N1 | por qué las rupturas fallan «sin motivo» |
+| **El Paciente** | la reversión | pone límites en los extremos y espera | N1 | quién está al otro lado de tu ruptura |
+
+El **Cazador** es el interesante y el más delicado: no hace trampa ni ve el futuro. Calcula dónde está el
+grupo de stops con `src/coach/geometria.ts` (extremos, toques, distancia en ATR) **con los mismos datos que
+tú ves**, empuja con tamaño en la dirección del grupo y recoge. Es exactamente el mecanismo que en 1900
+hacía que el ticket de la bucket shop «se convirtiera en un trozo de papel», y por primera vez se puede
+enfrentar a él en un replay.
+
+**Límite honesto de los bots:** no son contrapartes reales ni replican a nadie concreto. Son funciones
+deterministas con un sesgo declarado. Su valor no es la fidelidad: es que **reaccionan**, y que su reacción
+se puede reproducir y auditar.
+
+---
+
+#### D-9.4 · Reproducibilidad = la prueba que ningún competidor puede dar
+
+Tres entradas: **dataset** (hash), **semilla**, **versión del motor**. Una salida: el registro completo de
+órdenes y fills.
+
+```
+hash_resultado = sha256( canonicalJson({ version_motor, version_quickjs, hash_dataset,
+                                         semilla, registro_fills }) )
+```
+
+De ahí salen tres cosas que hoy no existen en ninguna app de retail:
+
+1. **«Repetir esta partida»** — cualquiera con el mismo CSV y el mismo `.klr` obtiene el mismo hash. Si no
+   coincide, algo se cambió, y el mensaje dice qué.
+2. **Reto verificable** — el marcador del D-4 deja de ser un número que alguien escribió: viene atado a un
+   hash reproducible.
+3. **Anti-trampa del bot** — un bot no puede usar el futuro porque la ventana truncada en `t` produce las
+   mismas órdenes hasta `t`. Eso no se afirma: **se prueba**, y la prueba está en la batería.
+
+**Detalle que hay que fijar antes de codificar:** la versión de QuickJS entra en el hash. Si se actualiza el
+motor, las reproducciones antiguas se marcan `motor_antiguo` en vez de dar un hash distinto sin explicación.
+Sin esto, la promesa se rompe sola en la primera actualización de dependencias.
+
+---
+
+#### D-9.5 · Construcción
+
+| Archivo | Cambio |
+|---|---|
+| `src/lab/contrato.ts` (nuevo) | tipos del API `ctx`, validación de la forma del script |
+| `src/lab/sandbox.worker.ts` (nuevo) | QuickJS en Worker: límites, interrupción, inyección del API |
+| `src/lab/prng.ts` (nuevo) | PRNG sembrado (xoshiro128\*\*) puro y testeado |
+| `src/lab/mercado/n1.ts` (nuevo) | cinta de velas y matching sobre el motor de fills existente |
+| `src/lab/mercado/n2.ts` (nuevo) | libro sintético, cola, impacto, corrección de invariantes |
+| `src/lab/bots/*.ts` (nuevo) | los seis bots, cada uno puro y con su prueba |
+| `src/lab/arena.ts` (nuevo) | orquestación, marcador, hash reproducible |
+| `src/app/ui.ts` | editor, selector de bots, marcador, botón «repetir» |
+| `src/coach/geometria.ts` | **dependencia** (solo El Cazador) |
+| `package.json` | `quickjs-emscripten` (nueva dependencia, ±1,2 MB lazy) |
+
+**Esfuerzo:** 22–29 días, es el bloque más grande del plan y se puede partir en dos entregas.
+
+| Fase | Qué | Días |
+|---|---|---|
+| **S0** | Contrato del API y del script (sin motor) | 0,5 |
+| **S1** | Sandbox QuickJS en Worker: límites, interrupción, sin red | 4–5 |
+| **S2** | API de estrategia + 5 scripts de ejemplo | 2–3 |
+| **S3** | Libro sintético N2 con invariantes | 5–7 |
+| **S4** | Bots N1: Casa, Rebaño, Paciente | 3–4 |
+| **S5** | Bots N2: Creador, Pintor, Cazador | 4–5 |
+| **S6** | Arena, marcador y hash reproducible | 3–4 |
+
+**Aceptación.** Seis pruebas, todas automáticas:
+
+1. **Determinismo:** mismo dataset + semilla + script, tres ejecuciones y dos navegadores → mismo
+   `hash_resultado`.
+2. **Sin fuga:** un script que llama `fetch`, `require`, `Date.now` o `localStorage` recibe
+   `no_definido` y el contador de peticiones de red del test queda en 0.
+3. **Sin futuro:** `ctx.velas(1000)` con 50 velas reveladas devuelve 50; pedir la siguiente da `undefined` y
+   no altera el resultado.
+4. **Bucle infinito:** `while(true){}` se interrumpe a los 2 s con `interrupted`, la UI sigue respondiendo y
+   el Worker se recicla.
+5. **Invariantes N2:** en 500 velas, volumen ejecutado = volumen real, `high`/`low` sintéticos coinciden
+   con los de la vela y el spread nunca baja del tick.
+6. **Anti-lookahead de bots:** ejecutar con la serie truncada en `t` produce exactamente las mismas órdenes
+   hasta `t` que la ejecución completa.
+
+**Límites, y van en la interfaz, no en un pie legal:**
+
+- el N1 no tiene impacto: tu orden mueve el precio solo a través de tu PnL, no del libro;
+- el N2 no tiene cola real: la posición en cola se estima del tamaño del nivel;
+- los bots no son personas ni reproducen a un participante concreto;
+- una simulación reproducible no es una simulación **correcta**: prueba que el resultado es el mismo, no que
+  el mercado se comporte así.
+
+---
+
 ## 6. Lo que NO se construye (y por qué)
 
 | Función descartada | Motivo |
@@ -391,8 +615,9 @@ sin tocar código.
 | **D6** | **D-6 Velocidad adaptativa** | 1–2 | `coach/geometria.ts` |
 | **D7** | **D-5 Auditoría vs dibujos** | 4–6 | C0 del coach |
 | **D8** | **D-7 Duelo contra tu yo pasado** | 5–7 | D-5 |
+| **D9** | **D-9 El Laboratorio** (S0–S6) | 22–29 | motor de fills, `coach/geometria.ts`, D-4 |
 
-**Total: 21–29 días efectivos.** D1 y D2 se pueden solapar; D3 es independiente y se puede hacer en
+**Total: 43–58 días efectivos.** D1 y D2 se pueden solapar; D3 es independiente y se puede hacer en
 paralelo. Nada de esto toca licencias ni pagos, así que no bloquea `plan_referidos.md`.
 
 ### 7.1 Las dos apuestas principales
@@ -414,6 +639,9 @@ Claims **comprobables** (nada de «único en el mercado» sin prueba):
 - *«Tu coach no adivina: mide.»*
 - *«Tus reglas contra tu ejecución, en pips.»*
 - *«Retos por archivo. Sin cuentas, sin servidores, sin excusas.»*
+- *«Tu estrategia, contra seis que quieren lo contrario.»*
+- *«Misma semilla, mismo resultado. Compruébalo tú.»*
+- *«Aquí el mercado te ve venir.»*
 - *«Funciona en el avión.»*
 - *«Pago una vez. Sin cuenta. Sin suscripción.»*
 
@@ -430,6 +658,11 @@ producto no los necesita.
 | Los precios normalizados rompen algún indicador | Lista blanca de indicadores validados; los no validados se desactivan en modo ciego con aviso |
 | El `.klr` cambia de formato entre versiones | Campo `version` obligatorio y rechazo explícito, nunca migración silenciosa |
 | El usuario percibe la puntuación de honestidad como acusación | Lenguaje neutro: «vistazos», no «trampas»; y la puntuación nunca se comparte por defecto |
+| El laboratorio añade 1,2 MB al APK | Carga bajo demanda, nunca en el arranque; se mide el tamaño final del APK antes de fusionar |
+| Los Workers + WASM fallan en alguna WebView de Android | Prueba explícita en la WebView de Capacitor; si falla, modo degradado en hilo principal con interrupción (la UI se congela 2 s, pero no se rompe) |
+| Una actualización de QuickJS rompe las reproducciones | La versión del motor entra en el hash; las partidas antiguas se marcan `motor_antiguo` |
+| El usuario espera que los bots sean «el mercado real» | Etiqueta `modelo declarado` en la arena y el cuadro de invariantes siempre visible |
+| El Cazador se percibe como trampa del producto | Su lógica es visible y editable; además usa solo los datos revelados y la prueba 6 lo demuestra |
 
 Pendientes antes de escribir código:
 
@@ -439,3 +672,10 @@ Pendientes antes de escribir código:
    hace distinto de una batalla de PnL).
 4. Decidir si el modo ciego normalizado requiere plan de pago (recomendado: no; es la mejor demo gratuita).
 5. Aprobar los textos del §8 antes de maquetarlos.
+6. **D-9:** ¿el laboratorio es gratis o de pago? (recomendado: gratis con límite de 3 scripts guardados; el
+   valor está en la arena y en el hash, que se comparten solos).
+7. **D-9:** ¿JavaScript es el lenguaje, o un DSL propio con sintaxis tipo Pine? (recomendado: **JS**, porque
+   el usuario objetivo ya viene de Pine y portar es copiar-pegar; el DSL se paga en documentación y
+   mensajes de error).
+8. **D-9:** confirmar que el `Worker` con WASM funciona en la WebView de Capacitor antes de escribir el
+   motor N2; es el único riesgo que puede invalidar el diseño.
