@@ -18,6 +18,12 @@ export type PayRecord = {
   amount: string;
   /** Segundos Unix del pago. */
   at: number;
+  /** Origen del pago; solo en el registro local, no en el token firmado. */
+  from?: string;
+  /** Plan aplicado; solo en el registro local. */
+  plan?: PlanId;
+  /** Vencimiento resultante; solo en el registro local. */
+  expiresAt?: number;
 };
 
 /**

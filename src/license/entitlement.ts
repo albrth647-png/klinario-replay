@@ -6,10 +6,10 @@
  * exportación, sin coach). El reloj hacia atrás se mitiga con `maxVisto`.
  */
 
-import { PLANES } from './plans';
+import { montoEsperado, PLANES } from './plans';
 import { cargarRegistro, guardarRegistro } from './store';
 import type { LicenseRegistry } from './store';
-import type { PlanId } from './types';
+import type { Net, PayRecord, PlanId } from './types';
 
 const DIAS_PRUEBA = 7;
 
@@ -47,8 +47,14 @@ export function ajustarReloj(
   return { ahora, alterado: false };
 }
 
+export function normalizarTxidUsado(txid: string): string {
+  const t = txid.trim().toLowerCase();
+  return t.includes(':') ? (t.split(':').pop() ?? t) : t;
+}
+
 export function yaUsado(registro: LicenseRegistry, txid: string): boolean {
-  return registro.usados.includes(txid);
+  const n = normalizarTxidUsado(txid);
+  return registro.usados.some((u) => normalizarTxidUsado(u) === n);
 }
 
 export function calcularEntitlement(registro: LicenseRegistry, ahora: number): Entitlement {
@@ -79,7 +85,7 @@ export function calcularEntitlement(registro: LicenseRegistry, ahora: number): E
       puedeDescargar: true,
       puedeExportar: true,
       puedeImportar: true,
-      coachVisible: true,
+      coachVisible: false,
     };
   }
 
@@ -100,29 +106,61 @@ function diasRestantes(expira: number, ahora: number): number {
   return Math.max(0, Math.floor((expira - ahora) / 86_400));
 }
 
+export type PagoAplicable = {
+  txid: string;
+  at?: number;
+  amount?: string;
+  net?: Net;
+  from?: string;
+};
+
+function payRecordDePago(
+  pago: PagoAplicable,
+  plan: PlanId,
+  atFallback: number,
+  expiresAt: number,
+): PayRecord | null {
+  const net = pago.net;
+  if (!net) return null;
+  return {
+    net,
+    txid: normalizarTxidUsado(pago.txid),
+    amount: pago.amount ?? montoEsperado(plan, net).toString(),
+    at: pago.at ?? atFallback,
+    ...(pago.from ? { from: pago.from } : {}),
+    plan,
+    expiresAt,
+  };
+}
+
 /**
- * Aplica un pago verificado: extiende desde el vencimiento actual si todavía
- * no venció, o desde ahora si ya venció. Lanza `RegistryError('YA_USADO')`
- * si el TXID ya estaba registrado.
+ * Aplica un pago verificado. Base R2: `max(at_block, nowEfectivo, vencimientoActual) + días`.
+ * Lanza `RegistryError('YA_USADO')` si el TXID ya estaba registrado.
  */
 export function aplicarPago(
   registro: LicenseRegistry,
-  pago: { txid: string },
+  pago: PagoAplicable,
   plan: PlanId,
   ahora: number,
 ): LicenseRegistry {
-  if (yaUsado(registro, pago.txid)) {
+  const txidNorm = normalizarTxidUsado(pago.txid);
+  if (yaUsado(registro, txidNorm)) {
     throw new RegistryError('YA_USADO', 'Esta transacción ya se usó en este equipo');
   }
 
   const { ahora: ahoraEfectivo } = ajustarReloj(registro, ahora);
   const vencimientoActual = registro.derecho?.expiresAt ?? 0;
-  const base = Math.max(ahoraEfectivo, vencimientoActual);
+  const base = Math.max(pago.at ?? 0, ahoraEfectivo, vencimientoActual);
   const nuevo = base + PLANES[plan].dias * 86_400;
+
+  const pagos = registro.pagos ? [...registro.pagos] : [];
+  const pr = payRecordDePago(pago, plan, base, nuevo);
+  if (pr) pagos.push(pr);
 
   return {
     ...registro,
-    usados: [...registro.usados, pago.txid],
+    usados: [...registro.usados, txidNorm],
+    ...(pagos.length > 0 ? { pagos } : {}),
     maxVisto: Math.max(registro.maxVisto, ahora),
     derecho: { expiresAt: nuevo, plan },
   };
@@ -155,20 +193,34 @@ export async function cargarYAsegurar(
 /** Registra un pago verificado y persiste el nuevo derecho. */
 export function aplicarToken(
   registro: LicenseRegistry,
-  payload: { expiresAt: number; plan: PlanId },
+  payload: { expiresAt: number; plan: PlanId; pays?: PayRecord[] },
   ahora: number,
 ): LicenseRegistry {
   const vencimientoActual = registro.derecho?.expiresAt ?? 0;
   const nuevo = Math.max(vencimientoActual, payload.expiresAt);
+
+  const usados = [...registro.usados];
+  const pagos = registro.pagos ? [...registro.pagos] : [];
+  for (const p of payload.pays ?? []) {
+    const txid = normalizarTxidUsado(p.txid);
+    if (usados.some((u) => normalizarTxidUsado(u) === txid)) {
+      throw new RegistryError('YA_USADO', 'Esta transacción ya se usó en este equipo');
+    }
+    usados.push(txid);
+    pagos.push({ ...p, txid });
+  }
+
   return {
     ...registro,
+    usados,
+    ...(pagos.length > 0 ? { pagos } : {}),
     maxVisto: Math.max(registro.maxVisto, ahora),
     derecho: { expiresAt: nuevo, plan: payload.plan },
   };
 }
 
 export async function registrarPago(
-  pago: { txid: string },
+  pago: PagoAplicable,
   plan: PlanId,
   ahora: number = Math.floor(Date.now() / 1000),
 ): Promise<LicenseRegistry> {

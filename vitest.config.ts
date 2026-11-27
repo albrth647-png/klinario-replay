@@ -27,6 +27,9 @@ export default mergeConfig(
           // tools/verificar.py, que maneja la app entera en un navegador real.
           'src/main.ts',
           'src/license/ui.ts',
+          // Renderizador canvas del hero: necesita un canvas real. Su matemática
+          // (proyección, velas, partículas) vive en src/brand/scene.ts y sí se prueba.
+          'src/brand/hero3d.ts',
           // Entrada de un Web Worker: no se puede ejecutar fuera del navegador.
           'src/data/parse.worker.ts',
           // Adaptadores de red y de binarios (descargas, ZIP, protocolo MT5):

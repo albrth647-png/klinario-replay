@@ -98,6 +98,12 @@ describe('verifyToken', () => {
     );
   });
 
+  test('rechaza un token atado a equipo si el llamador no pasa hwid', async () => {
+    const { privada, publica } = par();
+    const token = firmar(payload({ hwid: 'equipo-1' }), privada);
+    expect(await codigoDe(verifyToken(token, { pubkey: publica, now: AHORA }))).toBe('EQUIPO');
+  });
+
   test('rechaza un payload alterado', async () => {
     const { privada, publica } = par();
     const token = firmar(payload(), privada);

@@ -32,7 +32,7 @@ describe('generar-licencia', () => {
     const r = emitir([
       '--plan', '3m',
       '--net', 'bep20',
-      '--txid', `0x${'a'.repeat(64)}`,
+      '--txid', `0x${'A'.repeat(64)}`,
       '--hwid', 'equipo-1',
       '--pid', 'klr-test-1',
       '--desde', String(DESDE),
@@ -55,16 +55,19 @@ describe('generar-licencia', () => {
     expect(p.pays).toHaveLength(1);
     expect(p.pays[0]).toMatchObject({
       net: 'bep20',
+      txid: `0x${'a'.repeat(64)}`,
       amount: '25470000000000000000',
+      at: DESDE,
     });
   });
 
-  test('emite una licencia TRC-20 portátil con 6 decimales', async () => {
+  test('emite una licencia TRC-20 portátil con 6 decimales y hash real', async () => {
     const salida = join(DIR, 'trc20.lic');
+    const txid = 'A'.repeat(64);
     const r = emitir([
       '--plan', '1m',
       '--net', 'trc20',
-      '--txid', 'TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi',
+      '--txid', txid,
       '--desde', String(DESDE),
       '--clave', PRIVADA,
       '--salida', salida,
@@ -80,6 +83,36 @@ describe('generar-licencia', () => {
 
     expect(p.hwid).toBe('');
     expect(p.pays[0]?.amount).toBe('9990000');
+    expect(p.pays[0]?.txid).toBe('a'.repeat(64));
+    expect(p.pays[0]?.at).toBe(DESDE);
+  });
+
+  test('acepta hwid, issuedAt, notBefore y fecha de pago explícitos', async () => {
+    const salida = join(DIR, 'ventana.lic');
+    const r = emitir([
+      '--plan', '1m',
+      '--net', 'bep20',
+      '--txid', `0x${'b'.repeat(64)}`,
+      '--hwid', 'equipo-9',
+      '--desde', String(DESDE),
+      '--issued-at', String(DESDE - 100),
+      '--pago-at', String(DESDE - 50),
+      '--clave', PRIVADA,
+      '--salida', salida,
+    ]);
+
+    expect(r.status, r.stderr).toBe(0);
+
+    const p = await verifyToken(readFileSync(salida, 'utf8'), {
+      pubkey: PUBLIC_JWK,
+      now: DESDE + 10,
+      hwid: 'equipo-9',
+    });
+
+    expect(p.issuedAt).toBe(DESDE - 100);
+    expect(p.notBefore).toBe(DESDE);
+    expect(p.hwid).toBe('equipo-9');
+    expect(p.pays[0]?.at).toBe(DESDE - 50);
   });
 
   test('rechaza planes, redes y TXID incoherentes', () => {
@@ -90,6 +123,14 @@ describe('generar-licencia', () => {
     expect(emitir(['--plan', '1m', '--net', 'bep20', ...base]).status).toBe(1);
     expect(emitir(['--plan', '1m', '--net', 'bep20', '--txid', 'no-es-txid', ...base]).status).toBe(1);
     expect(emitir(['--plan', '1m', '--net', 'trc20', '--txid', 'no-es-txid', ...base]).status).toBe(1);
+    expect(
+      emitir([
+        '--plan', '1m',
+        '--net', 'trc20',
+        '--txid', 'TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi',
+        ...base,
+      ]).status,
+    ).toBe(1);
   });
 
   test('se niega a firmar con una clave pública o inexistente', () => {

@@ -11,3 +11,7 @@ licencias/
 
 # Tests
 coverage/
+
+# Python
+__pycache__/
+*.pyc

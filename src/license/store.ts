@@ -5,7 +5,7 @@
  */
 
 import { db, getMeta, setMeta } from '../data/db';
-import type { PlanId } from './types';
+import type { PayRecord, PlanId } from './types';
 
 export const CLAVE_REGISTRO = 'license';
 
@@ -16,8 +16,10 @@ export type Derecho = {
 
 export type LicenseRegistry = {
   v: 1;
-  /** TXID ya aplicados en este equipo. */
+  /** TXID ya aplicados en este equipo (lowercase, `net:txid` o txid plano legacy). */
   usados: string[];
+  /** Pagos aplicados con contexto rico (v1 compat: puede estar ausente). */
+  pagos?: PayRecord[];
   /** Segundos Unix máximos vistos, para detectar el reloj hacia atrás. */
   maxVisto: number;
   /** Primer arranque, para la prueba de 7 días. */
@@ -34,9 +36,21 @@ export async function cargarRegistro(ahora: number): Promise<LicenseRegistry> {
   const guardado = await getMeta<LicenseRegistry>(CLAVE_REGISTRO);
   if (!guardado || guardado.v !== 1) return registroVacio(ahora);
 
+  const pagos = Array.isArray(guardado.pagos)
+    ? guardado.pagos.filter(
+        (p): p is PayRecord =>
+          !!p &&
+          typeof p === 'object' &&
+          typeof (p as PayRecord).net === 'string' &&
+          typeof (p as PayRecord).txid === 'string' &&
+          typeof (p as PayRecord).amount === 'string' &&
+          typeof (p as PayRecord).at === 'number',
+      )
+    : undefined;
   return {
     v: 1,
     usados: Array.isArray(guardado.usados) ? [...guardado.usados] : [],
+    ...(pagos ? { pagos: [...pagos] } : {}),
     maxVisto: typeof guardado.maxVisto === 'number' ? guardado.maxVisto : ahora,
     firstRun: typeof guardado.firstRun === 'number' ? guardado.firstRun : ahora,
     derecho:

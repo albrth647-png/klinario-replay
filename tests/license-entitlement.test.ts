@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   aplicarPago,
+  aplicarToken,
   ajustarReloj,
   calcularEntitlement,
   RegistryError,
@@ -48,7 +49,7 @@ describe('calcularEntitlement', () => {
     expect(e.puedeReplay).toBe(true);
     expect(e.puedeDescargar).toBe(true);
     expect(e.puedeExportar).toBe(true);
-    expect(e.coachVisible).toBe(true);
+    expect(e.coachVisible).toBe(false);
     expect(e.diasRestantes).toBe(6);
   });
 
@@ -135,5 +136,77 @@ describe('aplicarPago', () => {
     const r = registro({ usados: ['a', 'b'] });
     expect(yaUsado(r, 'a')).toBe(true);
     expect(yaUsado(r, 'z')).toBe(false);
+  });
+});
+
+describe('aplicarPago R2 y registro rico', () => {
+  test('base = max(at del bloque, ahora, vencimiento actual)', () => {
+    const r = registro({ derecho: { expiresAt: AHORA + 10 * DIA, plan: '1m' } });
+    const nuevo = aplicarPago(
+      r,
+      { txid: '0xABC', net: 'bep20', at: AHORA + 20 * DIA, amount: '1' },
+      '1m',
+      AHORA,
+    );
+    expect(nuevo.derecho?.expiresAt).toBe(AHORA + 50 * DIA);
+    expect(nuevo.usados).toEqual(['0xabc']);
+    expect(nuevo.pagos?.[0]).toEqual({
+      net: 'bep20',
+      txid: '0xabc',
+      amount: '1',
+      at: AHORA + 20 * DIA,
+      plan: '1m',
+      expiresAt: AHORA + 50 * DIA,
+    });
+  });
+
+  test('el vencimiento actual manda si es mayor que at y ahora', () => {
+    const r = registro({ derecho: { expiresAt: AHORA + 10 * DIA, plan: '1m' } });
+    const nuevo = aplicarPago(
+      r,
+      { txid: 'tx9', net: 'trc20', at: AHORA + 1 * DIA },
+      '1m',
+      AHORA,
+    );
+    expect(nuevo.derecho?.expiresAt).toBe(AHORA + 40 * DIA);
+  });
+
+  test('anti-replay ignora mayúsculas y el prefijo net:', () => {
+    const r = registro({ usados: ['trc20:ABC'] });
+    expect(yaUsado(r, 'abc')).toBe(true);
+    expect(() => aplicarPago(r, { txid: 'ABC' }, '1m', AHORA)).toThrow(RegistryError);
+  });
+});
+
+describe('aplicarToken', () => {
+  test('registra los pays del token en usados y pagos', () => {
+    const r = registro();
+    const nuevo = aplicarToken(
+      r,
+      {
+        expiresAt: AHORA + 30 * DIA,
+        plan: '1m',
+        pays: [{ net: 'trc20', txid: 'TX1', amount: '9990000', at: AHORA }],
+      },
+      AHORA,
+    );
+    expect(nuevo.usados).toEqual(['tx1']);
+    expect(nuevo.pagos).toHaveLength(1);
+    expect(nuevo.pagos?.[0].txid).toBe('tx1');
+  });
+
+  test('rechaza un token que reusa un pago ya registrado', () => {
+    const r = registro({ usados: ['tx1'] });
+    expect(() =>
+      aplicarToken(
+        r,
+        {
+          expiresAt: AHORA + 30 * DIA,
+          plan: '1m',
+          pays: [{ net: 'trc20', txid: 'tx1', amount: '1', at: AHORA }],
+        },
+        AHORA,
+      ),
+    ).toThrow(RegistryError);
   });
 });

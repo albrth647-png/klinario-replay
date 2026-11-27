@@ -30,7 +30,8 @@ function readConfigFile(): any {
 }
 
 function writeConfigFile(data: any): void {
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(data, null, 2));
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(data, null, 2), { mode: 0o600 });
+  try { fs.chmodSync(CONFIG_FILE, 0o600); } catch { /* ignore */ }
 }
 
 function deleteConfigFile(): void {

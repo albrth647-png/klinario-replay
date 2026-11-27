@@ -1,7 +1,9 @@
 # Pagos, suscripción y licencias — arquitectura definitiva
 
-> Estado: **plan aprobado, nada implementado todavía.** Este documento es la especificación a construir.
-> Fecha de la investigación: 25 de noviembre de 2026.
+> Estado: **núcleo, emisor y UI de licencias implementados** (fases A-C de
+> `docs/plan_implementacion_licencias.md`); quedan pruebas E2E y pulido de documentación.
+> Este documento sigue siendo la especificación de referencia.
+> Fecha de la investigación: 25 de noviembre de 2026. Última revisión: 27 de noviembre de 2026.
 > Alcance: cobro en **USDT TRC-20 y USDT BEP-20**, suscripción **con vencimiento** de 1 / 3 / 6 / 12 meses,
 > **sin servidor**, sin Play Store, sin fiat.
 >
@@ -393,6 +395,12 @@ TXID y necesite un `.lic` nuevo.
 Antes de aceptar un TXID: si ya está en `usados`, se rechaza con "esta transacción ya se usó en este
 equipo". No es por desconfianza al usuario, es para que un error de copiado no se convierta en dos
 licencias.
+
+**Normalización.** El TXID se recorta y se pasa a minúsculas antes de comparar; el registro puede
+guardarlo como `net:txid` (por ejemplo `bep20:0x…`) y la comparación ignora ese prefijo. Así el mismo
+hash se detecta aunque el usuario lo pegue con mayúsculas, con espacios o con el prefijo de red.
+El despachador de cadena exige `0x` + 64 hex en BEP-20 y 64 hex en TRC-20: una dirección `T…` pegada
+por error se rechaza como formato inválido, no como pago.
 
 ### 10.2 Lo que el registro local **no** puede hacer
 

@@ -132,7 +132,12 @@ def main() -> int:
         errores: list[str] = []
         pg.on("pageerror", lambda e: errores.append(str(e)))
         pg.goto(args.url)
+        # La app arranca en el hero; el selector de archivos vive en la vista gráfico.
+        pg.evaluate("() => { window.location.hash = '#grafico'; }")
         pg.wait_for_selector("#btnPick", state="visible")
+        # El primer arranque registra el service worker y se recarga al tomar el
+        # control; si se suelta el archivo en esa ventana, la importación se pierde.
+        pg.wait_for_timeout(2000)
         importar(pg, principal, 1)
 
         print("\n1) Importación")

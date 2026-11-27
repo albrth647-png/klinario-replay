@@ -350,4 +350,68 @@ describe('verificarPago', () => {
     const pago = await verificarPago('trc20', TXID_TRON, '1m', { fetch: f });
     expect(pago.net).toBe('trc20');
   });
+
+  test('normaliza el TXID antes de consultar (TRON en mayúsculas)', async () => {
+    const f = fetchSecuencia([respuesta(infoTron())]);
+    const pago = await verificarPago('trc20', TXID_TRON.toUpperCase(), '1m', { fetch: f });
+    expect(pago.txid).toBe(TXID_TRON);
+  });
+
+  test('rechaza un TXID ya usado, sin importar mayúsculas ni prefijo net:', async () => {
+    await expect(
+      verificarPago('trc20', TXID_TRON.toUpperCase(), '1m', {
+        fetch: fetchSecuencia([]),
+        usados: [TXID_TRON],
+      }),
+    ).rejects.toMatchObject({ code: 'YA_USADO' });
+
+    await expect(
+      verificarPago('bep20', TXID_BSC, '1m', {
+        fetch: fetchSecuencia([]),
+        usados: [`bep20:${TXID_BSC}`],
+      }),
+    ).rejects.toMatchObject({ code: 'YA_USADO' });
+  });
+
+  test('reintenta mientras falta finalidad y termina bien', async () => {
+    const f = fetchSecuencia([
+      respuesta({}),
+      respuesta({ id: TXID_TRON }),
+      respuesta(infoTron()),
+    ]);
+    const pago = await verificarPago('trc20', TXID_TRON, '1m', {
+      fetch: f,
+      maxIntentos: 2,
+      sleep: async () => {},
+    });
+    expect(pago.at).toBe(AHORA);
+  });
+
+  test('agota los reintentos y conserva FALTA_FINALIDAD', async () => {
+    const f = fetchSecuencia([
+      respuesta({}),
+      respuesta({ id: TXID_TRON }),
+      respuesta({}),
+      respuesta({ id: TXID_TRON }),
+    ]);
+    await expect(
+      verificarPago('trc20', TXID_TRON, '1m', {
+        fetch: f,
+        maxIntentos: 2,
+        sleep: async () => {},
+      }),
+    ).rejects.toMatchObject({ code: 'FALTA_FINALIDAD' });
+  });
+
+  test('no reintenta errores que no son de finalidad', async () => {
+    let llamadas = 0;
+    const f = async () => {
+      llamadas += 1;
+      return respuesta({});
+    };
+    await expect(
+      verificarPago('trc20', TXID_TRON, '1m', { fetch: f, maxIntentos: 3, sleep: async () => {} }),
+    ).rejects.toMatchObject({ code: 'NO_ENCONTRADA' });
+    expect(llamadas).toBe(2);
+  });
 });

@@ -97,7 +97,7 @@ export async function verifyToken(
   if (ahora >= payload.expiresAt) {
     throw new LicenseError('VENCIDO', 'La licencia venció');
   }
-  if (payload.hwid !== '' && options.hwid !== undefined && payload.hwid !== options.hwid) {
+  if (payload.hwid !== '' && payload.hwid !== options.hwid) {
     throw new LicenseError('EQUIPO', 'La licencia pertenece a otro equipo');
   }
 

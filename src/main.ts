@@ -16,6 +16,8 @@ import {
 } from './data/sources';
 import { Mt5DataSource, canonicalSymbol } from './data/sources/mt5';
 import { abrirLicencia, estadoLicencia } from './license/ui';
+import { analizarCoach, type OperacionCerrada } from './coach/coach';
+import { iniciarHero3D } from './brand/hero3d';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import {
   applyCosts,
@@ -103,6 +105,7 @@ let pendingCorporate: CorporateAction[] = [];
 /** Capitales iniciales que ofrece el diario. */
 const CAPITALS = [50, 100, 200, 500, 1_000, 5_000, 10_000] as const;
 let capital = 1_000;
+let derecho: Awaited<ReturnType<typeof estadoLicencia>> | null = null;
 
 type OpenPosition = { id: string; entry: number; sl?: number; tp?: number; quantity: number; side: 'buy' | 'sell'; openedAt: number; mfe: number; mae: number };
 
@@ -929,6 +932,10 @@ async function renderDownloadResults(query: string): Promise<void> {
 
 /** Descarga 30 días de M1 y los guarda como dataset con su licencia. */
 async function startDownload(symbol: string): Promise<void> {
+  if (derecho && !derecho.puedeDescargar) {
+    toast('Modo lectura: no puedes descargar datos.');
+    return;
+  }
   const source = fuenteDescarga();
   if (!source || dlBusy) return;
 
@@ -962,6 +969,10 @@ async function startDownload(symbol: string): Promise<void> {
 }
 
 function openDownload(): void {
+  if (derecho && !derecho.puedeDescargar) {
+    toast('Modo lectura: no puedes descargar datos.');
+    return;
+  }
   renderDownloadSources();
   el.dlQuery.value = '';
   el.dlProgress.hidden = true;
@@ -1296,6 +1307,40 @@ function setViewActive(name: string): void {
   if (name === 'inicio') {
     void renderHome();
   }
+  if (name === 'licencia') {
+    void renderLicenseView();
+  }
+  if (name === 'diario') {
+    void renderCoach();
+  }
+}
+
+async function renderCoach(): Promise<void> {
+  const panel = document.getElementById('coachPanel');
+  const estadoEl = document.getElementById('coachEstado');
+  const insightEl = document.getElementById('coachInsight');
+  const accionEl = document.getElementById('coachAccion');
+  if (!panel || !estadoEl || !insightEl || !accionEl) return;
+
+  if (!derecho?.coachVisible) {
+    panel.hidden = true;
+    return;
+  }
+
+  const trades = await store.listTrades();
+  const operaciones: OperacionCerrada[] = trades.map((t) => ({
+    resultado: t.pnl > 0 ? 'ganada' : t.pnl < 0 ? 'perdida' : 'breakeven',
+    pnl: t.pnl,
+  }));
+  const analisis = analizarCoach(operaciones);
+
+  panel.hidden = false;
+  estadoEl.textContent =
+    analisis.confianza === null
+      ? `Muestra insuficiente: ${analisis.operaciones}/5 operaciones cerradas.`
+      : `${analisis.operaciones} operaciones cerradas · confianza ${analisis.confianza}.`;
+  insightEl.textContent = analisis.insight ?? 'Aún no hay muestra suficiente para un veredicto.';
+  accionEl.textContent = analisis.accion ?? '';
 }
 
 function viewFromHash(): string {
@@ -1303,9 +1348,30 @@ function viewFromHash(): string {
   return VALID_VIEWS.has(raw) ? raw : '';
 }
 
+async function renderLicenseView(): Promise<void> {
+  const estadoEl = document.getElementById('licViewEstado');
+  const detalleEl = document.getElementById('licViewDetalle');
+  if (!estadoEl || !detalleEl) return;
+  try {
+    const e = await estadoLicencia();
+    if (e.estado === 'prueba') {
+      estadoEl.textContent = 'Prueba activa';
+      detalleEl.textContent = `${e.diasRestantes} días restantes con todas las funciones.`;
+    } else if (e.estado === 'licencia') {
+      estadoEl.textContent = 'Licencia activa';
+      detalleEl.textContent = `Válida hasta ${new Date(e.expiresAt * 1000).toLocaleString()}.`;
+    } else {
+      estadoEl.textContent = 'Modo lectura';
+      detalleEl.textContent = 'Sin replay, descarga, exportación ni coach.';
+    }
+  } catch {
+    estadoEl.textContent = 'Sin datos de licencia';
+    detalleEl.textContent = 'Todo local, sin servidores.';
+  }
+}
+
 async function renderHome(): Promise<void> {
   const container = document.getElementById('homeCards');
-  if (!container) return;
 
   const datasets = await store.listDatasets();
   const activeMeta = await store.getMeta<string>('active');
@@ -1365,18 +1431,39 @@ async function renderHome(): Promise<void> {
     },
   ];
 
-  container.innerHTML = cards
-    .map(
-      (c) => `
-    <article class="home-card">
-      <h2>${c.title}</h2>
-      <div class="state">${c.state}</div>
-      <div class="actions">
-        <button type="button" ${c.view ? `data-view="${c.view}"` : ''} ${c.actionType ? `data-action="${c.actionType}"` : ''}>${c.action}</button>
-      </div>
-    </article>`,
-    )
-    .join('');
+  const heroStatus = document.getElementById('heroStatus');
+  if (heroStatus) {
+    heroStatus.textContent = chosen
+      ? `${chosen.symbol} · ${chosen.count.toLocaleString('es-ES')} velas listas`
+      : 'Sin activo cargado';
+  }
+  const heroCta = document.getElementById('heroCta');
+  if (heroCta) {
+    if (chosen) {
+      heroCta.textContent = 'Abrir gráfico';
+      heroCta.dataset.view = 'grafico';
+      delete heroCta.dataset.action;
+    } else {
+      heroCta.textContent = 'Cargar activo';
+      heroCta.dataset.action = 'pick';
+      delete heroCta.dataset.view;
+    }
+  }
+  if (container) {
+    container.innerHTML = cards
+      .map(
+        (c, i) => `
+      <article class="home-card">
+        <span class="k">${String(i + 1).padStart(2, '0')}</span>
+        <h2>${c.title}</h2>
+        <div class="state">${c.state}</div>
+        <div class="actions">
+          <button type="button" ${c.view ? `data-view="${c.view}"` : ''} ${c.actionType ? `data-action="${c.actionType}"` : ''}>${c.action}</button>
+        </div>
+      </article>`,
+      )
+      .join('');
+  }
 }
 
 let cmdkItems: { label: string; hint: string; run: () => void }[] = [];
@@ -1522,6 +1609,10 @@ async function boot(): Promise<void> {
   });
 
   el.exportBtn.addEventListener('click', async () => {
+    if (derecho && !derecho.puedeExportar) {
+      toast('Modo lectura: no puedes exportar.');
+      return;
+    }
     const trades = await store.listTrades();
     const blob = new Blob([JSON.stringify(trades, null, 2)], { type: 'application/json' });
     const link = document.createElement('a');
@@ -1532,6 +1623,10 @@ async function boot(): Promise<void> {
   });
 
   el.replay.addEventListener('click', () => {
+    if (derecho && !derecho.puedeReplay) {
+      toast('Modo lectura: no puedes usar el replay.');
+      return;
+    }
     if (!widget || !bars.length) {
       toast('Carga un activo para usar el replay.');
       return;
@@ -1552,8 +1647,14 @@ async function boot(): Promise<void> {
       if (el.masMenu) el.masMenu.hidden = !el.masMenu.hidden;
     });
   }
-  el.masMenu?.querySelectorAll<HTMLButtonElement>('button[data-view]').forEach((btn) => {
+  el.masMenu?.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const action = btn.dataset.action;
+      if (action === 'license') {
+        if (el.masMenu) el.masMenu.hidden = true;
+        void abrirLicencia();
+        return;
+      }
       const view = btn.dataset.view;
       if (view) setViewActive(view);
     });
@@ -1576,6 +1677,19 @@ async function boot(): Promise<void> {
   window.addEventListener('hashchange', () => {
     const fromHash = viewFromHash();
     if (fromHash) setViewActive(fromHash);
+  });
+
+  document.getElementById('homeHero')?.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      'button[data-view], button[data-action]',
+    );
+    if (!btn) return;
+    const view = btn.dataset.view;
+    if (view) {
+      setViewActive(view);
+      return;
+    }
+    if (btn.dataset.action === 'pick') el.file.click();
   });
 
   const homeCards = document.getElementById('homeCards');
@@ -1662,9 +1776,11 @@ async function boot(): Promise<void> {
   // descarga y exportación.
   try {
     const ent = await estadoLicencia();
+    derecho = ent;
     if (!ent.puedeReplay) el.replay.disabled = true;
     if (!ent.puedeDescargar) el.libDownload.disabled = true;
     if (!ent.puedeExportar) el.exportBtn.disabled = true;
+    await renderCoach();
   } catch {
     // Si falla la lectura del registro, no bloqueamos la app.
   }
@@ -1676,10 +1792,14 @@ async function boot(): Promise<void> {
     initialFromHash ||
     (typeof storedLastView === 'string' && storedLastView ? storedLastView : 'inicio');
   setViewActive(initialView);
+  iniciarHero3D();
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     // `updateViaCache: 'none'` evita que el navegador reutilice un sw.js cacheado:
     // sin esto, una versión vieja puede seguir sirviendo el HTML/build anterior.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      window.location.reload();
+    });
     navigator.serviceWorker
       .register('./sw.js', { updateViaCache: 'none' })
       .then((registration) => registration.update())

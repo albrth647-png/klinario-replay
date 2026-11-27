@@ -58,7 +58,12 @@ servidor ni cuentas.
 Direcciones de cobro (no cambian nunca):
 
 - TRC-20: `TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi`
-- BEP-20: `0xe44B1391AbbcDF7579265B93AaA024810a5ECdcb`
+- BEP-20: `0xe44B1391AbbcDF7579265B93AaA024810a5ECdcb` (recomendada: comisión más baja)
+
+Hay que enviar el **monto exacto** del plan. La comisión de red la paga quien envía y
+no se devuelve; un pago por debajo del monto se rechaza y un excedente tampoco se
+reembolsa. Cada TXID se acepta una sola vez por equipo (se normaliza a minúsculas y se
+compara con o sin prefijo de red), así que un error de copiado no genera dos licencias.
 
 ## Aviso
 

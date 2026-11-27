@@ -42,13 +42,24 @@ async function loadMt5Module() {
   }
 }
 
+function corsOrigin(req) {
+  // El puente es solo para red local: solo se aceptan orígenes localhost/127.0.0.1
+  // (y 'null' para archivos abiertos con file://). Cualquier otro origen se rechaza.
+  const origin = req.headers.origin || '';
+  if (origin === 'null' || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+    return origin === 'null' ? 'null' : origin;
+  }
+  return '';
+}
+
+let currentOrigin = '';
 function sendJson(res, status, data) {
-  res.writeHead(status, {
-    'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-  });
+  const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
+  if (currentOrigin) {
+    headers['Access-Control-Allow-Origin'] = currentOrigin;
+    headers['Vary'] = 'Origin';
+  }
+  res.writeHead(status, headers);
   res.end(JSON.stringify(data));
 }
 
@@ -65,13 +76,13 @@ function readBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
+  const origin = corsOrigin(req);
+  currentOrigin = origin;
   // CORS preflight.
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    });
+    const headers = { 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
+    if (origin) { headers['Access-Control-Allow-Origin'] = origin; headers['Vary'] = 'Origin'; }
+    res.writeHead(204, headers);
     res.end();
     return;
   }
@@ -266,7 +277,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, '127.0.0.1', () => {
   console.log(`MT5 Bridge Server corriendo en http://localhost:${PORT}`);
   console.log('Endpoints:');
   console.log('  GET  /api/mt5/status');

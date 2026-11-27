@@ -12,7 +12,8 @@ export type ChainErrorCode =
   | 'FALLO'
   | 'CONTRATO_MAL'
   | 'DESTINO_MAL'
-  | 'MONTO_BAJO';
+  | 'MONTO_BAJO'
+  | 'YA_USADO';
 
 export class ChainError extends Error {
   readonly code: ChainErrorCode;

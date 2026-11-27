@@ -1,5 +1,12 @@
-const VERSION = 'klinario-replay-v3';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
+const VERSION = 'klinario-replay-v6';
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icon.svg',
+  './brand/hero-3d.jpg',
+  './brand/emblem-3d.jpg',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

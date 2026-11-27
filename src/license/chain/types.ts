@@ -17,4 +17,14 @@ export type OpcionesCadena = {
   fetch?: FetchLike;
   /** Dirección de cobro; por defecto, la del binario. */
   direccion?: string;
+  /** TXID ya usados en este equipo (normalizados); rechaza `YA_USADO`. */
+  usados?: readonly string[];
+  /** Reintentos mientras falta finalidad (`FALTA_FINALIDAD`). */
+  maxIntentos?: number;
+  /** Espera base entre reintentos, ms. */
+  esperaMs?: number;
+  /** `sleep` inyectable para tests. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Cancelación. */
+  signal?: AbortSignal;
 };

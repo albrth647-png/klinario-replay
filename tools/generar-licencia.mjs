@@ -10,18 +10,21 @@
  *   npm run licencia -- --plan 12m --net bep20 --txid 0x... --hwid abc123
  *
  * Opciones:
- *   --plan   1m | 3m | 6m | 12m                  (obligatorio)
- *   --net    trc20 | bep20                       (obligatorio si hay --txid)
- *   --txid   TXID del pago; se puede repetir o separar por comas
- *   --hwid   Huella del equipo; vacío = licencia portátil
- *   --pid    Identificador del pedido
- *   --desde  Segundos Unix de inicio (por defecto, ahora)
- *   --clave  Ruta de la clave privada (por defecto, licencias/privada.jwk)
- *   --salida Ruta del .lic (por defecto, licencias/<pid>.lic)
+ *   --plan      1m | 3m | 6m | 12m               (obligatorio)
+ *   --net       trc20 | bep20                    (obligatorio si hay --txid)
+ *   --txid      Hash del pago: 64 hex (TRON) u 0x+64 hex (BSC)
+ *   --hwid      Huella del equipo; vacío = licencia portátil
+ *   --pid       Identificador del pedido
+ *   --desde     Segundos Unix de inicio (por defecto, ahora)
+ *   --issued-at Segundos Unix de emisión (por defecto, --desde)
+ *   --pago-at   Segundos Unix del pago si no se verifica en cadena
+ *   --verificar Comprueba cada pago en cadena y revalida la firma
+ *   --clave     Ruta de la clave privada (por defecto, licencias/privada.jwk)
+ *   --salida    Ruta del .lic (por defecto, licencias/<pid>.lic)
  */
 
 import { spawnSync } from 'node:child_process';
-import { createPrivateKey, randomBytes, sign } from 'node:crypto';
+import { createPrivateKey, createPublicKey, randomBytes, sign } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,8 +87,9 @@ try {
   }
 
   for (const txid of txids) {
-    const valido = net === 'trc20' ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(txid) : /^0x[0-9a-fA-F]{64}$/.test(txid);
-    if (!valido) throw new Error(`TXID inválido para ${net}: ${txid}`);
+    const valido =
+      net === 'trc20' ? /^[0-9a-fA-F]{64}$/.test(txid) : /^0[xX][0-9a-fA-F]{64}$/.test(txid);
+    if (!valido) throw new Error(`TXID inválido para ${net}: ${txid} (se espera un hash, no una dirección)`);
   }
 
   const claveRuta = opcion('clave', join(RAIZ, 'licencias', 'privada.jwk'));
@@ -110,28 +114,65 @@ try {
     throw new Error('--desde debe ser un entero de segundos Unix');
   }
 
+  const issuedAt = Number(opcion('issued-at', String(inicio)));
+  if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0) {
+    throw new Error('--issued-at debe ser un entero de segundos Unix');
+  }
+
+  const pagoAtArg = opcion('pago-at');
+  const pagoAt = pagoAtArg === undefined ? undefined : Number(pagoAtArg);
+  if (pagoAt !== undefined && (!Number.isSafeInteger(pagoAt) || pagoAt <= 0)) {
+    throw new Error('--pago-at debe ser un entero de segundos Unix');
+  }
+
   const pid = opcion('pid', `klr-${new Date(inicio * 1000).toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}`);
   const hwid = opcion('hwid', '');
   const dias = DIAS[plan];
-  // Centavos → unidades mínimas: el precio ya está en centavos, así que se
-  // descuentan los 2 decimales del dólar antes de aplicar los de la red.
-  const monto = net === undefined ? '0' : montoEsperado(plan, net).toString();
+  const expiresAt = inicio + dias * 86_400;
+  if (issuedAt >= expiresAt) {
+    throw new Error('--issued-at debe ser anterior al vencimiento');
+  }
+
+  const verificar = args.includes('--verificar');
+  const pagos = [];
+  for (const txid of txids) {
+    const normalizado = normalizarTxid(net, txid);
+    let amount = montoEsperado(plan, net).toString();
+    let at = pagoAt ?? inicio;
+    if (verificar) {
+      const { verificarPago } = await import('../src/license/chain/index.ts');
+      const pago = await verificarPago(net, normalizado, plan);
+      amount = pago.amount.toString();
+      at = pago.at;
+    }
+    pagos.push({ net, txid: normalizado, amount, at });
+  }
 
   const payload = {
     v: 1,
     pid,
     plan,
     days: dias,
-    issuedAt: inicio,
+    issuedAt,
     notBefore: inicio,
-    expiresAt: inicio + dias * 86_400,
+    expiresAt,
     hwid,
-    pays: txids.map((txid) => ({ net, txid, amount: monto, at: inicio })),
+    pays: pagos,
   };
 
   const bytes = Buffer.from(canonicalJson(payload), 'utf8');
   const firma = sign('sha256', bytes, { key: privada, dsaEncoding: 'ieee-p1363' });
   const token = `KLR1.${toBase64Url(bytes)}.${toBase64Url(firma)}`;
+
+  if (verificar) {
+    const { verifyToken } = await import('../src/license/token.ts');
+    const publica = createPublicKey(privada).export({ format: 'jwk' });
+    await verifyToken(token, {
+      pubkey: publica,
+      now: Math.max(inicio, issuedAt),
+      hwid,
+    });
+  }
 
   const salida = opcion('salida', join(RAIZ, 'licencias', `${pid}.lic`));
   mkdirSync(dirname(salida), { recursive: true });
@@ -143,13 +184,22 @@ try {
   console.log(`  vence:   ${new Date(payload.expiresAt * 1000).toISOString()}`);
   console.log(`  equipo:  ${hwid === '' ? 'portátil' : hwid}`);
   console.log(`  pagos:   ${txids.length === 0 ? 'ninguno (cortesía)' : txids.length}`);
-  if (txids.length > 0) {
-    console.log('\nAviso: el TXID no se comprobó contra la cadena; eso llega con la fase L1.');
+  if (verificar) {
+    console.log('\nPagos comprobados en cadena y firma revalidada.');
+  } else if (txids.length > 0) {
+    console.log('\nAviso: los TXID no se comprobaron contra la cadena; usá --verificar para hacerlo.');
   }
   console.log('');
 } catch (error) {
   console.error(`\nError: ${error instanceof Error ? error.message : error}\n`);
   process.exit(1);
+}
+
+/** Minúsculas; BSC conserva el prefijo `0x`. */
+function normalizarTxid(net, txid) {
+  const t = txid.trim().toLowerCase();
+  if (net === 'bep20') return t.startsWith('0x') ? t : `0x${t}`;
+  return t.replace(/^0x/, '');
 }
 
 /** La privada nunca puede quedar en una ruta del repo que git no ignore. */
