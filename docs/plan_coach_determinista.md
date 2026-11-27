@@ -1,8 +1,9 @@
 # Coach determinista de backtesting — arquitectura definitiva
 
-> Estado: **especificación redactada, nada implementado todavía.**
-> Fecha: 25 de noviembre de 2026.
-> Depende de `plan_backtesting_global.md` (fases 0–8 hechas, fase 8 cerrada),
+> Estado: **especificación cerrada; coach v1 mínimo (diario + gate de pago) implementado en
+> `src/coach/coach.ts`; motor geométrico C0–C5 pendiente.**
+> Fecha: 25 de noviembre de 2026 · revisión de coherencia: 27 de noviembre de 2026.
+> Depende de `plan_backtesting_global.md` (fases 0–7 hechas; fase 8 con núcleo implementado),
 > `plan_pagos_licencias.md` (token `.lic`, planes y precios) y `plan_referidos.md` (informe compartible).
 >
 > **Decisiones cerradas por el dueño del producto:**
@@ -23,6 +24,36 @@
 > 9. Nada de "único en el mercado" ni "IA" en la comunicación: el claim es el del §1.3, que es
 >    comprobable.
 > 10. Todo corre **en local**: ningún dibujo, operación o veredicto sale del equipo del usuario.
+
+---
+
+## 0. Cómo se ejecuta: skills, MCP y herramientas por sesión
+
+> Regla de sesión: cargar las skills de la fila, declarar el MCP que se va a usar y cerrar con
+> `npm run check`. **TDD obligatorio** (test RED → implementación → verde); no se mueven tests para
+> tapar un fallo. No se añaden dependencias: `@tradecanvas` se lee de `node_modules` (tipos locales).
+
+| Sesión | Skills (`skill`) | MCP | Herramientas / comandos |
+|---|---|---|---|
+| **Transversal** | `tdd-workflow`, `verification-loop`, `module-regression`, `typescript-patterns`, `coding-standards` | `memory` (decisiones y estado), `filesystem`, `sequential-thinking`; Context7 solo para dudas de TS/Vitest/Vite | `npm run check`, `npx vitest run <archivo>`, `git diff --check` |
+| **C0** Captura y geometría | `tdd-workflow`, `browser-qa`, `e2e-testing`, `frontend-a11y` | Playwright MCP (chart real), `memory` | `npm run dev`, Playwright, `npx vitest`, `npm run check` |
+| **C1** Firma y familias | `tdd-workflow`, `test-collaboration`, `typescript-patterns` | `filesystem`, `memory` | `npx vitest run tests/coach-*`, `npm run typecheck:tests` |
+| **C2** Inferencia | `tdd-workflow`, `test-collaboration`, `benchmark` | `memory` (casos y semillas), `sequential-thinking` | `npx vitest run`, generador sintético en `tests/`, `npm run check` |
+| **C3** Validación | `tdd-workflow`, `benchmark`, `performance-optimizer`, `verification-loop` | `memory`, `sequential-thinking` | `node --experimental-strip-types`, `npx vitest`, medir p95, `npm run check` |
+| **C4a** Herramienta de pips | `browser-qa`, `e2e-testing`, `frontend-a11y`, `make-interfaces-feel-better` | Playwright MCP, `memory` | `npm run dev`, Playwright, `npx vitest`, build |
+| **C4** Panel y textos | `writing-guidelines`, `frontend-a11y`, `web-design-guidelines`, `browser-qa` | Playwright MCP, `memory` | grep de palabras prohibidas, Playwright, `npm run check` |
+| **C5** Informe y gate | `security-review`, `verification-loop`, `module-regression`, `santa-method`; agentes `code-reviewer` y `security-reviewer` vía `task` | `memory`, Context7 (WebCrypto/JSON canónico) | `tools/generar-licencia.mjs`, `npm run check`, `python3 tools/verificar.py`, inspección del chunk en `dist/` |
+
+Notas honestas:
+
+- `@tradecanvas` **no está en Context7**: su contrato se lee en `node_modules/@tradecanvas/**/*.d.ts`
+  (las líneas del §3.1 se verificaron el 27-11-2026).
+- **OMEGA no está expuesto** en este entorno; se usa `memory`.
+- **Longhand no tiene escritura por MCP**: al cierre de sesión se usa su CLI de ingest si hay
+  transcripción exportable; si no, el estado queda en `memory`.
+- `magic_*`, `evalview_*` y `websearch` no hacen falta en este plan.
+- Los subagentes pueden no estar disponibles por cuota; en ese caso los gates se hacen a mano y se
+  anota en el informe de la sesión.
 
 ---
 
@@ -117,7 +148,7 @@ marcada (`meta.coach`), para no ensuciar lo que dibujó el usuario.
 |---|---|---|
 | Leer todos los dibujos | `chart.getDrawings(): DrawingState[]` | `chart/dist/Chart.d.ts:709` |
 | Restaurar dibujos guardados | `chart.setDrawings(drawings: DrawingState[])` | `chart/dist/Chart.d.ts:717` |
-| Añadir uno | `chart.addDrawing(...)` | `chart/dist/Chart.d.ts:718` |
+| Añadir uno | `chart.addDrawing(...)` | `chart/dist/Chart.d.ts:719` |
 | Evento: dibujo creado | `'drawingCreate'` | `commons/dist/types/events.d.ts:441` |
 | Evento: dibujo movido/editado | `'drawingUpdate'` | `commons/dist/types/events.d.ts:444` |
 | Evento: dibujo borrado | `'drawingRemove'` | `commons/dist/types/events.d.ts:442` |
@@ -126,7 +157,8 @@ Con esto la capa de captura **no se construye**: se conecta. Es la diferencia en
 
 ### 3.2 Vocabulario inicial (6 tipos)
 
-Se aceptan solo estos, y el resto se ignora sin avisar:
+Se aceptan solo estos (nombres verificados contra `BuiltInDrawingToolType` el 27-11-2026), y el
+resto se ignora sin avisar. Si tras filtrar no queda ninguno, aplica `sin_dibujos` (§16):
 
 | Tipo del chart | Qué representa | Familia (§7) |
 |---|---|---|
@@ -164,17 +196,20 @@ src/coach/
   azar.ts         PRNG con semilla (mulberry32) — prohibido Math.random          [puro]
   hallazgos.ts    métricas → 3 hallazgos con plantilla                           [puro]
   informe.ts      veredicto → JSON canónico + hash reproducible                  [puro]
-  coach.ts        orquestador: lee chart, db y velas; monta el panel             [con DOM]
+  coach.ts        v1 actual: analiza el diario y devuelve 1 insight + 1 acción   [puro]
+  panel.ts        orquestador pendiente: lee chart, db y velas; monta el panel   [con DOM]
 ```
 
 Reglas de diseño:
 
 - **Todo lo demás es puro**: recibe datos, devuelve datos, no toca el DOM ni IndexedDB. Se puede probar
   con `node` sin navegador.
-- **`coach.ts` es el único que habla con el widget.** Recibe el evento, llama a los módulos puros y pinta.
+- **`panel.ts` es el único que habla con el widget.** Recibe el evento, llama a los módulos puros y
+  pinta. `coach.ts` (v1) no toca DOM: recibe operaciones cerradas y devuelve texto.
 - **Nada de red.** Ni `fetch`, ni telemetría, ni comprobación remota de licencia.
-- **Reutiliza, no copies**: `atrSerie`, `pivotes` y `validarTramo` vienen de `rayas-v2/motor.mjs`
-  (ya probado con 16 series reales). Se portan a TypeScript manteniendo los valores de `CONFIG`.
+- **Reutiliza, no copies**: `atrSerie`, `pivotes` y `validarTramo` vienen de `../rayas-v2/motor.mjs`
+  (repo hermano, fuera de este árbol; ya probado con 16 series reales). Se portan a TypeScript
+  manteniendo los valores de `CONFIG`; no se importan desde fuera del root de Vite.
 
 ### 4.1 Constantes heredadas de `rayas-v2` (no se tocan)
 
@@ -364,7 +399,7 @@ análisis, y lo que crece con la muestra es la **confianza**, no el permiso.
 
 | Operaciones cerradas | Inferencia | Confianza |
 |---|---|---|
-| 0–4 | **sin inferencia**: solo valida el dibujo como regla propuesta | — |
+| 0–4 | **sin inferencia ni veredicto**: solo se comprueba que el dibujo es geométricamente válido (§16); no se emite hallazgo | — |
 | 5–9 | sí, completa (§8.3) | **orientativa**: se dice y se muestra en cada hallazgo |
 | 10–29 | sí, completa | **provisional** |
 | 30–99 | sí, completa | **razonable** |
@@ -444,7 +479,8 @@ Ningún hallazgo se muestra sin pasar esto. Es la diferencia entre un coach y un
 
 P2 no se puede aplicar por debajo de 10 operaciones: partir 6 operaciones en calibración y validación no
 es validar, es repartir la nada. En ese tramo el veredicto es `orientativo` y **se dice que P2 no se pudo
-probar**, que es distinto de aprobarla.
+probar**, que es distinto de aprobarla. Si la serie tiene **menos de 1.000 barras**, P2 tampoco se
+aplica (`no_aplicable`): el estado máximo es `orientativo` y se dice que el OOS no alcanza el mínimo.
 
 La partición IS/OOS es **fija en el tiempo**, no aleatoria: 70 % calibración / 30 % validación, y el OOS
 **no se toca durante la búsqueda**. Si se toca, deja de ser fuera de muestra y P2 es decorativa.
@@ -457,7 +493,10 @@ semilla fija. Si la regla no supera el **percentil 95** de esa distribución, no
 **Control de retraso.** La misma regla entrando **1 vela más tarde**. Si la expectancy se hunde más del
 50 %, el "edge" era el instante exacto → sobreajuste. Se reporta como `fragil`.
 
-Ambos son baratos y son exactamente lo que separa a este sistema de un optimizador.
+Ambos son baratos y son exactamente lo que separa a este sistema de un optimizador. El control
+aleatorio **no re-optimiza la rejilla**: desplaza las fechas de entrada de la regla ya elegida y
+reevalúa `validarTramo` 1.000 veces. Si el presupuesto de C3 lo exige, se reduce el número de
+remuestreos y se documenta; la semilla no se cambia.
 
 ### 9.3 El resultado tiene cinco estados
 
@@ -581,29 +620,33 @@ Ejemplo completo (EURUSD 15 min, precio 1,08420, ATR = 8,5 pips). Formato defini
 >
 > Prueba con el stop en 1,08352, justo debajo del mínimo del último rebote. Con ese margen, por cada 100
 > que arriesgas pasabas de ganar 4 a ganar 21. En los 8 meses que no usé para ajustar nada, sigue
-> funcionando: 41 operaciones.
+> funcionando: 25 operaciones.
 
 Ese mismo hallazgo, en la jerga del motor, era: *"stop a 0,31 ATR del toque; expectancy 0,04 → 0,21 ATR/op;
-OOS 41 ops".* La traducción es trabajo del §11.2, no del que lee.
+OOS 25 ops".* La traducción es trabajo del §11.2, no del que lee.
 
 ### 11.2 La capa de lenguaje: pips en pantalla, ATR en el motor
 
 **Decisión: el motor no se toca.** Internamente todo sigue en ATR — umbrales, firma, comparación entre
 instrumentos, hash. Cambiarlo rompería la comparabilidad y el determinismo (§12). El ATR **solo** existe
-fuera de la pantalla.
+dentro del motor; nunca aparece en pantalla (salvo el anexo técnico).
 
 #### La unidad visible
 
 La unidad por defecto es el **pip**, porque el cliente medio de trading sabe calcularlo y sabe cuánto vale en
-su cuenta. El traductor elige la unidad según la ficha del instrumento (`instruments.ts`, `tickSize`):
+su cuenta. El traductor elige la unidad según la ficha del instrumento (`src/data/instruments.ts`, `tickSize`):
 
 | Clase | Unidad en pantalla | Equivalencia |
 |---|---|---|
-| Forex 5 decimales (EURUSD, GBPUSD…) | **pips** | 1 pip = 0,00010 = 10 ticks |
-| Forex con JPY (USDJPY…) | **pips** | 1 pip = 0,01 = 10 ticks |
+| Forex con feed de 5 decimales (EURUSD, GBPUSD…) | **pips** | 1 pip = 0,00010 = 10 ticks (con la ficha por defecto de 4 decimales, 1 tick = 1 pip) |
+| Forex con JPY (USDJPY…) | **pips** | 1 pip = 0,01; ticks según la ficha (por defecto 0,01 = 1 tick) |
 | Oro, plata, petróleo | **dólares** (y puntos) | 1 punto = 0,01 USD en XAUUSD |
 | Índices (US30, NAS100…) | **puntos** | según `tickSize` del instrumento |
 | Cripto | **dólares** | 1 punto = 0,01 USD en BTCUSDT |
+
+La ficha real (`src/data/instruments.ts`) usa 4 decimales en forex no-JPY y 2 en JPY; los ejemplos de
+este documento asumen un feed MT5 de 5 decimales. `aUnidad()` debe leer `tickSize` de la ficha y no
+asumir 10 ticks.
 
 Regla que no se rompe: **nunca se dice "pips" en un instrumento que no es forex.** En oro, 1 pip no
 existe de forma estándar y decirlo es mentir con seguridad. Ahí se habla en dólares, que es como habla
@@ -640,7 +683,8 @@ valores en ATR para quien quiera auditar. Es el único sitio donde el ATR es ace
 ### 11.3 La herramienta de pips: no existe y hay que añadirla
 
 **Hallazgo de la revisión del 25/11/2026:** `@tradecanvas` **no tiene concepto de pip en ninguna parte**.
-Cero coincidencias de "pip" en los más de 20 locales del widget y en sus tipos. La herramienta `measure`
+Una sola mención de "pip" en los tipos (un comentario en `ChartWidget.d.ts:567`); ninguna API ni unidad
+de pip en el widget. La herramienta `measure`
 mide **precio** (0,00068), no pips (6,8). El eje muestra precio. En la app no hay hoy ningún sitio donde
 el cliente pueda ver "esto son 12 pips".
 
@@ -663,13 +707,13 @@ Búsqueda del 25/11/2026. Esto es lo que hay:
 | Proyecto | Qué aporta | Por qué no |
 |---|---|---|
 | [`fx-forward-math`](https://github.com/moshejs/fx-forward-math) (MIT, npm, 0 deps) | pip / big figure / pip value, convenciones FX | 1 commit, 0 estrellas: se puede **copiar la fórmula**, no confiar en el paquete |
-| [`gfil-calculators`](https://pypi.org/project/gfil-calculators) (MIT, Python + JS, 0 deps) | pips ↔ precio, pip value, ATR, stop por ATR, 30+ instrumentos | segunda tabla de instrumentos que chocaría con `instruments.ts`; pip de oro distinto por bróker |
+| [`gfil-calculators`](https://pypi.org/project/gfil-calculators) (MIT, Python + JS, 0 deps) | pips ↔ precio, pip value, ATR, stop por ATR, 30+ instrumentos | segunda tabla de instrumentos que chocaría con `src/data/instruments.ts`; pip de oro distinto por bróker |
 | [`@neabyte/forex-calculator`](https://jsr.io/@neabyte/forex-calculator) | pips + profit por lote | está en JSR, no en npm; solo forex |
 | [`ctrader-ts`](https://github.com/TheCommandCat/ctrader-ts) | `{ pips: 50 }` resuelto por símbolo (JPY, oro…) | es un cliente de API, no una calculadora |
 | [`othmarodev/position-size-calculator`](https://github.com/othmarodev/position-size-calculator) | fórmulas documentadas en una sola página | no es librería; útil como referencia de fórmulas |
 
 **Decisión: no se añade dependencia.** `aUnidad()` son ~40 líneas y la tabla de instrumentos ya existe en
-`instruments.ts` (`tickSize`, `currency`, `assetClass`). Una librería externa traería **una segunda fuente
+`src/data/instruments.ts` (`tickSize`, `currency`, `assetClass`). Una librería externa traería **una segunda fuente
 de verdad** para el pip, que es exactamente lo que el §11.3 quiere evitar: si la regla y el coach calculan
 con tablas distintas, divergen, y el cliente lo nota. Se copia la **convención**, no el paquete.
 
@@ -702,7 +746,7 @@ cliente mide 2,6 pips y el coach dice 2,6 pips, la discusión sobre el diagnóst
 
 **Fase: C4a**, antes de C4. 2–3 días.
 
-Prueba de aceptación: arrastrar la regla de 1,08420 a 1,08352 en EURUSD muestra **6,8 pips**; el mismo
+Prueba de aceptación: arrastrar la regla de 1,08420 a 1,08352 en EURUSD (feed de 5 decimales) muestra **6,8 pips**; el mismo
 tramo en XAUUSD muestra **2,48 $** y no usa la palabra pips; y en la misma serie, la regla y el coach dan
 exactamente el mismo número.
 
@@ -744,9 +788,11 @@ se puede recalcular. Y es lo que permite que un informe compartido sea verificab
 |---|---|---|
 | `drawings` | `id` | `DrawingState` tal cual lo da el chart, con `meta.coach` |
 | `coach_informes` | `hash` | informe completo (§13.2), inmutable |
-| `coach_indice` | `hashDatos` | índice para comparar dibujos del mismo dataset |
+| `coach_indice` | `[hashDatos, hash]` | índice para comparar dibujos del mismo dataset |
 
 `drawings` va separado de `trades`: son vidas distintas. Borrar operaciones no debe borrar dibujos.
+`src/data/db.ts` está en `DB_VERSION = 3`; añadir estos tres stores exige subir a **4** y crearlos en
+`onupgradeneeded` sin tocar `datasets`, `trades`, `meta`, `instruments` ni `m1blocks`.
 
 ### 13.2 Informe (JSON canónico)
 
@@ -777,33 +823,45 @@ sigue siendo legible y comparable.
 ### 14.1 La regla
 
 **Los usuarios gratuitos y los de prueba no tienen el coach.** No hay panel bloqueado, no hay vista previa,
-no hay "desbloquea con el plan": el módulo no se monta.
+no hay "desbloquea con el plan": el módulo no se monta (en la v1 actual se oculta; C5 lo saca del
+bundle con `import()` dinámico).
 
 Esto es una decisión de producto, no una limitación técnica: el coach ha costado investigación, geometría y
 validación, y es la razón más concreta para pagar en un producto que ya se puede usar gratis.
 
 ### 14.2 Cómo se aplica (sin servidor)
 
-El permiso vive en el `.lic` firmado, igual que los días de referido (`plan_referidos.md` §11):
+El permiso **ya está implementado** y se deriva del `plan` firmado, no de un campo aparte: cualquier
+plan de pago produce `coachVisible: true`; prueba y lectura, `false` (`src/license/entitlement.ts`).
+Eso evita reemitir los `.lic` que ya existen y mantiene la regla del §14.4. El payload real de un
+`.lic` es el de `src/license/types.ts`:
 
 ```json
-{ "plan": "3m", "coach": 1, "motor": 1, "dias_extra": 0, "exp": 1800000000 }
+{ "v": 1, "pid": "…", "plan": "3m", "days": 90, "issuedAt": 1795000000, "notBefore": 1795000000,
+  "expiresAt": 1802771200, "hwid": "",
+  "pays": [{ "net": "bep20", "txid": "0x…", "amount": "25470000", "at": 1795000000 }],
+  "ref": "…", "dias_extra": 9, "codigo_propio": "…" }
 ```
 
-- `coach: 1` → el módulo se importa y se monta.
-- `coach` ausente o `0` → el código del coach **no se carga** (import dinámico), no solo se oculta.
-- `motor` → versión del motor con la que se emitieron los informes; si la app tiene un motor más nuevo, el
-  informe viejo se marca `motor_distinto` en lugar de recalcularse en silencio.
+- `plan` de pago → el panel se monta. `plan` no puede faltar: el token no verifica sin él.
+- `motor` (opcional, a añadir en C5 si los informes necesitan versión explícita) → versión del motor
+  con la que se emitieron; si la app tiene un motor más nuevo, el informe viejo se marca
+  `motor_distinto` en lugar de recalcularse en silencio. Sin `motor`, se asume `1`.
+- `ref`, `dias_extra` y `codigo_propio` son los campos de `plan_referidos.md`; no cambian el gate.
 
-Un solo punto de decisión en `main.ts`:
+Un solo punto de decisión en `main.ts` (API real):
 
 ```ts
-const lic = await verificarLicencia();
-if (lic?.coach === 1) {
-  const { montarCoach } = await import('./coach/coach');
-  montarCoach(chart, db);
+const lic = await estadoLicencia();
+if (lic.coachVisible) {
+  const { montarPanelCoach } = await import('./coach/panel');
+  montarPanelCoach(chart, db);
 }
 ```
+
+**Estado actual (v1):** `main.ts` importa `analizarCoach` de forma estática y el panel se oculta con
+`coachVisible`; el código del coach **sí viaja** al usuario gratuito. C5 debe mover ese import detrás
+del `import()` dinámico y montar el panel desde `panel.ts` para cumplir la consecuencia de abajo.
 
 Consecuencia útil: el paquete del coach **no viaja** al usuario gratuito. Ni peso, ni código, ni curva de
 aprendizaje.
@@ -828,9 +886,10 @@ copia pirata no sirve de mucho.
 | Cualquier plan de pago (1 m, 3 m, 6 m, 12 m) | completo: análisis ilimitados, informe exportable, comparación entre dibujos |
 
 **Decidido: todos los planes de pago, sin distinción.** Un cliente que paga 9,99 no recibe un coach peor
-que el que paga el anual: recibe el mismo. La constante `COACH_POR_PLAN` queda en el código como punto
-único por si algún día hay razón para partir, pero hoy no se usa para diferenciar nada. La diferenciación
-entre planes ya existe en el precio y los días, que es donde el cliente la espera.
+que el que paga el anual: recibe el mismo. No hay constante que diferencie: `coachVisible` se deriva de
+`estado === 'licencia'` en `src/license/entitlement.ts`; si algún día hay razón para partir, ese es el
+punto único. La diferenciación entre planes ya existe en el precio y los días, que es donde el cliente
+la espera.
 
 ### 14.5 La venta
 
@@ -847,10 +906,10 @@ captura del informe real en las redes, y el informe que un cliente comparte con 
 | `plan_backtesting_global.md` fase 2 (costes) | Puerta P3, sin recalcular nada |
 | fase 5 (MFE/MAE) | Hallazgos H-02 y H-03 |
 | fase 8 (fuentes M1) | **Requisito de P2**: sin historia larga, el OOS no es OOS |
-| `plan_pagos_licencias.md` | Campo `coach` y `motor` en el `.lic`; el coach no añade cobro nuevo |
+| `plan_pagos_licencias.md` | Gate derivado del `plan` y `motor` opcional en el `.lic`; el coach no añade cobro nuevo |
 | `plan_referidos.md` | El informe exportable lleva el código del referidor |
 | `src/data/db.ts` | Stores nuevas (§13.1); `trades` sin tocar |
-| `rayas-v2/motor.mjs` | Se portan `atrSerie`, `pivotes`, `validarTramo` con su `CONFIG` |
+| `../rayas-v2/motor.mjs` | Se portan `atrSerie`, `pivotes`, `validarTramo` con su `CONFIG` (repo hermano; no se importa desde fuera del root) |
 | `@tradecanvas/chart` | Captura de dibujos (§3.1) |
 
 ### 15.1 El informe como pieza de crecimiento
@@ -893,7 +952,8 @@ tiene algo que decir se deja de abrir a la semana.
 
 - Store `drawings`, eventos `drawingCreate`/`drawingUpdate`/`drawingRemove`, `setDrawings` al cargar.
 - `tipos.ts`, `geometria.ts` (mapeo tiempo→barra, pendiente en ATR, toques, desvío).
-- Sujeto a `coach: 1` desde el primer día: no se construye nada que luego haya que esconder.
+- Sujeto al plan de pago (`coachVisible`) desde el primer día: no se construye nada que luego haya que
+  esconder.
 
 Prueba de aceptación: dibujar un `trendLine` sobre una serie de prueba y obtener
 `{toques: 3, pend: 0.42, desv: 0.08}`; recargar la app y que el dibujo siga con la misma firma.
@@ -913,7 +973,10 @@ en ≥ 8 de 10 casos.
 
 ### C3 — Validación (5–7 días)
 
-- `validar.ts`, `azar.ts`: bucle headless, costes de fase 2, IS/OOS, controles, cuatro estados.
+- `validar.ts`, `azar.ts`: bucle headless, costes de fase 2, IS/OOS, controles, cinco estados
+  (`valida`, `fragil`, `orientativo`, `no_concluyente`, `descartada`).
+- Presupuesto: un análisis completo ≤ 3 s en el equipo objetivo; el control aleatorio reutiliza la regla
+  ya elegida (no re-optimiza la rejilla).
 
 Prueba: la misma entrada con la misma semilla da el mismo informe byte a byte en dos ejecuciones; y una
 regla aleatoria **no** pasa P2 en 95 de 100 casos. Con 5 operaciones el estado es `orientativo`, P2 sale
@@ -939,12 +1002,14 @@ las cadenas de pantalla **no encuentra "ATR", "expectancy" ni "PF"** en ningún 
 ### C5 — Informe y puerta comercial (2–3 días)
 
 - `informe.ts`: JSON canónico, hash, exportación a imagen, hueco de referido.
-- Gate `coach: 1` en `verificarLicencia()` y en `tools/generar-licencia.mjs`.
+- Gate en `estadoLicencia().coachVisible` (derivado del `plan` firmado) y soporte de `motor` opcional en
+  `tools/generar-licencia.mjs`.
 
-Prueba: un `.lic` sin `coach` no carga el chunk del coach (verificado en el build); un `.lic` con `coach: 1`
-lo carga y produce el informe completo.
+Prueba: un `.lic` de prueba o lectura no carga el chunk del coach (verificado en el build); un `.lic` de
+pago lo carga y produce el informe completo. Si se añade `motor`, el emisor lo firma y la app lo compara.
 
-**Total: 3–4 semanas de trabajo efectivo.** C0 es lo único que toca UI; C1–C3 son lógica pura y testeable.
+**Total: 4–6 semanas de trabajo efectivo** (la suma de fases da 21–31 días). C0, C4a y C4 tocan UI;
+C1–C3 son lógica pura y testeable.
 
 ---
 
@@ -958,14 +1023,15 @@ Cerradas en esta especificación:
 4. Inferencia con **dibujo + diario**, activa **desde 5 operaciones** y con confianza creciente (§8.2).
 5. **Tres puertas + dos controles**, con umbrales exactos (§9).
 6. Texto por **plantillas** (12 reglas), máximo 3 hallazgos, menos según la muestra (§9.4, §11).
-7. Informe con **hash y versión de motor**; gate `coach`/`motor` en el `.lic` (§12, §14.2).
+7. Informe con **hash y versión de motor**; gate derivado del `plan` firmado y `motor` opcional en el
+   `.lic` (§12, §14.2).
 8. Coach en **todos los planes de pago**, mismo producto en todos (§14.4).
 9. **Motor v1**, todo el coach dentro de la v1 (§12).
 10. **El motor se queda en ATR; la pantalla habla en pips** (puntos o dólares fuera de forex). El ATR
     solo aparece en el anexo técnico del informe (§11.2).
 11. Se añade una **herramienta de pips** propia, porque la librería del gráfico no tiene el concepto
     de pip y sin ella el cliente no puede comprobar lo que el coach le dice (§11.3, fase C4a).
-11. Lo que **no** se promete (§1.3).
+12. Lo que **no** se promete (§1.3).
 
 Pendientes antes de escribir código:
 
@@ -975,3 +1041,28 @@ Pendientes antes de escribir código:
    solo si un cambio altera veredictos ya emitidos (§12).
 4. Decidir si el diario se puede **importar** (CSV) para que un cliente nuevo tenga muestra desde el día uno.
 5. Aprobar el texto del panel y del informe (no se redacta aquí: va con la app, como el §16 de referidos).
+6. **Feed de forex:** decidir si la ficha sube a 5 decimales (0,00001) o los ejemplos y `aUnidad()` se
+   ajustan a la ficha actual de 4 (1 tick = 1 pip). Recomendado: dejar la ficha como está y que
+   `aUnidad()` lea `tickSize`; los ejemplos de este documento asumen MT5 con `digits = 5`.
+
+### Revisión de coherencia (27-11-2026)
+
+| Hallazgo | Corrección aplicada |
+|---|---|
+| La cabecera decía "nada implementado" y "fase 8 cerrada". | Estado real: v1 de diario implementada; fase 8 con núcleo. |
+| `coach.ts` figuraba como orquestador con DOM, pero el archivo actual es puro (`analizarCoach`). | El orquestador futuro pasa a `panel.ts`; `coach.ts` queda como v1 puro. |
+| §14.2 usaba `coach: 1`, `exp` y `verificarLicencia()`, que no existen. | Se documenta el payload real y `estadoLicencia().coachVisible`; `motor` queda opcional. |
+| El gate "no viaja al gratuito" no se cumple en la v1 (import estático). | Marcado como tarea obligatoria de C5. |
+| §9.1 no decía qué pasa con P2 si la serie tiene < 1.000 barras. | P2 = `no_aplicable`; el estado máximo es `orientativo`. |
+| §8.2 decía que con 0–4 operaciones "valida el dibujo", pero P1 exige 5. | Con 0–4 solo se comprueba la geometría; no hay veredicto. |
+| §17 C3 hablaba de "cuatro estados" y §9.3 define cinco. | Corregido a cinco. |
+| El ejemplo del §11.1 daba 41 operaciones OOS sobre 84 totales (70/30 daría ~25). | Corregido a 25. |
+| `1 pip = 10 ticks` no es universal: la ficha por defecto usa 4 decimales (1 tick = 1 pip). | La tabla distingue ficha de 4 y de 5 decimales; los ejemplos asumen feed de 5. |
+| `instruments.ts` estaba sin ruta y `rayas-v2` parecía parte del repo. | Rutas reales: `src/data/instruments.ts` y `../rayas-v2/motor.mjs` (repo hermano). |
+| `coach_indice` con clave `hashDatos` solo guardaría un dibujo por dataset. | Clave compuesta `[hashDatos, hash]`. |
+| Añadir stores no mencionaba la migración. | `DB_VERSION` 3 → 4. |
+| El total de días (21–31) no cuadraba con "3–4 semanas". | 4–6 semanas. |
+| `COACH_POR_PLAN` no existe. | Eliminada; el gate se deriva del plan. |
+| Numeración duplicada en §18 (dos "11"). | Corregido a 12. |
+| `@tradecanvas` sí tiene una mención de "pip" (un comentario), no cero. | Precisado en §11.3. |
+| Faltaba presupuesto de tiempo para los controles. | Añadido a C3; el control no re-optimiza. |
