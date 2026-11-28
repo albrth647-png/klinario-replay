@@ -131,7 +131,12 @@ export function crearImportador(ctx: Dep): { importar(files: FileList): Promise<
             (issues > 0 ? tn('imp.avisosUno', 'imp.avisosVarios', issues) : ''),
         );
       }
-      window.setTimeout(() => window.location.reload(), failures.length > 0 ? 2500 : 600);
+      // Sin recarga: se carga en caliente el activo que corresponda (el que ya
+      // estaba o el recién importado si no había ninguno).
+      const activo = (await db.getMeta<string>('active')) ?? largest ?? '';
+      if (activo) await ctx().chart.activar(activo);
+      else ctx().chart.limpiar();
+      await ctx().library.render();
     } catch (error) {
       shell.ocultarProgreso();
       shell.toast(error instanceof Error ? error.message : t('imp.error'));

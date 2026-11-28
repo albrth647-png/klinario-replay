@@ -24,8 +24,9 @@ activo. No posee el chart: pide el cambio y el orquestador lo aplica.
 
 ## Eventos
 
-- Consume: `dataset:changed`, `active:changed`, `license:changed`.
-- Emite hechos al completar: `dataset:changed` (import/borrado), `data:cleared` (borrado total).
+- Consume: `license:changed` (puerta de descarga).
+- Emite: `data:cleared` al borrar todos los activos. Los hechos de carga
+  (`dataset:changed`, `active:changed`) los emite el gráfico, que es quien carga.
 
 ## Reglas
 

@@ -40,7 +40,13 @@ export type ChartApi = {
   /** Engancha los controles del gráfico (replay) y el redimensionado. */
   montar(): void;
   /** Carga un dataset y lo deja como activo. */
-  cargar(record: DatasetRecord): Promise<void>;
+  cargar(record: DatasetRecord): Promise<boolean>;
+  /** Activa un dataset guardado (comando atómico: si falla, conserva el anterior). */
+  activar(symbol: string): Promise<boolean>;
+  /** Rehace el widget del dataset actual. */
+  recargar(): Promise<void>;
+  /** Vacía el gráfico sin recargar la página. */
+  limpiar(): void;
   widget(): ChartWidget | null;
   chart(): ChartHandle | null;
   paper(): PaperExecutionAdapter | null;

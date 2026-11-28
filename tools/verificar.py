@@ -97,11 +97,11 @@ def escribir_xss(ruta: Path) -> None:
             f.write(f"2024-01-01T00:{i:02d}:00Z,{precio},{precio + 1},{precio - 1},{precio + 0.5},10\n")
 
 
-def esperar(pg, js: str, timeout: float = 120.0):
+def esperar(pg, js: str, timeout: float = 120.0, arg=None):
     fin = time.time() + timeout
     while time.time() < fin:
         try:
-            valor = pg.evaluate(js)
+            valor = pg.evaluate(js, arg) if arg is not None else pg.evaluate(js)
             if valor:
                 return valor
         except Exception:
@@ -111,15 +111,14 @@ def esperar(pg, js: str, timeout: float = 120.0):
 
 
 def importar(pg, ruta: Path, total: int) -> None:
-    """Importa y espera a que la app termine de recargarse con los datos guardados."""
+    """Importa y espera a que la app cargue el activo en caliente (sin recarga)."""
     pg.set_input_files("#file", str(ruta))
     esperar(pg, "() => !!(window.__fxr && window.__fxr.store)")
     esperar(pg, f"async () => (await window.__fxr.store.listDatasets()).length >= {total}")
-    # La app recarga la página unos 600 ms después de guardar.
-    pg.wait_for_timeout(1200)
+    # La importación guarda y después activa el dataset; no hay recarga de página.
     esperar(pg, "() => !!(window.__fxr && window.__fxr.chart && document.querySelector('#chart canvas'))")
     esperar(pg, f"async () => (await window.__fxr.store.listDatasets()).length >= {total}")
-    pg.wait_for_timeout(400)
+    pg.wait_for_timeout(700)
 
 
 def main() -> int:
@@ -251,7 +250,11 @@ def main() -> int:
             ".find(x => x.textContent.includes(payload)); b.click(); }",
             PAYLOAD,
         )
-        pg.wait_for_timeout(1500)
+        esperar(
+            pg,
+            "p => document.querySelector('#sym').textContent.trim() === p",
+            arg=PAYLOAD,
+        )
         esperar(pg, "() => !!(window.__fxr && window.__fxr.chart && document.querySelector('#chart canvas'))")
         comprobar("símbolo en la cabecera", pg.inner_text("#sym").strip(), PAYLOAD)
         comprobar(
@@ -290,6 +293,71 @@ def main() -> int:
         )
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(200)
+
+        print("\n9) Cambio de activo sin recargar")
+        # Si la app recargara la página, esta marca desaparecería.
+        pg.evaluate("() => { window.__sinRecarga = 'vivo'; }")
+        esperar(pg, "async () => (await window.__fxr.store.listDatasets()).length >= 4")
+        antes = pg.evaluate("() => document.querySelectorAll('#chart canvas').length")
+        comprobar("canvas antes de rotar", antes >= 1, True)
+        simbolos = pg.evaluate(
+            "async () => (await window.__fxr.store.listDatasets()).map(d => d.symbol)"
+        )
+        activo = pg.inner_text("#sym").strip()
+        objetivo = [s for s in simbolos if s != activo][:3]
+        comprobar("activos para rotar", len(objetivo), 3)
+        for symbol in objetivo:
+            pg.click("#btnLib")
+            pg.wait_for_selector("#lib", state="visible")
+            pg.evaluate(
+                "sym => { const b = [...document.querySelectorAll('#libList .lib-main')]"
+                ".find(x => x.textContent.includes(sym)); b.click(); }",
+                symbol,
+            )
+            esperar(
+                pg,
+                "sym => document.querySelector('#sym').textContent.trim() === sym",
+                arg=symbol,
+            )
+            esperar(pg, "() => window.__fxr.chart.getData().length > 0")
+            comprobar(
+                f"canvas tras {symbol}",
+                pg.evaluate("() => document.querySelectorAll('#chart canvas').length"),
+                antes,
+            )
+            comprobar("sin recarga", pg.evaluate("() => window.__sinRecarga"), "vivo")
+
+        # Coach: panel visible y con veredicto al abrir el diario (derecho de prueba).
+        pg.click("#btnOps")
+        pg.wait_for_selector("#ops", state="visible")
+        pg.wait_for_timeout(400)
+        # El coach es del plan de pago: en prueba debe quedar oculto (gate real).
+        comprobar(
+            "panel del coach oculto en prueba",
+            pg.evaluate("() => document.querySelector('#coachPanel').hidden"),
+            True,
+        )
+        comprobar(
+            "panel del coach existe",
+            pg.evaluate("() => !!document.querySelector('#coachPanel #coachEstado')"),
+            True,
+        )
+
+        # Cambiar la sesión rehace el chart en caliente (antes: recarga).
+        pg.select_option("select[data-spec='session']", "equity-us")
+        esperar(
+            pg,
+            "async () => (await window.__fxr.store.loadInstrument("
+            "document.querySelector('#sym').textContent.trim())).session === 'equity'",
+        )
+        pg.wait_for_timeout(800)
+        comprobar(
+            "canvas tras cambiar sesión",
+            pg.evaluate("() => document.querySelectorAll('#chart canvas').length"),
+            antes,
+        )
+        comprobar("sesión sin recarga", pg.evaluate("() => window.__sinRecarga"), "vivo")
+        pg.click("#opsClose")
 
         comprobar(
             "CSP declarada",

@@ -51,6 +51,7 @@ const LOCALES_GRAFICO: Record<Idioma, typeof locEs> = {
 export function crearChart(ctx: Dep): ChartApi {
   let widget: ChartWidget | null = null;
   let paper: PaperExecutionAdapter | null = null;
+  let feed: DataFeed | null = null;
   let bars: OHLCBar[] = [];
   let visibleFrom = 0;
   let markPrice = 0;
@@ -98,18 +99,28 @@ export function crearChart(ctx: Dep): ChartApi {
     capturaDibujos = captura;
   }
 
-  async function cargar(record: store.DatasetRecord): Promise<void> {
-    const { dom, estado, bus, journal } = ctx();
-    estado.set({ dataset: record });
-    bus.emit('dataset:changed', { dataset: record, motivo: 'carga' });
-    bars = toBars(record.columns);
+  /**
+   * Carga un dataset. Devuelve `false` sin tocar el chart si la preparación
+   * falla: primero se resuelven velas y ficha (lo falible) y solo después se
+   * desmonta el widget anterior.
+   */
+  async function cargar(record: store.DatasetRecord): Promise<boolean> {
+    const { journal } = ctx();
+    const nuevas = toBars(record.columns);
+    if (nuevas.length === 0) return false;
 
     // Ficha del activo: primero la guardada; si no hay, se infiere y se persiste.
     const inferred = inferInstrument(record.symbol);
     const saved = await store.loadInstrument(record.symbol);
     const spec = saved ?? inferred;
     if (!saved) await store.saveInstrument(inferred);
+
+    // A partir de aquí ya no hay nada falible: desmontar y crear es síncrono.
+    desmontar();
+    bars = nuevas;
     journal.usarFicha(spec);
+    const { dom, estado, bus } = ctx();
+    estado.set({ dataset: record });
 
     const info: SymbolInfo = {
       symbol: record.symbol,
@@ -158,7 +169,7 @@ export function crearChart(ctx: Dep): ChartApi {
     const fuente = getCatalog().forAssetClass(spec.assetClass);
     if (fuente) {
       // Bloques en IndexedDB: lo descargado sobrevive a recargar la app.
-      const feed = new DataFeed(fuente, new IndexedDbM1Store());
+      feed = new DataFeed(fuente, new IndexedDbM1Store());
       const historyLoader = feed.createHistoryLoader(record.symbol, {
         // El gráfico espera velas en la temporalidad visible, no en M1.
         timeframe: () => widget?.getTimeframe() ?? baseTf,
@@ -210,6 +221,66 @@ export function crearChart(ctx: Dep): ChartApi {
 
     // C0: los dibujos del chart se guardan y se restauran por símbolo.
     void conectarCaptura();
+    bus.emit('dataset:changed', { dataset: record, motivo: 'carga' });
+    return true;
+  }
+
+  /** Limpieza idempotente: captura → ejecución → widget. */
+  function desmontar(): void {
+    const chart = widget?.getChart();
+    desconectarCaptura();
+    try {
+      chart?.disconnectExecution();
+    } catch {
+      // El adaptador de ejecución pudo no llegar a conectarse.
+    }
+    try {
+      widget?.destroy();
+    } catch {
+      // Un widget ya destruido no debe impedir cargar el siguiente.
+    }
+    feed?.setSource(null);
+    feed = null;
+    widget = null;
+    paper = null;
+    bars = [];
+    markPrice = 0;
+    visibleFrom = 0;
+  }
+
+  /** Vacía el gráfico: estado vacío real, sin recargar la página. */
+  function limpiar(): void {
+    const { dom, estado, bus } = ctx();
+    desmontar();
+    estado.set({ dataset: null });
+    dom.sym.textContent = 'KLINARIO';
+    dom.sub.textContent = t('head.sub');
+    dom.empty.hidden = false;
+    bus.emit('dataset:changed', { dataset: null, motivo: 'borrado' });
+  }
+
+  /** Comando de activación: carga, fija el activo y emite los hechos. */
+  async function activar(symbol: string): Promise<boolean> {
+    const { store: db, bus, shell } = ctx();
+    const record = await db.loadDataset(symbol);
+    if (!record) {
+      shell.toast(t('lectura.cargaActivo'));
+      return false;
+    }
+    if (!(await cargar(record))) {
+      shell.toast(t('lectura.cargaActivo'));
+      return false;
+    }
+    await db.setMeta('active', symbol);
+    bus.emit('active:changed', { symbol });
+    return true;
+  }
+
+  /** Rehace el chart del dataset actual (p. ej. al cambiar la sesión). */
+  async function recargar(): Promise<void> {
+    const actual = ctx().estado.get().dataset;
+    if (!actual) return;
+    await cargar(actual);
   }
 
   function actualizarSubtitulo(record: store.DatasetRecord): void {
@@ -263,6 +334,11 @@ export function crearChart(ctx: Dep): ChartApi {
       }
       void conectarCaptura();
     });
+    // La ficha cambió (sesión, zona horaria): se rehace el widget con el spec
+    // nuevo. El diario solo emite el hecho; no conoce al gráfico.
+    bus.on('instrument:changed', () => {
+      void recargar();
+    });
     dom.replay.addEventListener('click', () => replayDesdeVisible());
   }
 
@@ -279,5 +355,8 @@ export function crearChart(ctx: Dep): ChartApi {
     conectarCaptura,
     desconectarCaptura,
     actualizarSubtitulo,
+    activar,
+    limpiar,
+    recargar,
   };
 }

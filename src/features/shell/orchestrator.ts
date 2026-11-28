@@ -91,7 +91,7 @@ export function crearShell(ctx: Dep): ShellApi {
   }
 
   async function populateCmdk(): Promise<void> {
-    const { store, license } = ctx();
+    const { store, license, library } = ctx();
     const datasets = await store.listDatasets();
     const sections: ItemCmdk[] = [
       { label: t('nav.inicio'), hint: t('cmdk.inicioHint'), run: () => vista('inicio') },
@@ -104,9 +104,7 @@ export function crearShell(ctx: Dep): ShellApi {
     const assets: ItemCmdk[] = datasets.map((d) => ({
       label: d.symbol,
       hint: t('cmdk.activo'),
-      run: () => {
-        void store.setMeta('active', d.symbol).then(() => window.location.reload());
-      },
+      run: () => void library.activar(d.symbol),
     }));
     cmdkItems = [...sections, ...assets];
   }
@@ -244,15 +242,18 @@ export function crearShell(ctx: Dep): ShellApi {
       }
     });
 
-    // Búsqueda rápida ⌘K / Ctrl+K.
-    window.addEventListener('keydown', (event) => {
+    // Búsqueda rápida ⌘K / Ctrl+K. En captura y con stopPropagation para que
+    // el widget no abra su propia paleta encima (su backdrop tapaba la cabecera).
+    document.addEventListener('keydown', (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        event.stopPropagation();
         if (dom.cmdk.hidden) void openCmdk();
         else closeCmdk();
         return;
       }
       if (dom.cmdk.hidden) return;
+      event.stopPropagation();
       if (event.key === 'Escape') {
         event.preventDefault();
         closeCmdk();
@@ -275,7 +276,7 @@ export function crearShell(ctx: Dep): ShellApi {
         selectCmdkItem(cmdkActive);
         return;
       }
-    });
+    }, true);
     dom.cmdkInput.addEventListener('input', () => renderCmdkList(dom.cmdkInput.value));
     dom.cmdkList.addEventListener('click', (event) => {
       const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.cmdk-item');

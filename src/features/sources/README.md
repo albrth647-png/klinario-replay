@@ -25,7 +25,7 @@ datasets del store, con progreso y cancelación. No pinta la biblioteca ni toca 
 ## Eventos
 
 - Consume: `license:changed` (permiso de descarga).
-- Emite: `dataset:changed` al terminar una importación/descarga con éxito.
+- Emite: ninguno; al terminar llama a `chart.activar`, que publica `dataset:changed`.
 
 ## Reglas
 

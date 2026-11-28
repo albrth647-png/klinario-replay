@@ -35,18 +35,18 @@ export function crearBiblioteca(ctx: Dep): LibraryApi {
   }
 
   async function activar(symbol: string): Promise<void> {
-    const { dom, estado, store, bus } = ctx();
+    const { dom, chart, estado } = ctx();
     if (!symbol || symbol === estado.get().dataset?.symbol) {
       dom.lib.close();
       return;
     }
-    await store.setMeta('active', symbol);
-    bus.emit('active:changed', { symbol });
-    window.location.reload();
+    if (!(await chart.activar(symbol))) return;
+    dom.lib.close();
+    await render();
   }
 
   async function borrar(symbol: string): Promise<void> {
-    const { estado, store } = ctx();
+    const { chart, estado, store } = ctx();
     if (!window.confirm(`¿Borrar ${symbol} del móvil? Se pueden volver a importar los archivos.`))
       return;
     const wasActive = symbol === estado.get().dataset?.symbol;
@@ -54,20 +54,26 @@ export function crearBiblioteca(ctx: Dep): LibraryApi {
     const rest = await store.listDatasets();
     if (wasActive) {
       const next = rest[0];
-      await store.setMeta('active', next?.symbol ?? '');
-      window.location.reload();
-      return;
+      if (next) await chart.activar(next.symbol);
+      else {
+        await store.setMeta('active', '');
+        chart.limpiar();
+      }
     }
     await render();
   }
 
   async function borrarTodo(): Promise<void> {
-    const { store } = ctx();
+    const { bus, chart, journal, store } = ctx();
     if (!window.confirm('¿Borrar todos los activos y el diario de este móvil?')) return;
     for (const item of await store.listDatasets()) await store.deleteDataset(item.symbol);
     await store.clearTrades();
     await store.setMeta('active', '');
-    window.location.reload();
+    chart.limpiar();
+    await journal.refreshBadge();
+    await journal.render();
+    await render();
+    bus.emit('data:cleared', { motivo: 'biblioteca' });
   }
 
   function onCorporateClick(event: Event): void {

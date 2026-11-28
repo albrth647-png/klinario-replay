@@ -25,7 +25,7 @@ licencia (DOM), y ser la única fuente del permiso que usan los demás departame
 ## Eventos
 
 - Emite: `license:changed` (hecho: el derecho cambió).
-- Consume: `active:changed` si el registro depende del activo (no debería).
+- No consume hechos: el registro no depende del activo.
 
 ## Reglas
 

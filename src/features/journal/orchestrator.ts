@@ -69,6 +69,9 @@ export function crearDiario(ctx: Dep): JournalApi {
       markPrice: chart.precioMarca(),
       tipoCambio,
     });
+    // El panel del coach se repinta con el mismo lote de operaciones: sin otra
+    // lectura de IndexedDB y sin quedarse oculto al abrir el diario.
+    await renderCoach(trades);
   }
 
   function renderLimitado(): void {
@@ -191,7 +194,7 @@ export function crearDiario(ctx: Dep): JournalApi {
     bus.emit('journal:changed', { total: (await store.listTrades()).length });
   }
 
-  async function renderCoach(): Promise<void> {
+  async function renderCoach(lote?: readonly TradeRecord[]): Promise<void> {
     const { license, store } = ctx();
     const panel = porId('coachPanel');
     const estadoEl = porId('coachEstado');
@@ -204,7 +207,7 @@ export function crearDiario(ctx: Dep): JournalApi {
       return;
     }
 
-    const trades = await store.listTrades();
+    const trades = lote ?? (await store.listTrades());
     const operaciones: OperacionCerrada[] = trades.map((trade) => ({
       resultado:
         trade.pnl > 0 ? 'ganada' : trade.pnl < 0 ? 'perdida' : 'breakeven',
@@ -267,7 +270,10 @@ export function crearDiario(ctx: Dep): JournalApi {
         timezone: preset.timezone,
         sessions: preset.sessions,
       });
-      void store.saveInstrument(ficha).then(() => window.location.reload());
+      const siguiente = ficha;
+      void store.saveInstrument(siguiente).then(() => {
+        ctx().bus.emit('instrument:changed', { symbol: siguiente.symbol });
+      });
       return;
     }
     const input = target as HTMLInputElement;

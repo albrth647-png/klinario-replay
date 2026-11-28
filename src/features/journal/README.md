@@ -24,8 +24,10 @@ cálculo, agregación y pintado de la tabla.
 
 ## Eventos
 
-- Consume: `journal:changed`, `dataset:changed`, `license:changed`.
-- Emite: `journal:changed` (hecho: el diario cambió).
+- Consume: `license:changed` (repinta exportación y panel del coach).
+- Emite: `instrument:changed` al guardar una sesión nueva, y `journal:changed` al
+  cambiar el número de operaciones.
+- No consume `dataset:changed`: el gráfico le avisa por su API (`usarFicha`).
 
 ## Reglas
 

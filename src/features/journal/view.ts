@@ -103,7 +103,7 @@ export function renderInstrument(dom: Nodos, spec: InstrumentSpec | null): void 
       ([label, key]) =>
         `<label><span>${escapeHtml(label)}</span><input data-spec="${key}" inputmode="decimal" value="${escapeAttr(spec[key])}" aria-label="${escapeAttr(label)}"></label>`,
     ).join('')}</div>
-    <p class="spec-hint">Ajusta los valores a tu bróker. Spread, deslizamiento y comisión se descuentan al cerrar. Cambiar la sesión recarga el gráfico.</p>`;
+    <p class="spec-hint">${t('ops.ajusta')}</p>`;
 }
 
 const CAPITALS = [50, 100, 200, 500, 1_000, 5_000, 10_000] as const;

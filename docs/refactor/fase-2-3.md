@@ -80,10 +80,9 @@ fuentes (`import.ts`, `download.ts`, `mt5.ts`). Todos tocan DOM, worker,
 IndexedDB o el puente local. La Fase 5 los prueba con puertos falsos, sube el
 umbral por glob (90 % en `model`/`orchestrator`) y retira exclusiones.
 
-## Lo que falta (Fase 4 y 5)
+## Después
 
-- Sustituir los seis `location.reload()` por los hechos `dataset:changed`,
-  `active:changed`, `instrument:changed` y `data:cleared`.
-- Swap atómico del widget y limpieza idempotente.
-- Tests con `ChartPort` falso y `SourcePort` falso.
-- `dependency-cruiser`, ADR y limpieza de exclusiones.
+- **Fase 4** cerrada: ver `docs/refactor/fase-4.md` (cero recargas, swap del
+  widget, auditoría del coach).
+- **Fase 5** pendiente: tests con puertos falsos, umbrales por glob,
+  `dependency-cruiser`, ADR y retirada de exclusiones.
