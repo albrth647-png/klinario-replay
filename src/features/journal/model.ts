@@ -1,6 +1,6 @@
-import type { TradeRecord } from '../data/db';
-import { locale } from '../i18n/t.ts';
-import { computeTradePnl } from '../shared/pnl';
+import type { TradeRecord } from '../../data/db';
+import { locale } from '../../i18n/t.ts';
+import { computeTradePnl } from '../../shared/pnl';
 
 export type Stats = {
   trades: number;

@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
  * Guarda estática de los sumideros HTML de `src/`.
  *
  * El código que pinta con `innerHTML` no tiene DOM en los tests, y con el
- * refactor cambia de archivo (hoy `app-runtime.ts`, mañana `features/*`). Por
+ * refactor cambia de archivo (ahora en las vistas de `features`). Por
  * eso la guarda mira **todo** `src/` y fija cada sumidero conocido por su
  * fragmento crudo y su fragmento escapado: si una plantilla vuelve a
  * interpolar un dato externo sin escapar, falla aquí y no solo en el E2E.
@@ -49,8 +49,8 @@ const SUMIDEROS: Array<{ nombre: string; crudo: string; escapado: string }> = [
   },
   {
     nombre: 'motivo de cierre',
-    crudo: '<span class="tag">${t.reason}</span>',
-    escapado: '<span class="tag">${escapeHtml(t.reason)}</span>',
+    crudo: '<span class="tag">${trade.reason}</span>',
+    escapado: '<span class="tag">${escapeHtml(trade.reason)}</span>',
   },
   {
     nombre: 'símbolo en la biblioteca',

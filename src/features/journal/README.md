@@ -1,6 +1,6 @@
 # `features/journal` — diario y estadísticas
 
-> Estado: **previsto** (Fase 3, slice 1). Origen: `src/app/journal.ts` +
+> Estado: **implementado** (Fase 3, slice 1). Origen: `src/app/journal.ts` +
 > `renderJournal`/`onFill` de `main.ts`.
 
 ## Propósito

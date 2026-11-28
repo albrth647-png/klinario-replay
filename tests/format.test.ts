@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { formatDate, formatMoney, formatPrice, formatSigned } from '../src/app/journal';
+import { formatDate, formatMoney, formatPrice, formatSigned } from '../src/features/journal/model';
 
 // Los formatos usan es-ES: coma decimal y punto de miles.
 describe('formatPrice', () => {

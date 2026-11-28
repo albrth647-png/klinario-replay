@@ -1,6 +1,6 @@
 # `features/license` — licencia y entitlement
 
-> Estado: **previsto** (Fase 3, slice 6). Origen: `src/license/ui.ts` (494 líneas) y el
+> Estado: **implementado** (Fase 3, slice 6). Origen: `src/license/ui.ts` (494 líneas) y el
 > gating de `main.ts`.
 
 ## Propósito

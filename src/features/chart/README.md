@@ -1,6 +1,6 @@
 # `features/chart` — gráfico, replay y captura
 
-> Estado: **previsto** (Fase 3, slice 2). Origen: `createChart`, replay y la conexión de
+> Estado: **implementado** (Fase 3, slice 2). Origen: `createChart`, replay y la conexión de
 > dibujos de `main.ts` + `src/coach/captura.ts`.
 
 ## Propósito

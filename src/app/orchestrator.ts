@@ -1,20 +1,78 @@
 /**
- * Composition root: crea las dependencias una vez y arranca.
+ * Composition root: crea las dependencias una vez, las conecta y arranca.
  *
- * Fase 2 deja aquí el estado y el bus; el cuerpo de arranque vive todavía en
- * `app-runtime.ts` y se disuelve en features durante la Fase 3. `main.ts` solo
- * llama a `createApp()`.
+ * Es el único sitio que conoce las implementaciones concretas. Las features
+ * solo ven `AppCtx` (`app/ports.ts`), y se pasan entre sí por contrato, nunca
+ * importándose unas a otras.
  */
 
-import { iniciarRuntime } from '../app-runtime';
+import '../styles.css';
+
+import { iniciarIdioma } from '../i18n/t.ts';
+import { atribuirDesdeEnlace } from '../referidos/atribucion';
+import { crearChart } from '../features/chart';
+import { crearDiario } from '../features/journal';
+import { crearBiblioteca } from '../features/library';
+import { crearLicencia } from '../features/license';
+import { crearShell } from '../features/shell';
+import { crearFuentes } from '../features/sources';
+import * as db from '../data/db';
 import { crearBus } from './bus';
+import { crearNodos } from './dom';
 import type { Hechos } from './events';
-import type { EstadoApp } from './ports';
+import type { AppCtx, EstadoApp } from './ports';
 import { crearStore } from './state';
+import { instalarTestApi } from './test-api';
 
 export async function createApp(): Promise<void> {
-  const bus = crearBus<Hechos>();
-  const estado = crearStore<EstadoApp>({ dataset: null, derecho: null, vista: 'inicio' });
+  // Idioma primero: todo lo que se pinte después ya sale traducido. El enlace
+  // de referido puede traer `?lang=en`; la atribución se hace igual.
+  iniciarIdioma(location.href);
 
-  await iniciarRuntime({ bus, estado });
+  // Atribución del referido al arrancar, no al abrir la licencia: si el comprador
+  // llega por un enlace y no abre el modal hoy, el código no se pierde.
+  void atribuirDesdeEnlace(location.href, Math.floor(Date.now() / 1000)).catch(() => {
+    // Sin IndexedDB no hay atribución; la app funciona igual y no se avisa.
+  });
+
+  const dom = crearNodos();
+  const bus = crearBus<Hechos>();
+  const estado = crearStore<EstadoApp>({
+    dataset: null,
+    derecho: null,
+    vista: 'inicio',
+    pendingCorporate: [],
+  });
+
+  // Las features reciben el contexto como función: se construyen antes de que
+  // esté completo, pero solo leen al invocarse, nunca al cargar el módulo.
+  const ctx = {} as AppCtx;
+  ctx.dom = dom;
+  ctx.bus = bus;
+  ctx.estado = estado;
+  ctx.store = db;
+  ctx.license = crearLicencia(() => ctx);
+  ctx.journal = crearDiario(() => ctx);
+  ctx.chart = crearChart(() => ctx);
+  ctx.library = crearBiblioteca(() => ctx);
+  ctx.sources = crearFuentes(() => ctx);
+  ctx.shell = crearShell(() => ctx);
+
+  // Suscripciones antes de arrancar: el primer `license:changed` ya repinta.
+  ctx.license.montar();
+  ctx.journal.montar();
+  ctx.chart.montar();
+  ctx.library.montar();
+  ctx.sources.montar();
+  ctx.shell.montar();
+
+  instalarTestApi(() => ({
+    widget: ctx.chart.widget(),
+    chart: ctx.chart.chart(),
+    paper: ctx.chart.paper(),
+    bars: ctx.chart.barras(),
+    store: ctx.store,
+  }));
+
+  await ctx.shell.iniciar();
 }

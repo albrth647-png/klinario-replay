@@ -1,6 +1,6 @@
 # `features/library` — biblioteca de activos
 
-> Estado: **previsto** (Fase 3, slice 3). Origen: `renderLibrary`, importación,
+> Estado: **implementado** (Fase 3, slice 3). Origen: `renderLibrary`, importación,
 > exportación y borrado de `main.ts`.
 
 ## Propósito

@@ -1,6 +1,6 @@
 # `features/shell` — marco de la app
 
-> Estado: **previsto** (Fase 3, slice 5). Origen: topbar, home, cmdk, teclado y botón de
+> Estado: **implementado** (Fase 3, slice 5). Origen: topbar, home, cmdk, teclado y botón de
 > licencia de `main.ts`.
 
 ## Propósito

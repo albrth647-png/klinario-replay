@@ -23,13 +23,23 @@ export default mergeConfig(
         // encima (96,9 % líneas, 94,2 % sentencias, 90 % funciones, 87 % ramas).
         thresholds: { lines: 85, statements: 85, functions: 85, branches: 85 },
         exclude: [
-          // Cableado de DOM (1.230 líneas de UI): se cubre con la suite E2E de
-          // tools/verificar.py, que maneja la app entera en un navegador real.
+          // Cableado: entrada de la app y composition root. Se cubre con la
+          // suite E2E de tools/verificar.py, que maneja la app entera.
           'src/main.ts',
-          // Runtime transitorio de la Fase 2: el cuerpo que `main.ts` tenía antes
-          // de pasar a `createApp()`. Desaparece al abrirse los slices (Fase 3).
-          'src/app-runtime.ts',
-          'src/license/ui.ts',
+          'src/app/orchestrator.ts',
+          // Vistas y orquestadores de features: tocan DOM, IndexedDB y el
+          // widget real. La Fase 4/5 los prueba con puertos falsos y sube el
+          // umbral por glob (90 % en model/orchestrator); hasta entonces el
+          // contrato se verifica con el E2E.
+          'src/features/*/view.ts',
+          'src/features/*/orchestrator.ts',
+          // Barrels: solo reexportan, sin código ejecutable propio.
+          'src/features/*/index.ts',
+          // Pegamento de fuentes: worker de parseo, panel de descarga y puente
+          // MT5. Su lógica pura (feed, normalización, calidad) sí se prueba.
+          'src/features/sources/import.ts',
+          'src/features/sources/download.ts',
+          'src/features/sources/mt5.ts',
           // Renderizador canvas del hero: necesita un canvas real. Su matemática
           // (proyección, velas, partículas) vive en src/brand/scene.ts y sí se prueba.
           'src/brand/hero3d.ts',

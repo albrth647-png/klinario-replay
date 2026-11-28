@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { computeStats } from '../src/app/journal';
+import { computeStats } from '../src/features/journal/model';
 import type { TradeRecord } from '../src/data/db';
 
 let id = 0;

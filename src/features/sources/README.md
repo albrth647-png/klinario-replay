@@ -1,6 +1,6 @@
 # `features/sources` — fuentes de datos y descargas
 
-> Estado: **previsto** (Fase 3, slice 4). Origen: descargas, MT5, progreso y cancelación
+> Estado: **implementado** (Fase 3, slice 4). Origen: descargas, MT5, progreso y cancelación
 > de `main.ts`, apoyado en `src/data/sources/*`.
 
 ## Propósito

@@ -1,8 +1,8 @@
 # `src/app` — núcleo de orquestación
 
-> Estado: **previsto** (Fase 2). Hoy este directorio solo contiene `journal.ts`, que se
-> moverá a `features/journal` en la Fase 3. No añadir código nuevo aquí hasta que exista
-> el orquestador.
+> Estado: **implementado** (Fases 2 y 3). Contiene el núcleo (`state`, `bus`, `dom`,
+> `events`, `ports`), la API de test y el composition root. `journal.ts` ya vive en
+> `features/journal`; aquí no se añade lógica de negocio ni DOM de una pantalla.
 
 ## Propósito
 

@@ -7,10 +7,10 @@
  */
 
 import type { ChartWidget } from '@tradecanvas/chart/widget';
-import type { FillEvent, OHLCBar, PaperExecutionAdapter } from '@tradecanvas/chart';
+import type { FillEvent, OHLCBar, PaperExecutionAdapter, TradingPosition } from '@tradecanvas/chart';
 
 import type * as Db from '../data/db';
-import type { DatasetRecord } from '../data/db';
+import type { CorporateAction, DatasetRecord } from '../data/db';
 import type { InstrumentSpec } from '../data/instruments';
 import type { Entitlement } from '../license/entitlement';
 import type { Permisos } from '../license/gates';
@@ -30,6 +30,8 @@ export type EstadoApp = {
   derecho: Entitlement | null;
   /** Vista visible; la navegación manda, el hash solo la refleja. */
   vista: string;
+  /** Ajustes corporativos que se aplicarán al próximo archivo importado. */
+  pendingCorporate: CorporateAction[];
 };
 
 export type ChartHandle = ReturnType<ChartWidget['getChart']>;
@@ -65,8 +67,16 @@ export type JournalApi = {
   renderCoach(): Promise<void>;
   ficha(): InstrumentSpec | null;
   usarFicha(spec: InstrumentSpec | null): void;
+  /** MFE/MAE de las posiciones abiertas con la vela del replay. */
+  actualizarExcursiones(bar: { high: number; low: number }): void;
+  /** SL/TP vivos que reporta el gráfico. */
+  sincronizarPosiciones(posiciones: readonly TradingPosition[]): void;
   exportar(): Promise<void>;
   borrar(): Promise<void>;
+  /** Capital inicial vigente, en divisa de la cuenta. */
+  capital(): number;
+  /** Carga el capital y los tipos de cambio persistidos. */
+  hidratar(): Promise<void>;
 };
 
 export type LibraryApi = {
@@ -80,6 +90,8 @@ export type LibraryApi = {
 export type SourcesApi = {
   montar(): void;
   importar(files: FileList): Promise<void>;
+  abrirDescarga(): void;
+  abrirMt5(): void;
 };
 
 export type LicenseApi = {

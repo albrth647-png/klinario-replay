@@ -4,28 +4,28 @@
  * del derecho de uso persistido en IndexedDB.
  */
 
-import { getMeta, setMeta } from '../data/db';
-import { leerAtribucion } from '../referidos/atribucion';
-import { validar as validarCodigo } from '../referidos/codigo';
-import { comprobantePago } from '../referidos/comprobante';
-import { compartir } from '../referidos/compartir';
-import { construirEnlace, mensajeCompartir } from '../referidos/enlace';
-import { verificarPago } from './chain';
-import { DIRECCIONES } from './config';
+import { getMeta, setMeta } from '../../data/db';
+import { leerAtribucion } from '../../referidos/atribucion';
+import { validar as validarCodigo } from '../../referidos/codigo';
+import { comprobantePago } from '../../referidos/comprobante';
+import { compartir } from '../../referidos/compartir';
+import { construirEnlace, mensajeCompartir } from '../../referidos/enlace';
+import { verificarPago } from '../../license/chain';
+import { DIRECCIONES } from '../../license/config';
 import {
   aplicarToken,
   calcularEntitlement,
   cargarYAsegurar,
   registrarPago,
   type Entitlement,
-} from './entitlement';
-import { obtenerHwid } from './hwid';
-import { PLANES, montoEsperado, precioUsdt } from './plans';
-import { guardarRegistro } from './store';
-import { verifyToken } from './token';
-import { resumenToken } from './token-resumen';
-import type { Net, PlanId } from './types';
-import { fecha, t, tn, traducirDocumento } from '../i18n/t.ts';
+} from '../../license/entitlement';
+import { obtenerHwid } from '../../license/hwid';
+import { PLANES, montoEsperado, precioUsdt } from '../../license/plans';
+import { guardarRegistro } from '../../license/store';
+import { verifyToken } from '../../license/token';
+import { resumenToken } from '../../license/token-resumen';
+import type { Net, PlanId } from '../../license/types';
+import { fecha, t, tn, traducirDocumento } from '../../i18n/t.ts';
 
 const CLAVE_PENDIENTE = 'licensePendiente';
 
