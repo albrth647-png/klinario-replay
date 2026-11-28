@@ -35,8 +35,13 @@ export async function verificarBep20(
   opciones: OpcionesCadena = {},
 ): Promise<PagoVerificado> {
   const fetchRed = opciones.fetch ?? fetch;
+  const signal = opciones.signal;
 
-  const recibo = await rpc<Recibo>(fetchRed, 'eth_getTransactionReceipt', [txid]);
+  if (signal?.aborted) {
+    throw new ChainError('RED', 'Verificación cancelada');
+  }
+
+  const recibo = await rpc<Recibo>(fetchRed, 'eth_getTransactionReceipt', [txid], signal);
 
   if (!recibo) {
     throw new ChainError('NO_ENCONTRADA', 'La transacción no existe en BSC');
@@ -48,7 +53,7 @@ export async function verificarBep20(
     throw new ChainError('RESPUESTA', 'El recibo no trae el número de bloque');
   }
 
-  const finalizado = await rpc<Bloque>(fetchRed, 'eth_getBlockByNumber', ['finalized', false]);
+  const finalizado = await rpc<Bloque>(fetchRed, 'eth_getBlockByNumber', ['finalized', false], signal);
   if (!finalizado?.number) {
     throw new ChainError('RESPUESTA', 'El nodo no devolvió el bloque finalizado');
   }
@@ -90,7 +95,7 @@ export async function verificarBep20(
     throw new ChainError('MONTO_BAJO', 'El monto recibido es menor que el precio del plan');
   }
 
-  const bloque = await rpc<Bloque>(fetchRed, 'eth_getBlockByNumber', [recibo.blockNumber, false]);
+  const bloque = await rpc<Bloque>(fetchRed, 'eth_getBlockByNumber', [recibo.blockNumber, false], signal);
   if (!bloque?.timestamp) {
     throw new ChainError('RESPUESTA', 'El bloque no trae la fecha');
   }
@@ -111,15 +116,28 @@ export async function verificarBep20(
   };
 }
 
-async function rpc<T>(fetchRed: FetchLike, method: string, params: unknown[]): Promise<T> {
+async function rpc<T>(
+  fetchRed: FetchLike,
+  method: string,
+  params: unknown[],
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    throw new ChainError('RED', 'Verificación cancelada');
+  }
+
   let respuesta: Response;
   try {
     respuesta = await fetchRed(URL_BSC, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      signal,
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ChainError('RED', 'Verificación cancelada');
+    }
     throw new ChainError('RED', 'No se pudo conectar con el nodo de BSC');
   }
 

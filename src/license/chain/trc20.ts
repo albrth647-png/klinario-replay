@@ -35,11 +35,16 @@ export async function verificarTrc20(
   opciones: OpcionesCadena = {},
 ): Promise<PagoVerificado> {
   const fetchRed = opciones.fetch ?? fetch;
+  const signal = opciones.signal;
 
-  const solido = await rpc<InfoTron>(fetchRed, 'walletsolidity/gettransactioninfobyid', { value: txid });
+  if (signal?.aborted) {
+    throw new ChainError('RED', 'Verificación cancelada');
+  }
+
+  const solido = await rpc<InfoTron>(fetchRed, 'walletsolidity/gettransactioninfobyid', { value: txid }, signal);
 
   if (!solido?.id) {
-    const incluido = await rpc<InfoTron>(fetchRed, 'wallet/gettransactioninfobyid', { value: txid });
+    const incluido = await rpc<InfoTron>(fetchRed, 'wallet/gettransactioninfobyid', { value: txid }, signal);
     if (!incluido?.id) {
       throw new ChainError('NO_ENCONTRADA', 'La transacción no existe en TRON');
     }
@@ -52,7 +57,7 @@ export async function verificarTrc20(
 
   const delContrato = (solido.log ?? []).filter(
     (log) =>
-      normalizaHex(log.address) === CONTRATO_HEX &&
+      ultimos40(log.address) === ultimos40(CONTRATO_HEX) &&
       normalizaHex(log.topics?.[0]) === TEMA_TRANSFER,
   );
 
@@ -99,15 +104,28 @@ function direccionHex(direccion: string): string {
   }
 }
 
-async function rpc<T>(fetchRed: FetchLike, ruta: string, cuerpo: unknown): Promise<T> {
+async function rpc<T>(
+  fetchRed: FetchLike,
+  ruta: string,
+  cuerpo: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    throw new ChainError('RED', 'Verificación cancelada');
+  }
+
   let respuesta: Response;
   try {
     respuesta = await fetchRed(`${URL_TRON}/${ruta}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(cuerpo),
+      signal,
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ChainError('RED', 'Verificación cancelada');
+    }
     throw new ChainError('RED', 'No se pudo conectar con TronGrid');
   }
 

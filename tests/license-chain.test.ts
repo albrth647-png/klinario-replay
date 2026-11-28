@@ -16,7 +16,7 @@ const TXID_TRON = 'a'.repeat(64);
 const TXID_BSC = `0x${'b'.repeat(64)}`;
 const AHORA = 1_800_000_000;
 
-const CONTRATO_TRON_HEX = tronDireccionHex(CONTRATO_TRC20);
+const CONTRATO_TRON_HEX = tronDireccionHex(CONTRATO_TRC20).slice(2);
 const DESTINO_TRON_HEX = tronDireccionHex(DIRECCIONES.trc20);
 const OTRO_HEX = tronDireccionHex(DIRECCIONES.trc20).replace(/^41/, '41').replace(/.$/, '9');
 
@@ -65,6 +65,44 @@ describe('verificarTrc20', () => {
     expect(pago.amount).toBe(9990000n);
     expect(pago.at).toBe(AHORA);
     expect(pago.from).toBe('c'.repeat(40));
+  });
+
+  test('acepta el address de 40 hex que devuelve TronGrid', async () => {
+    const info = infoTron();
+    info.log = [
+      logTron(9990000n, {
+        contract: 'a614f803b6fd780986a42c78ec9c7f77e6ded13c',
+      }),
+    ];
+    const f = fetchSecuencia([respuesta(info)]);
+    const pago = await verificarTrc20(TXID_TRON, 9990000n, { fetch: f });
+
+    expect(pago.amount).toBe(9990000n);
+  });
+
+  test('pasa la señal de cancelación al fetch de TRON', async () => {
+    const control = new AbortController();
+    let recibida: AbortSignal | undefined;
+    const f = async (_url: string, init?: RequestInit) => {
+      recibida = init?.signal ?? undefined;
+      return respuesta(infoTron());
+    };
+
+    await verificarTrc20(TXID_TRON, 9990000n, { fetch: f, signal: control.signal });
+
+    expect(recibida).toBe(control.signal);
+  });
+
+  test('no acredita si se cancela después de la respuesta', async () => {
+    const control = new AbortController();
+    const f = async () => {
+      control.abort();
+      return respuesta(infoTron());
+    };
+
+    await expect(
+      verificarPago('trc20', TXID_TRON, '1m', { fetch: f, signal: control.signal }),
+    ).rejects.toMatchObject({ code: 'RED' });
   });
 
   test('rechaza si la transacción no está solidificada', async () => {

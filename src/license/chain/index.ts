@@ -75,6 +75,9 @@ export async function verificarPago(
     if (opciones.signal?.aborted) throw new ChainError('RED', 'Verificación cancelada');
     try {
       const pago = await verificarUnaVez(net, hash, esperado, opciones);
+      if (opciones.signal?.aborted) {
+        throw new ChainError('RED', 'Verificación cancelada');
+      }
       return { ...pago, txid: pago.txid };
     } catch (error) {
       if (error instanceof ChainError && error.code === 'FALTA_FINALIDAD' && intento < maxIntentos) {

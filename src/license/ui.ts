@@ -33,6 +33,10 @@ type Pendiente = { net: Net; txid: string; plan: PlanId };
 
 let dialogo: HTMLDialogElement | null = null;
 
+function avisarCambioLicencia(): void {
+  window.dispatchEvent(new Event('klinario:licencia'));
+}
+
 function formatearUnidades(valor: bigint, net: Net): string {
   const decimales = net === 'trc20' ? 6 : 18;
   const base = 10n ** BigInt(decimales);
@@ -321,9 +325,10 @@ function asegurarDialogo(): HTMLDialogElement {
   void actualizarDatos();
 
   async function verificarYRegistrar(txid: string, plan: PlanId, net: Net): Promise<void> {
+    const controlador = new AbortController();
     abort?.abort();
-    abort = new AbortController();
-    const { signal } = abort;
+    abort = controlador;
+    const { signal } = controlador;
     cancelar.hidden = false;
     msg.textContent = t(net === 'trc20' ? 'lp.esperandoTrc' : 'lp.esperandoBep');
 
@@ -332,6 +337,10 @@ function asegurarDialogo(): HTMLDialogElement {
 
     try {
       const pago = await verificarTxid(txid, plan, net, signal);
+      if (signal.aborted) {
+        if (abort === controlador) msg.textContent = t('lp.cancelada');
+        return;
+      }
       const ahora = Math.floor(Date.now() / 1000);
       await registrarPago(
         {
@@ -344,6 +353,7 @@ function asegurarDialogo(): HTMLDialogElement {
         plan,
         ahora,
       );
+      avisarCambioLicencia();
       await limpiarPendiente();
       await refrescarRecuperar();
 
@@ -372,14 +382,18 @@ function asegurarDialogo(): HTMLDialogElement {
       txidInput.value = '';
       await actualizarDatos();
     } catch (error) {
-      if (signal.aborted) {
-        msg.textContent = t('lp.cancelada');
-      } else {
-        msg.textContent = error instanceof Error ? error.message : t('lp.errorVerificar');
+      if (abort === controlador) {
+        msg.textContent = signal.aborted
+          ? t('lp.cancelada')
+          : error instanceof Error
+            ? error.message
+            : t('lp.errorVerificar');
       }
     } finally {
-      cancelar.hidden = true;
-      abort = null;
+      if (abort === controlador) {
+        cancelar.hidden = true;
+        abort = null;
+      }
     }
   }
 
@@ -464,6 +478,7 @@ function asegurarDialogo(): HTMLDialogElement {
         const { registro } = await cargarYAsegurar(ahora);
         const nuevo = aplicarToken(registro, payload, ahora);
         await guardarRegistro(nuevo);
+        avisarCambioLicencia();
         const r = resumenToken(payload);
         const equipo = r.portatil ? t('lp.portatil') : r.hwid;
         const pagos = tn('lp.pagoUno', 'lp.pagos', r.pagos);
