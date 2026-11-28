@@ -26,6 +26,9 @@ export default mergeConfig(
           // Cableado de DOM (1.230 líneas de UI): se cubre con la suite E2E de
           // tools/verificar.py, que maneja la app entera en un navegador real.
           'src/main.ts',
+          // Runtime transitorio de la Fase 2: el cuerpo que `main.ts` tenía antes
+          // de pasar a `createApp()`. Desaparece al abrirse los slices (Fase 3).
+          'src/app-runtime.ts',
           'src/license/ui.ts',
           // Renderizador canvas del hero: necesita un canvas real. Su matemática
           // (proyección, velas, partículas) vive en src/brand/scene.ts y sí se prueba.

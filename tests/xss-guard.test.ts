@@ -1,22 +1,30 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { describe, expect, test } from 'vitest';
 
 /**
- * Guarda estática de los sumideros HTML de `main.ts`.
+ * Guarda estática de los sumideros HTML de `src/`.
  *
- * `main.ts` pinta con `innerHTML` y no tiene DOM en los tests, así que el
- * riesgo real es que una plantilla nueva olvide escapar un dato externo
- * (símbolo importado, nombre remoto, campo del puente MT5). Aquí se fija cada
- * sumidero conocido: si alguien vuelve a interpolar el valor en crudo, el test
- * falla y el E2E de `tools/verificar.py` ya no es la única red.
+ * El código que pinta con `innerHTML` no tiene DOM en los tests, y con el
+ * refactor cambia de archivo (hoy `app-runtime.ts`, mañana `features/*`). Por
+ * eso la guarda mira **todo** `src/` y fija cada sumidero conocido por su
+ * fragmento crudo y su fragmento escapado: si una plantilla vuelve a
+ * interpolar un dato externo sin escapar, falla aquí y no solo en el E2E.
  */
-const FUENTE = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+function archivosFuente(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((ruta) => ruta.endsWith('.ts'))
+    .map((ruta) => join(dir, ruta));
+}
+
+const FUENTES = archivosFuente('src');
+const TODO = FUENTES.map((ruta) => readFileSync(ruta, 'utf8')).join('\n');
 
 const SUMIDEROS: Array<{ nombre: string; crudo: string; escapado: string }> = [
   {
     nombre: 'símbolo en la ficha del activo',
-    crudo: '${t(\'ops.instrumento\')} · ${spec.symbol}</p>',
+    crudo: "${t('ops.instrumento')} · ${spec.symbol}</p>",
     escapado: "${t('ops.instrumento')} · ${escapeHtml(spec.symbol)}</p>",
   },
   {
@@ -32,13 +40,12 @@ const SUMIDEROS: Array<{ nombre: string; crudo: string; escapado: string }> = [
   {
     nombre: 'moneda del portfolio',
     crudo: '<span>${c}→${accountCurrency}</span>',
-    escapado:
-      '<span>${escapeHtml(c)}→${escapeHtml(accountCurrency)}</span>',
+    escapado: '<span>${escapeHtml(c)}→${escapeHtml(accountCurrency)}</span>',
   },
   {
     nombre: 'tipo de cambio guardado',
-    crudo: 'value="${fxRates[c] ?? \'\'}"',
-    escapado: 'value="${escapeAttr(fxRates[c] ?? \'\')}"',
+    crudo: "value=\"${fxRates[c] ?? ''}\"",
+    escapado: "value=\"${escapeAttr(fxRates[c] ?? '')}\"",
   },
   {
     nombre: 'motivo de cierre',
@@ -102,15 +109,15 @@ const SUMIDEROS: Array<{ nombre: string; crudo: string; escapado: string }> = [
   },
 ];
 
-describe('sumideros HTML de main.ts', () => {
+describe('sumideros HTML', () => {
   for (const { nombre, crudo, escapado } of SUMIDEROS) {
     test(`${nombre} escapa el dato`, () => {
-      expect(FUENTE).not.toContain(crudo);
-      expect(FUENTE).toContain(escapado);
+      expect(TODO).not.toContain(crudo);
+      expect(TODO).toContain(escapado);
     });
   }
 
-  test('main.ts usa el helper compartido', () => {
-    expect(FUENTE).toContain("from './shared/html'");
+  test('el HTML que pinta la app usa el helper compartido', () => {
+    expect(TODO).toMatch(/from '\.{1,2}(\/\.\.)*\/shared\/html'/);
   });
 });

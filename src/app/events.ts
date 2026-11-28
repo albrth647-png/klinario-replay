@@ -1,0 +1,26 @@
+/**
+ * Hechos que viajan por el bus.
+ *
+ * Un hecho describe algo que ya pasó. Los comandos (`loadDataset`, `openLib`)
+ * no van por aquí: se llaman directamente al departamento que los posee.
+ */
+
+import type { DatasetRecord } from '../data/db';
+import type { Entitlement } from '../license/entitlement';
+
+export type MotivoDataset = 'carga' | 'import' | 'descarga' | 'borrado';
+
+export type Hechos = {
+  /** Hay un dataset activo nuevo (o ninguno). */
+  'dataset:changed': { dataset: DatasetRecord | null; motivo: MotivoDataset };
+  /** El usuario eligió otro activo; el chart todavía no lo ha cargado. */
+  'active:changed': { symbol: string };
+  /** Cambió la ficha del instrumento (sesión, multiplicador, costes). */
+  'instrument:changed': { symbol: string };
+  /** Se cambiaron o borraron los datos guardados. */
+  'data:cleared': { motivo: 'biblioteca' | 'diario' };
+  /** Cambió el derecho de uso (pago, importación de `.lic` o fallo de lectura). */
+  'license:changed': { derecho: Entitlement | null };
+  /** El diario tiene otra cosa que mostrar (alta, borrado o edición). */
+  'journal:changed': { total: number };
+};
