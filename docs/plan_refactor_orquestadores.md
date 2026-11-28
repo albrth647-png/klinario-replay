@@ -4,6 +4,7 @@
 > anterior: corrige el baseline, separa los eventos de datos, acota el fix de P&L, saca
 > la CSP a su propia fase y cierra la decisión del entorno de test.
 > Base: `main` en `c3715b6` con árbol de trabajo sucio (ver §1).
+> **Fase 0 ejecutada:** baseline en `docs/refactor/baseline.md`, tag `pre-refactor`.
 > Alcance: sacar `src/main.ts` (1.976 líneas) a un núcleo de orquestación y seis
 > departamentos, sin cambiar comportamiento observable.
 
