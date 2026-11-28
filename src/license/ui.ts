@@ -506,7 +506,7 @@ function asegurarDialogo(): HTMLDialogElement {
   return d;
 }
 
-export async function abrirLicencia(): Promise<void> {
+export async function abrirLicencia(): Promise<Entitlement | null> {
   const d = asegurarDialogo();
   const estado = d.querySelector('#licEstado') as HTMLElement;
   try {
@@ -529,8 +529,10 @@ export async function abrirLicencia(): Promise<void> {
     } else {
       estado.textContent = t('lp.lectura');
     }
+    return e;
   } catch (error) {
     estado.textContent = error instanceof Error ? error.message : t('lp.noLeer');
+    return null;
   }
 }
 

@@ -22,7 +22,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from playwright.sync_api import sync_playwright
 
@@ -131,7 +131,12 @@ def main() -> int:
         pg = ctx.new_page()
         errores: list[str] = []
         pg.on("pageerror", lambda e: errores.append(str(e)))
-        pg.goto(args.url)
+        # La API __fxr solo se publica con ?e2e=1 (nunca en producción normal).
+        partes = urlparse(args.url)
+        query = dict(parse_qsl(partes.query))
+        query["e2e"] = "1"
+        destino = urlunparse(partes._replace(query=urlencode(query)))
+        pg.goto(destino)
         # La app arranca en el hero; el selector de archivos vive en la vista gráfico.
         pg.evaluate("() => { window.location.hash = '#grafico'; }")
         pg.wait_for_selector("#btnPick", state="visible")

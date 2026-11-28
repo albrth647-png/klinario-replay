@@ -52,6 +52,17 @@ describe('computeStats', () => {
     expect(s.worst).toBe(-1_000);
   });
 
+  test('el R medio se calcula con neto y riesgo en la misma unidad', () => {
+    const s = computeStats([trade({ pnl: 100, risk: 50, fxRate: 0.9, r: null })]);
+    expect(s.net).toBeCloseTo(90, 10);
+    expect(s.rAverage).toBeCloseTo(2, 10);
+  });
+
+  test('los costes también se convierten a la divisa de la cuenta', () => {
+    const s = computeStats([trade({ pnl: 100, fees: 5, fxRate: 0.5 })]);
+    expect(s.fees).toBe(2.5);
+  });
+
   test('sin tipo de cambio se usa 1 y se cuentan las operaciones afectadas', () => {
     const s = computeStats([trade({ pnl: 100 }), trade({ pnl: -40, fxRate: 2 })]);
     expect(s.net).toBe(100 - 80);

@@ -10,8 +10,11 @@ probarla sin navegador.
 
 ## Responsabilidades previstas
 
-- `pnl.ts`: `computeTradePnl(trade, spec, fxRate)` → `{ entry, exit, gross, fees, net, risk, r }`
+- `pnl.ts`: `computeTradePnl({ pnl, fees?, risk?, fxRate? })` → `{ net, fees, risk, r, rate }`
   **todo en divisa de cuenta**. Es la única fuente de verdad del P&L (Fase 1a).
+  Las operaciones se guardan en divisa del instrumento; la conversión ocurre al
+  mostrar y al agregar. `rate` se reutiliza para MFE/MAE, que se guardan en la
+  misma unidad que el P&L.
 - `html.ts`: `escapeHtml` puro para los 25 `innerHTML` (Fase 1b).
 - `numbers.ts`: redondeo, formateo y comparaciones numéricas estables.
 - `tiempo.ts`: fechas y zonas horarias sin `Date.now()` implícito en lógica de negocio.

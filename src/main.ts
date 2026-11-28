@@ -24,7 +24,10 @@ import {
   type SourceId,
 } from './data/sources';
 import { Mt5DataSource, canonicalSymbol } from './data/sources/mt5';
+import { permisosDe } from './license/gates';
+import type { Entitlement } from './license/entitlement';
 import { abrirLicencia, estadoLicencia } from './license/ui';
+import { instalarTestApi } from './app/test-api';
 import { analizarCoach, type OperacionCerrada } from './coach/coach';
 import {
   conectarDibujos,
@@ -35,6 +38,7 @@ import {
 import { registrarRecuperacionDeChunks, registrarServiceWorker } from './pwa/actualizacion';
 import { iniciarHero3D } from './brand/hero3d';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
+import { computeTradePnl } from './shared/pnl';
 import {
   applyCosts,
   assetClassLabel,
@@ -466,7 +470,6 @@ async function createChart(record: store.DatasetRecord): Promise<void> {
   });
 
   const chart = widget.getChart();
-  (window as unknown as Record<string, unknown>).__fxr = { widget, chart, paper, bars, store };
   chart.on('visibleRangeChange', (payload: unknown) => {
     const p = payload as { from?: number; to?: number; fromTime?: number };
     const value = p?.from ?? p?.fromTime;
@@ -583,6 +586,14 @@ async function onFill(event: FillEvent): Promise<void> {
   const exitNet = costs?.exit ?? event.price;
   const pnl = costs?.pnl ?? enginePnl * multiplier;
   const risk = position.sl !== undefined ? Math.abs(entryNet - position.sl) * quantity * multiplier : 0;
+  // El diario guarda en divisa del instrumento; el R y lo que se pinta se
+  // calculan en divisa de cuenta con un único conversor.
+  const cuenta = computeTradePnl({
+    pnl,
+    fees: costs?.fees,
+    risk,
+    fxRate: fxRateToAccount(spec?.currency),
+  });
   const trade: TradeRecord = {
     symbol: dataset?.symbol ?? '',
     side: position.side,
@@ -595,7 +606,7 @@ async function onFill(event: FillEvent): Promise<void> {
     grossPnl: costs?.gross,
     fees: costs?.fees,
     risk,
-    r: risk > 0 ? pnl / risk : null,
+    r: cuenta.r,
     mfe: position.mfe,
     mae: position.mae,
     currency: spec?.currency,
@@ -756,7 +767,14 @@ async function renderJournal(): Promise<void> {
     ? `<p class="open-note">Abiertas · ${live.length}</p>${live
         .map((p) => {
           const qty = p.quantity || 1;
-          const pnl = markPrice ? (markPrice - p.entryPrice) * qty * (p.side === 'buy' ? 1 : -1) : 0;
+          const multiplicador = instrument?.multiplier ?? 1;
+          const abierta = markPrice
+            ? computeTradePnl({
+                pnl: (markPrice - p.entryPrice) * qty * (p.side === 'buy' ? 1 : -1) * multiplicador,
+                fxRate: fxRateToAccount(instrument?.currency),
+              })
+            : null;
+          const pnl = abierta?.net ?? 0;
           return `<article class="trade open">
             <div><b>${p.side === 'buy' ? 'Compra' : 'Venta'}</b> <span class="meta">${formatPrice(p.entryPrice)} → ${formatPrice(markPrice || p.entryPrice)}</span></div>
             <div class="pnl ${pnl >= 0 ? 'pos' : 'neg'}">${formatSigned(pnl)}</div>
@@ -781,14 +799,15 @@ async function renderJournal(): Promise<void> {
       .slice()
       .reverse()
       .map((t) => {
-        const tone = t.pnl >= 0 ? 'pos' : 'neg';
-        const r = t.r === null ? '' : ` · ${formatSigned(t.r, 2)}R`;
-        const fees = (t.fees ?? 0) > 0 ? ` · costes ${formatMoney(-(t.fees ?? 0))}` : '';
-        const mfe = t.mfe !== undefined ? ` · MFE ${formatSigned(t.mfe)}` : '';
-        const mae = t.mae !== undefined ? ` · MAE ${formatSigned(-(t.mae))}` : '';
+        const cuenta = computeTradePnl(t);
+        const tone = cuenta.net >= 0 ? 'pos' : 'neg';
+        const r = cuenta.r === null ? '' : ` · ${formatSigned(cuenta.r, 2)}R`;
+        const fees = cuenta.fees > 0 ? ` · costes ${formatMoney(-cuenta.fees)}` : '';
+        const mfe = t.mfe !== undefined ? ` · MFE ${formatSigned(t.mfe * cuenta.rate)}` : '';
+        const mae = t.mae !== undefined ? ` · MAE ${formatSigned(-(t.mae * cuenta.rate))}` : '';
         return `<article class="trade">
         <div><b>${t.side === 'buy' ? 'Compra' : 'Venta'}</b> <span class="meta">${formatPrice(t.entry)} → ${formatPrice(t.exit)}${r}${fees}${mfe}${mae}</span></div>
-        <div class="pnl ${tone}">${formatSigned(t.pnl)}</div>
+        <div class="pnl ${tone}">${formatSigned(cuenta.net)}</div>
         <span class="tag">${t.reason}</span>
         <span class="meta" style="text-align:right">${formatDate(t.closedAt)}</span>
       </article>`;
@@ -1001,7 +1020,7 @@ async function renderDownloadResults(query: string): Promise<void> {
 
 /** Descarga 30 días de M1 y los guarda como dataset con su licencia. */
 async function startDownload(symbol: string): Promise<void> {
-  if (derecho && !derecho.puedeDescargar) {
+  if (!permisosDe(derecho).descargar) {
     toast(t('dl.modoLectura'));
     return;
   }
@@ -1042,7 +1061,7 @@ async function startDownload(symbol: string): Promise<void> {
 }
 
 function openDownload(): void {
-  if (derecho && !derecho.puedeDescargar) {
+  if (!permisosDe(derecho).descargar) {
     toast(t('dl.modoLectura'));
     return;
   }
@@ -1396,7 +1415,7 @@ function setViewActive(name: string): void {
 async function conectarCapturaDibujos(): Promise<void> {
   const chart = widget?.getChart();
   const actual = dataset;
-  if (!chart || !actual || !derecho?.coachVisible) return;
+  if (!chart || !actual || !permisosDe(derecho).coachVisible) return;
   if (capturaChart === chart && capturaDibujos) return;
 
   capturaDibujos?.desconectar();
@@ -1414,7 +1433,7 @@ async function conectarCapturaDibujos(): Promise<void> {
   });
 
   // Si mientras cargaba cambió el chart o el derecho, no dejamos oyentes viejos.
-  if (widget?.getChart() !== chart || !derecho?.coachVisible) {
+  if (widget?.getChart() !== chart || !permisosDe(derecho).coachVisible) {
     captura.desconectar();
     return;
   }
@@ -1429,7 +1448,7 @@ async function renderCoach(): Promise<void> {
   const accionEl = document.getElementById('coachAccion');
   if (!panel || !estadoEl || !insightEl || !accionEl) return;
 
-  if (!derecho?.coachVisible) {
+  if (!permisosDe(derecho).coachVisible) {
     panel.hidden = true;
     return;
   }
@@ -1451,6 +1470,36 @@ async function renderCoach(): Promise<void> {
         });
   insightEl.textContent = analisis.insight ?? t('coach.sinVeredicto');
   accionEl.textContent = analisis.accion ?? '';
+}
+
+/**
+ * Relee el derecho y repinta todo lo que depende de él.
+ *
+ * Fail-closed: un fallo de lectura equivale a modo lectura, nunca a acceso
+ * total. Se usa al arrancar y cada vez que el diálogo de licencia avisa de un
+ * pago o una importación.
+ */
+async function refrescarDerecho(): Promise<void> {
+  let ent: Entitlement | null = null;
+  try {
+    ent = await estadoLicencia();
+  } catch {
+    ent = null;
+  }
+  derecho = ent;
+
+  const permisos = permisosDe(ent);
+  el.replay.disabled = !permisos.replay;
+  el.libDownload.disabled = !permisos.descargar;
+  el.exportBtn.disabled = !permisos.exportar;
+
+  if (!permisos.coachVisible) {
+    capturaDibujos?.desconectar();
+    capturaDibujos = null;
+    capturaChart = null;
+  }
+  await renderCoach();
+  if (permisos.coachVisible) await conectarCapturaDibujos();
 }
 
 function viewFromHash(): string {
@@ -1772,7 +1821,7 @@ async function boot(): Promise<void> {
   });
 
   el.exportBtn.addEventListener('click', async () => {
-    if (derecho && !derecho.puedeExportar) {
+    if (!permisosDe(derecho).exportar) {
       toast(t('lectura.exportar'));
       return;
     }
@@ -1786,7 +1835,7 @@ async function boot(): Promise<void> {
   });
 
   el.replay.addEventListener('click', () => {
-    if (derecho && !derecho.puedeReplay) {
+    if (!permisosDe(derecho).replay) {
       toast(t('lectura.replay'));
       return;
     }
@@ -1915,6 +1964,11 @@ async function boot(): Promise<void> {
     if (event.target === el.cmdk) closeCmdk();
   });
 
+  // Tras pagar o importar un .lic, el diálogo avisa y se repinta el derecho
+  // sin recargar. La API de test solo se publica con ?e2e=1 o en desarrollo.
+  window.addEventListener('klinario:licencia', () => void refrescarDerecho());
+  instalarTestApi(() => ({ widget, chart: widget?.getChart() ?? null, paper, bars, store }));
+
   await refreshBadge();
   const storedCapital = await store.getMeta<number>('capital');
   if (typeof storedCapital === 'number' && storedCapital > 0) capital = storedCapital;
@@ -1935,19 +1989,9 @@ async function boot(): Promise<void> {
   if (chosen) createChart(chosen);
   else el.empty.hidden = false;
 
-  // Gating por derecho de uso: en modo lectura se deshabilitan replay,
-  // descarga y exportación.
-  try {
-    const ent = await estadoLicencia();
-    derecho = ent;
-    if (!ent.puedeReplay) el.replay.disabled = true;
-    if (!ent.puedeDescargar) el.libDownload.disabled = true;
-    if (!ent.puedeExportar) el.exportBtn.disabled = true;
-    await renderCoach();
-    await conectarCapturaDibujos();
-  } catch {
-    // Si falla la lectura del registro, no bloqueamos la app.
-  }
+  // Gating por derecho de uso: fail-closed. Si el registro no se puede leer,
+  // la app sigue abierta pero sin replay, descarga, exportación ni coach.
+  await refrescarDerecho();
 
   // Vista inicial: hash > última vista guardada > inicio.
   const initialFromHash = viewFromHash();
