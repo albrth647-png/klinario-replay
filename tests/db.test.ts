@@ -6,15 +6,19 @@ import {
   addTrade,
   clearTrades,
   deleteDataset,
+  deleteDrawing,
   getMeta,
   listDatasets,
+  listDrawings,
   listTrades,
   loadDataset,
   loadInstrument,
   saveDataset,
+  saveDrawing,
   saveInstrument,
   setMeta,
   type DatasetRecord,
+  type DrawingRecord,
   type TradeRecord,
 } from '../src/data/db';
 
@@ -50,6 +54,26 @@ function trade(closedAt: number, pnl = 10): TradeRecord {
     openedAt: closedAt - 1,
     closedAt,
     reason: 'close',
+  };
+}
+
+function drawing(id: string, symbol: string, updatedAt: number): DrawingRecord {
+  return {
+    id,
+    symbol,
+    timeframe: '1h',
+    updatedAt,
+    state: {
+      id,
+      type: 'trendLine',
+      anchors: [
+        { time: 1_000, price: 1 },
+        { time: 2_000, price: 2 },
+      ],
+      style: { color: '#fff', lineWidth: 1, lineStyle: 'solid' },
+      visible: true,
+      locked: false,
+    },
   };
 }
 
@@ -148,5 +172,39 @@ describe('metadatos', () => {
 
   test('devuelve undefined si la clave no existe', async () => {
     expect(await getMeta('no-existe')).toBeUndefined();
+  });
+});
+
+describe('dibujos', () => {
+  test('guarda, lista por símbolo y borra', async () => {
+    await saveDrawing(drawing('d1', 'DRAW1', 1));
+    await saveDrawing(drawing('d2', 'DRAW1', 2));
+    await saveDrawing(drawing('d3', 'DRAW2', 3));
+
+    expect((await listDrawings('DRAW1')).map((d) => d.id)).toEqual(['d1', 'd2']);
+    expect((await listDrawings('DRAW2')).map((d) => d.id)).toEqual(['d3']);
+
+    await deleteDrawing('d1');
+    expect((await listDrawings('DRAW1')).map((d) => d.id)).toEqual(['d2']);
+  });
+
+  test('guardar el mismo id reemplaza, no duplica', async () => {
+    await saveDrawing(drawing('d4', 'DRAW3', 1));
+    await saveDrawing({ ...drawing('d4', 'DRAW3', 5), timeframe: '15m' });
+
+    const lista = await listDrawings('DRAW3');
+    expect(lista).toHaveLength(1);
+    expect(lista[0]!.timeframe).toBe('15m');
+    expect(lista[0]!.updatedAt).toBe(5);
+  });
+
+  test('conserva anclas y estado del dibujo', async () => {
+    await saveDrawing(drawing('d5', 'DRAW4', 1));
+    const leido = await listDrawings('DRAW4');
+    expect(leido[0]!.state.anchors).toEqual([
+      { time: 1_000, price: 1 },
+      { time: 2_000, price: 2 },
+    ]);
+    expect(leido[0]!.state.visible).toBe(true);
   });
 });

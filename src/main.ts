@@ -26,6 +26,12 @@ import {
 import { Mt5DataSource, canonicalSymbol } from './data/sources/mt5';
 import { abrirLicencia, estadoLicencia } from './license/ui';
 import { analizarCoach, type OperacionCerrada } from './coach/coach';
+import {
+  conectarDibujos,
+  type Captura,
+  type ChartDibujos,
+  type RegistroDibujo,
+} from './coach/captura';
 import { registrarRecuperacionDeChunks, registrarServiceWorker } from './pwa/actualizacion';
 import { iniciarHero3D } from './brand/hero3d';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
@@ -127,6 +133,9 @@ const el = {
 let widget: ChartWidget | null = null;
 let paper: PaperExecutionAdapter | null = null;
 let dataset: store.DatasetRecord | null = null;
+/** Captura de dibujos del coach (C0): solo se engancha con `coachVisible`. */
+let capturaDibujos: Captura | null = null;
+let capturaChart: unknown = null;
 let bars: OHLCBar[] = [];
 let visibleFrom = 0;
 let markPrice = 0;
@@ -491,6 +500,9 @@ async function createChart(record: store.DatasetRecord): Promise<void> {
     lastJournalPaint = now;
     void renderJournal();
   });
+
+  // C0: los dibujos del chart se guardan y se restauran por símbolo.
+  void conectarCapturaDibujos();
 }
 
 function indexAtOrAfter(time: number): number {
@@ -1376,6 +1388,40 @@ function setViewActive(name: string): void {
   }
 }
 
+/**
+ * Conecta el chart con el store `drawings` (C0): restaura los dibujos del
+ * símbolo y guarda cada creación, movimiento o borrado con su firma. Sin
+ * `coachVisible` no se engancha nada: esos usuarios no tienen coach (§14.1).
+ */
+async function conectarCapturaDibujos(): Promise<void> {
+  const chart = widget?.getChart();
+  const actual = dataset;
+  if (!chart || !actual || !derecho?.coachVisible) return;
+  if (capturaChart === chart && capturaDibujos) return;
+
+  capturaDibujos?.desconectar();
+  const captura = await conectarDibujos({
+    chart: chart as unknown as ChartDibujos,
+    symbol: actual.symbol,
+    timeframe: String(widget?.getTimeframe() ?? actual.timeframe),
+    bars,
+    almacen: {
+      guardar: (registro) => store.saveDrawing(registro as unknown as store.DrawingRecord),
+      listar: (symbol) => store.listDrawings(symbol) as Promise<RegistroDibujo[]>,
+      borrar: (id) => store.deleteDrawing(id),
+    },
+    coachVisible: true,
+  });
+
+  // Si mientras cargaba cambió el chart o el derecho, no dejamos oyentes viejos.
+  if (widget?.getChart() !== chart || !derecho?.coachVisible) {
+    captura.desconectar();
+    return;
+  }
+  capturaChart = chart;
+  capturaDibujos = captura;
+}
+
 async function renderCoach(): Promise<void> {
   const panel = document.getElementById('coachPanel');
   const estadoEl = document.getElementById('coachEstado');
@@ -1898,6 +1944,7 @@ async function boot(): Promise<void> {
     if (!ent.puedeDescargar) el.libDownload.disabled = true;
     if (!ent.puedeExportar) el.exportBtn.disabled = true;
     await renderCoach();
+    await conectarCapturaDibujos();
   } catch {
     // Si falla la lectura del registro, no bloqueamos la app.
   }

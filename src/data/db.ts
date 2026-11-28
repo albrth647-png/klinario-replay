@@ -1,3 +1,5 @@
+import type { DrawingState } from '@tradecanvas/commons';
+
 import type { Columns, Quality } from './csv';
 import { isInstrumentSpec, normalizeSpec, type InstrumentSpec } from './instruments';
 
@@ -62,10 +64,18 @@ export type TradeRecord = {
   reason: 'stopLoss' | 'takeProfit' | 'close' | 'reverse' | 'order' | 'manual';
 };
 
+export type DrawingRecord = {
+  id: string;
+  symbol: string;
+  timeframe: string;
+  state: DrawingState;
+  updatedAt: number;
+};
+
 const DB_NAME = 'klinario';
-// v2 añade `instruments`; v3 añade `m1blocks` (velas descargadas de las fuentes).
+// v2 añade `instruments`; v3 añade `m1blocks`; v4 añade `drawings`.
 // Las bases viejas se migran sin tocar `datasets` ni `trades`.
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 let handle: Promise<IDBDatabase> | null = null;
 let migration: Promise<void> | null = null;
@@ -92,6 +102,10 @@ export function db(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains('m1blocks')) {
         const blocks = database.createObjectStore('m1blocks', { keyPath: 'key' });
         blocks.createIndex('symbol', 'symbol');
+      }
+      if (!database.objectStoreNames.contains('drawings')) {
+        const drawings = database.createObjectStore('drawings', { keyPath: 'id' });
+        drawings.createIndex('symbol', 'symbol');
       }
     };
     request.onsuccess = () => {
@@ -230,7 +244,7 @@ async function migrateLegacy(target: IDBDatabase): Promise<void> {
 }
 
 function tx<T>(
-  store: 'datasets' | 'trades' | 'meta' | 'instruments' | 'm1blocks',
+  store: 'datasets' | 'trades' | 'meta' | 'instruments' | 'm1blocks' | 'drawings',
   mode: IDBTransactionMode,
   run: (s: IDBObjectStore) => IDBRequest,
 ): Promise<T> {
@@ -279,6 +293,25 @@ export async function saveInstrument(spec: InstrumentSpec): Promise<void> {
 export async function loadInstrument(symbol: string): Promise<InstrumentSpec | undefined> {
   const spec = await tx<unknown>('instruments', 'readonly', (s) => s.get(symbol));
   return isInstrumentSpec(spec) ? normalizeSpec(spec) : undefined;
+}
+
+export async function saveDrawing(record: DrawingRecord): Promise<void> {
+  await tx('drawings', 'readwrite', (s) => s.put(record));
+}
+
+export async function listDrawings(symbol: string): Promise<DrawingRecord[]> {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction('drawings', 'readonly');
+    const request = transaction.objectStore('drawings').index('symbol').getAll(symbol);
+    request.onsuccess = () =>
+      resolve((request.result as DrawingRecord[]).sort((a, b) => a.updatedAt - b.updatedAt));
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function deleteDrawing(id: string): Promise<void> {
+  await tx('drawings', 'readwrite', (s) => s.delete(id));
 }
 
 export async function clearTrades(): Promise<void> {
