@@ -5,6 +5,11 @@
  */
 
 import { getMeta, setMeta } from '../data/db';
+import { leerAtribucion } from '../referidos/atribucion';
+import { validar as validarCodigo } from '../referidos/codigo';
+import { comprobantePago } from '../referidos/comprobante';
+import { compartir } from '../referidos/compartir';
+import { construirEnlace, mensajeCompartir } from '../referidos/enlace';
 import { verificarPago } from './chain';
 import { DIRECCIONES } from './config';
 import {
@@ -20,12 +25,17 @@ import { guardarRegistro } from './store';
 import { verifyToken } from './token';
 import { resumenToken } from './token-resumen';
 import type { Net, PlanId } from './types';
+import { fecha, t, tn, traducirDocumento } from '../i18n/t.ts';
 
 const CLAVE_PENDIENTE = 'licensePendiente';
 
 type Pendiente = { net: Net; txid: string; plan: PlanId };
 
 let dialogo: HTMLDialogElement | null = null;
+
+function avisarCambioLicencia(): void {
+  window.dispatchEvent(new Event('klinario:licencia'));
+}
 
 function formatearUnidades(valor: bigint, net: Net): string {
   const decimales = net === 'trc20' ? 6 : 18;
@@ -35,10 +45,6 @@ function formatearUnidades(valor: bigint, net: Net): string {
   if (resto === 0n) return entero.toString();
   const frac = resto.toString().padStart(decimales, '0').replace(/0+$/, '');
   return `${entero}.${frac}`;
-}
-
-function fecha(segundos: number): string {
-  return new Date(segundos * 1000).toLocaleString();
 }
 
 async function cargarPendiente(): Promise<Pendiente | null> {
@@ -79,57 +85,81 @@ function asegurarDialogo(): HTMLDialogElement {
   d.innerHTML = `
     <div class="sheet">
       <header>
-        <h2>Licencia</h2>
-        <button id="licClose" class="icon" type="button" aria-label="Cerrar">
+        <h2 data-i18n="lp.titulo">Licencia</h2>
+        <button id="licClose" class="icon" type="button" aria-label="Cerrar"
+          data-i18n-aria="lp.cerrar">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" /></svg>
         </button>
       </header>
       <div id="licEstado" class="empty-note"></div>
-      <label>Plan
+      <label><span data-i18n="lp.plan">Plan</span>
         <select id="licPlan">
           ${Object.entries(PLANES)
-            .map(([p, v]) => `<option value="${p}">${p} — ${v.meses} mes(es) (${v.dias} días)</option>`)
+            .map(
+              ([p, v]) =>
+                `<option value="${p}">${tn('lp.mesUno', 'lp.meses', v.meses, {
+                  plan: p,
+                  dias: v.dias,
+                })}</option>`,
+            )
             .join('')}
         </select>
       </label>
-      <label>Red
+      <label><span data-i18n="lp.red">Red</span>
         <select id="licNet">
-          <option value="bep20" selected>BEP-20 (USDT) — recomendada</option>
-          <option value="trc20">TRC-20 (USDT)</option>
+          <option value="bep20" selected data-i18n="lp.bep20">BEP-20 (USDT) — recomendada</option>
+          <option value="trc20" data-i18n="lp.trc20">TRC-20 (USDT)</option>
         </select>
       </label>
       <div class="spec">
         <div>
-          <b>Dirección</b>
+          <b data-i18n="lp.direccion">Dirección</b>
           <code id="licAddr"></code>
-          <button id="licCopiar" class="ghost" type="button">Copiar dirección</button>
+          <button id="licCopiar" class="ghost" type="button" data-i18n="lp.copiarDireccion">Copiar dirección</button>
         </div>
         <div>
-          <b>Monto exacto</b>
+          <b data-i18n="lp.monto">Monto exacto</b>
           <code id="licMonto"></code>
           <span class="empty-note" id="licMontoRaw"></span>
         </div>
       </div>
       <p id="licComision" class="empty-note"></p>
       <p id="licPreview" class="empty-note"></p>
+      <section class="spec">
+        <div>
+          <b data-i18n="lp.miCodigo">Mi código</b>
+          <code id="licCodigo">—</code>
+          <button id="licCopiarCodigo" class="ghost" type="button" data-i18n="lp.copiarCodigo">Copiar código</button>
+          <button id="licCompartir" class="ghost" type="button" data-i18n="lp.compartir">Compartir enlace</button>
+        </div>
+        <label><span data-i18n="lp.tengo">Tengo un código</span>
+          <input id="licRef" type="text" placeholder="KL-…" autocomplete="off"
+            aria-describedby="licRefAyuda licRefMsg" />
+        </label>
+      </section>
+      <p id="licRefAyuda" class="empty-note" data-i18n="lp.ayudaCodigo">Si te lo dio alguien, escríbelo y pégalo junto al TXID: sin el código no hay forma de atribuir la compra.</p>
+      <p id="licRefMsg" class="empty-note" role="status" aria-live="polite"></p>
       <label>TXID
-        <input id="licTxid" type="text" placeholder="0x… (BEP-20) o hash de 64 hex (TRC-20)" autocomplete="off" />
+        <input id="licTxid" type="text" placeholder="0x… (BEP-20) o hash de 64 hex (TRC-20)"
+          autocomplete="off" data-i18n-placeholder="lp.txidPlaceholder" />
       </label>
       <div class="capital-chips" role="group">
-        <button id="licVerificar" class="primary" type="button">Verificar pago</button>
-        <button id="licRecuperar" class="ghost" type="button" hidden>Recuperar compra</button>
-        <button id="licVarios" class="ghost" type="button">Ya compré (varios TXID)</button>
-        <button id="licImportar" class="ghost" type="button">Importar .lic</button>
-        <button id="licCancelar" class="ghost" type="button" hidden>Cancelar</button>
+        <button id="licVerificar" class="primary" type="button" data-i18n="lp.verificar">Verificar pago</button>
+        <button id="licRecuperar" class="ghost" type="button" hidden data-i18n="lp.recuperar">Recuperar compra</button>
+        <button id="licVarios" class="ghost" type="button" data-i18n="lp.varios">Ya compré (varios TXID)</button>
+        <button id="licComprobante" class="ghost" type="button" hidden data-i18n="lp.comprobante">Copiar comprobante</button>
+        <button id="licImportar" class="ghost" type="button" data-i18n="lp.importar">Importar .lic</button>
+        <button id="licCancelar" class="ghost" type="button" hidden data-i18n="lp.cancelar">Cancelar</button>
       </div>
       <p id="licMsg" class="empty-note"></p>
       <footer>
-        <span class="empty-note">La prueba dura 7 días; al vencer, modo lectura.</span>
-        <button id="licDone" class="ghost" type="button">Cerrar</button>
+        <span class="empty-note" data-i18n="lp.pie">La prueba dura 7 días; al vencer, modo lectura.</span>
+        <button id="licDone" class="ghost" type="button" data-i18n="lp.cerrar">Cerrar</button>
       </footer>
     </div>
   `;
   document.body.appendChild(d);
+  traducirDocumento(d);
 
   const planSel = d.querySelector('#licPlan') as HTMLSelectElement;
   const netSel = d.querySelector('#licNet') as HTMLSelectElement;
@@ -142,7 +172,14 @@ function asegurarDialogo(): HTMLDialogElement {
   const msg = d.querySelector('#licMsg') as HTMLElement;
   const recuperar = d.querySelector('#licRecuperar') as HTMLButtonElement;
   const cancelar = d.querySelector('#licCancelar') as HTMLButtonElement;
+  const codigoEl = d.querySelector('#licCodigo') as HTMLElement;
+  const copiarCodigo = d.querySelector('#licCopiarCodigo') as HTMLButtonElement;
+  const compartirBtn = d.querySelector('#licCompartir') as HTMLButtonElement;
+  const refInput = d.querySelector('#licRef') as HTMLInputElement;
+  const refMsg = d.querySelector('#licRefMsg') as HTMLElement;
+  const comprobanteBtn = d.querySelector('#licComprobante') as HTMLButtonElement;
   let abort: AbortController | null = null;
+  let ultimoPago: { txid: string; plan: PlanId; net: Net; payer: string } | null = null;
 
   const close = (ev?: Event) => {
     ev?.preventDefault();
@@ -162,10 +199,94 @@ function asegurarDialogo(): HTMLDialogElement {
     try {
       await navigator.clipboard.writeText(addr.textContent ?? '');
       const b = d.querySelector('#licCopiar') as HTMLButtonElement;
-      b.textContent = 'Copiado';
-      setTimeout(() => (b.textContent = 'Copiar dirección'), 1200);
+      b.textContent = t('lp.copiado');
+      setTimeout(() => (b.textContent = t('lp.copiarDireccion')), 1200);
     } catch {
       /* clipboard no disponible */
+    }
+  });
+
+  /**
+   * Valida el código que trae el comprador y lo deja en forma canónica. No
+   * guarda nada ni otorga días: el código solo se pega en el mensaje del pago.
+   */
+  function revisarCodigoAjeno(): string | null {
+    const valor = refInput.value.trim();
+    if (valor === '') {
+      refMsg.textContent = '';
+      refInput.removeAttribute('aria-invalid');
+      if (ultimoPago === null) comprobanteBtn.hidden = true;
+      return null;
+    }
+    const revision = validarCodigo(valor);
+    if (!revision.ok) {
+      refMsg.textContent = t('lp.codigoInvalido');
+      refInput.setAttribute('aria-invalid', 'true');
+      return null;
+    }
+    refInput.value = revision.codigo;
+    refInput.removeAttribute('aria-invalid');
+    comprobanteBtn.hidden = false;
+    refMsg.textContent = t('lp.codigoAnotado', { codigo: revision.codigo });
+    return revision.codigo;
+  }
+  refInput.addEventListener('change', () => void revisarCodigoAjeno());
+
+  copiarCodigo.addEventListener('click', async () => {
+    const valor = codigoEl.textContent?.trim() ?? '';
+    if (valor === '' || valor === '—') {
+      refMsg.textContent = t('lp.sinCodigo');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(valor);
+      copiarCodigo.textContent = t('lp.copiado');
+      setTimeout(() => (copiarCodigo.textContent = t('lp.copiarCodigo')), 1200);
+    } catch {
+      refMsg.textContent = t('lp.noCopiar');
+    }
+  });
+
+  /**
+   * Compartir el enlace propio. En la PWA usa la hoja del sistema; en la APK,
+   * el plugin de Capacitor si está instalado (la WebView no tiene
+   * `navigator.share`); si no hay ninguna de las dos, copia.
+   */
+  compartirBtn.addEventListener('click', async () => {
+    const codigo = codigoEl.textContent?.trim() ?? '';
+    if (codigo === '' || codigo === '—') {
+      refMsg.textContent = 'Todavía no tienes código: se asigna al comprar con un referido.';
+      return;
+    }
+
+    let url: string;
+    try {
+      url = construirEnlace(`${location.origin}${location.pathname}`, codigo);
+    } catch {
+      refMsg.textContent = t('lp.codigoRoto');
+      return;
+    }
+
+    const resultado = await compartir({ texto: mensajeCompartir(codigo, url), url });
+    if (resultado === 'copiado') refMsg.textContent = t('lp.enlaceCopiado');
+    else if (resultado === 'fallido') refMsg.textContent = t('lp.noCompartir');
+    // 'compartido' y 'cancelado' no necesitan mensaje: el usuario ya lo sabe.
+  });
+
+  /** Copia el mensaje que el vendedor necesita para emitir con `--ref`. */
+  comprobanteBtn.addEventListener('click', async () => {
+    if (ultimoPago === null) {
+      comprobanteBtn.hidden = true;
+      return;
+    }
+    const codigo = revisarCodigoAjeno() ?? '';
+    const texto = comprobantePago({ ...ultimoPago, codigo, hwid: obtenerHwid() });
+    try {
+      await navigator.clipboard.writeText(texto);
+      msg.textContent = t('lp.comprobanteCopiado');
+    } catch {
+      msg.style.whiteSpace = 'pre-line';
+      msg.textContent = texto;
     }
   });
 
@@ -174,18 +295,26 @@ function asegurarDialogo(): HTMLDialogElement {
     const net = netSel.value as Net;
     addr.textContent = DIRECCIONES[net];
     monto.textContent = `${precioUsdt(plan)} USDT`;
-    montoRaw.textContent = `${montoEsperado(plan, net).toString()} unidades mínimas`;
-    comision.textContent =
-      net === 'bep20'
-        ? 'Comisión de red BEP-20: la pagas tú (unos céntimos), no se devuelve. Finalidad en ~1 s.'
-        : 'Comisión de red TRC-20: la pagas tú (más alta), no se devuelve. Finalidad en ~1 min.';
+    montoRaw.textContent = t('lp.unidades', { n: montoEsperado(plan, net).toString() });
+    comision.textContent = t(net === 'bep20' ? 'lp.comisionBep20' : 'lp.comisionTrc20');
 
     const ahora = Math.floor(Date.now() / 1000);
     try {
       const { registro } = await cargarYAsegurar(ahora);
+      codigoEl.textContent = registro.codigoPropio ?? '—';
+
+      // Si el comprador llegó por un enlace, el campo ya viene relleno.
+      if (refInput.value.trim() === '') {
+        const atribucion = await leerAtribucion(ahora);
+        if (atribucion !== null) {
+          refInput.value = atribucion.codigo;
+          refMsg.textContent = t('lp.atribuido', { codigo: atribucion.codigo });
+        }
+      }
+
       const base = Math.max(registro.derecho?.expiresAt ?? 0, ahora);
       const fin = base + PLANES[plan].dias * 86_400;
-      preview.textContent = `Quedará activa hasta ${fecha(fin)}.`;
+      preview.textContent = t('lp.quedaraHasta', { fecha: fecha(fin) });
     } catch {
       preview.textContent = '';
     }
@@ -196,20 +325,22 @@ function asegurarDialogo(): HTMLDialogElement {
   void actualizarDatos();
 
   async function verificarYRegistrar(txid: string, plan: PlanId, net: Net): Promise<void> {
+    const controlador = new AbortController();
     abort?.abort();
-    abort = new AbortController();
-    const { signal } = abort;
+    abort = controlador;
+    const { signal } = controlador;
     cancelar.hidden = false;
-    msg.textContent =
-      net === 'trc20'
-        ? 'Esperando finalidad en TRON (~1 min)…'
-        : 'Esperando confirmación en BSC (~1 s)…';
+    msg.textContent = t(net === 'trc20' ? 'lp.esperandoTrc' : 'lp.esperandoBep');
 
     await setMeta(CLAVE_PENDIENTE, { net, txid, plan } satisfies Pendiente);
     await refrescarRecuperar();
 
     try {
       const pago = await verificarTxid(txid, plan, net, signal);
+      if (signal.aborted) {
+        if (abort === controlador) msg.textContent = t('lp.cancelada');
+        return;
+      }
       const ahora = Math.floor(Date.now() / 1000);
       await registrarPago(
         {
@@ -222,27 +353,47 @@ function asegurarDialogo(): HTMLDialogElement {
         plan,
         ahora,
       );
+      avisarCambioLicencia();
       await limpiarPendiente();
       await refrescarRecuperar();
 
       const esperado = montoEsperado(plan, net);
-      const excedente = pago.amount > esperado
-        ? ` Pagaste ${formatearUnidades(pago.amount, net)} USDT (${formatearUnidades(esperado, net)} esperados); el excedente no se devuelve.`
-        : '';
+      const excedente =
+        pago.amount > esperado
+          ? t('lp.excedente', {
+              pagado: formatearUnidades(pago.amount, net),
+              esperado: formatearUnidades(esperado, net),
+            })
+          : '';
       const reg = await cargarYAsegurar(ahora);
       const e = calcularEntitlement(reg.registro, ahora);
-      msg.textContent = `Pago confirmado. Licencia activa hasta ${fecha(e.expiresAt)}.${excedente}`;
+      msg.textContent = t('lp.pagado', { fecha: fecha(e.expiresAt) }) + excedente;
+
+      // Los días del referido los suma el vendedor, no la app: si los sumara
+      // aquí, un código inventado con checksum válido daría 10 % gratis.
+      ultimoPago = { txid: pago.txid, plan, net, payer: pago.from };
+      if (revisarCodigoAjeno() !== null) {
+        comprobanteBtn.hidden = false;
+        msg.textContent += t('lp.enviaComprobante');
+      } else {
+        comprobanteBtn.hidden = true;
+      }
+
       txidInput.value = '';
       await actualizarDatos();
     } catch (error) {
-      if (signal.aborted) {
-        msg.textContent = 'Verificación cancelada. Puedes recuperar la compra más tarde.';
-      } else {
-        msg.textContent = error instanceof Error ? error.message : 'Error al verificar';
+      if (abort === controlador) {
+        msg.textContent = signal.aborted
+          ? t('lp.cancelada')
+          : error instanceof Error
+            ? error.message
+            : t('lp.errorVerificar');
       }
     } finally {
-      cancelar.hidden = true;
-      abort = null;
+      if (abort === controlador) {
+        cancelar.hidden = true;
+        abort = null;
+      }
     }
   }
 
@@ -258,7 +409,7 @@ function asegurarDialogo(): HTMLDialogElement {
   d.querySelector('#licVerificar')?.addEventListener('click', () => {
     const txid = txidInput.value.trim();
     if (!txid) {
-      msg.textContent = 'Pega el TXID del pago.';
+      msg.textContent = t('lp.pegaTxid');
       return;
     }
     void verificarYRegistrar(txid, planSel.value as PlanId, netSel.value as Net);
@@ -277,7 +428,7 @@ function asegurarDialogo(): HTMLDialogElement {
   });
 
   d.querySelector('#licVarios')?.addEventListener('click', async () => {
-    const texto = prompt('Pega los TXID separados por comas o saltos de línea:') ?? '';
+    const texto = prompt(t('lp.variosPrompt')) ?? '';
     const txids = texto
       .split(/[\s,;]+/)
       .map((s) => s.trim())
@@ -307,7 +458,8 @@ function asegurarDialogo(): HTMLDialogElement {
         errores.push(`${txid}: ${error instanceof Error ? error.message : 'error'}`);
       }
     }
-    msg.textContent = `Activados ${ok}/${txids.length}.${errores.length ? ' ' + errores.join(' | ') : ''}`;
+    msg.textContent = t('lp.activados', { ok, total: txids.length }) +
+        (errores.length ? ' ' + errores.join(' | ') : '');
     await actualizarDatos();
   });
 
@@ -319,24 +471,32 @@ function asegurarDialogo(): HTMLDialogElement {
       const file = input.files?.[0];
       if (!file) return;
       const texto = await file.text();
-      msg.textContent = 'Verificando token…';
+      msg.textContent = t('lp.verificando');
       try {
         const payload = await verifyToken(texto.trim(), { hwid: obtenerHwid() });
         const ahora = Math.floor(Date.now() / 1000);
         const { registro } = await cargarYAsegurar(ahora);
         const nuevo = aplicarToken(registro, payload, ahora);
         await guardarRegistro(nuevo);
+        avisarCambioLicencia();
         const r = resumenToken(payload);
-        const equipo = r.portatil ? 'portátil' : r.hwid;
-        const pagos = r.pagos === 1 ? '1 pago' : `${r.pagos} pagos`;
+        const equipo = r.portatil ? t('lp.portatil') : r.hwid;
+        const pagos = tn('lp.pagoUno', 'lp.pagos', r.pagos);
         const redes = r.redes.length > 0 ? ` (${r.redes.join(' + ')})` : '';
+        const extra = r.diasExtra > 0 ? t('lp.extra', { n: r.diasExtra, total: r.diasTotales }) : '';
         msg.textContent =
-          `Licencia importada (${r.plan}): emitida ${fecha(r.issuedAt)}, ` +
-          `válida desde ${fecha(r.notBefore)}, activa hasta ${fecha(r.expiresAt)}. ` +
-          `Equipo: ${equipo}. ${pagos}${redes}.`;
+          t('lp.importada', {
+            plan: r.plan,
+            emitida: fecha(r.issuedAt),
+            desde: fecha(r.notBefore),
+            hasta: fecha(r.expiresAt),
+          }) +
+          ' ' +
+          t('lp.equipo', { equipo }) +
+          ` ${pagos}${redes}.${extra}`;
         await actualizarDatos();
       } catch (error) {
-        msg.textContent = error instanceof Error ? error.message : 'Token inválido';
+        msg.textContent = error instanceof Error ? error.message : t('lp.tokenInvalido');
       }
     });
     input.click();
@@ -346,7 +506,7 @@ function asegurarDialogo(): HTMLDialogElement {
   return d;
 }
 
-export async function abrirLicencia(): Promise<void> {
+export async function abrirLicencia(): Promise<Entitlement | null> {
   const d = asegurarDialogo();
   const estado = d.querySelector('#licEstado') as HTMLElement;
   try {
@@ -354,23 +514,25 @@ export async function abrirLicencia(): Promise<void> {
   } catch {
     // El navegador puede bloquear showModal si ya hay un modal abierto.
   }
-  estado.textContent = 'Comprobando licencia…';
+  estado.textContent = t('lp.comprobando');
 
   try {
     const ahora = Math.floor(Date.now() / 1000);
     const { registro, alterado } = await cargarYAsegurar(ahora);
     const e = calcularEntitlement(registro, ahora);
     if (alterado) {
-      estado.textContent = 'Aviso: se detectó el reloj hacia atrás; se usó la última fecha conocida.';
+      estado.textContent = t('lp.relojAtras');
     } else if (e.estado === 'prueba') {
-      estado.textContent = `Prueba activa: ${e.diasRestantes} días restantes.`;
+      estado.textContent = t('lp.pruebaDias', { n: e.diasRestantes });
     } else if (e.estado === 'licencia') {
-      estado.textContent = `Licencia activa hasta ${fecha(e.expiresAt)}.`;
+      estado.textContent = t('lp.activaHasta', { fecha: fecha(e.expiresAt) });
     } else {
-      estado.textContent = 'Modo lectura: sin replay, sin descarga, sin exportación, sin coach.';
+      estado.textContent = t('lp.lectura');
     }
+    return e;
   } catch (error) {
-    estado.textContent = error instanceof Error ? error.message : 'No se pudo leer la licencia.';
+    estado.textContent = error instanceof Error ? error.message : t('lp.noLeer');
+    return null;
   }
 }
 

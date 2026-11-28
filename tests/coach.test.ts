@@ -34,6 +34,14 @@ describe('analizarCoach', () => {
     expect(analizarCoach(entrada)).toEqual(analizarCoach(entrada));
   });
 
+  test('con más pérdidas que ganadas manda revisar el diario', () => {
+    const a = analizarCoach([...ops('ganada', 1), ...ops('perdida', 4)]);
+    expect(a.insight).toContain('Ganaste 1');
+    expect(a.accion).toMatch(/revisa las pérdidas/i);
+    expect(a.motivos).toContain('muestra_suficiente');
+    expect(a.motivos).not.toContain('sin_perdidas');
+  });
+
   test('con muestra empatada pide más datos y no ordena operar', () => {
     const entrada = [...ops('ganada', 5), ...ops('perdida', 5)];
     const a = analizarCoach(entrada);

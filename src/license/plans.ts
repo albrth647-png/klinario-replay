@@ -30,6 +30,17 @@ export function montoEsperado(plan: PlanId, net: Net): bigint {
   return BigInt(PLANES[plan].centavos) * 10n ** BigInt(DECIMALES[net] - 2);
 }
 
+/**
+ * Días extra que se regalan por una compra referida: 10 % del plan, mínimo 1.
+ *
+ * Es una regla y no un número suelto para que el emisor y el verificador del
+ * token no puedan discrepar: si aquí cambiara, un `.lic` viejo seguiría siendo
+ * válido porque el tope se comprueba contra sus propios `days`.
+ */
+export function diasExtraReferido(plan: PlanId): number {
+  return Math.max(1, Math.floor(PLANES[plan].dias / 10));
+}
+
 /** Precio legible, por ejemplo `25.47`. */
 export function precioUsdt(plan: PlanId): string {
   const centavos = PLANES[plan].centavos;

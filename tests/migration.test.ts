@@ -120,6 +120,28 @@ describe('migración desde la base anterior', () => {
     expect(nombres).not.toContain('klinario-v1');
   });
 
+  test('una base v3 se abre en v4, conserva los datos y añade dibujos', async () => {
+    await crearBase(
+      'klinario-v3',
+      {
+        datasets: [{ symbol: 'EURUSD', count: 100 }],
+        trades: [{ closedAt: 2_000, pnl: 25 }],
+        meta: [['accountCurrency', 'EUR']],
+      },
+      3,
+    );
+
+    const app = await cargarApp();
+    const database = await app.db();
+    conexiones.push(database);
+
+    expect(database.objectStoreNames.contains('drawings')).toBe(true);
+    expect((await app.listDatasets()).map((d) => d.symbol)).toEqual(['EURUSD']);
+    expect(await app.listTrades()).toHaveLength(1);
+    expect(await app.getMeta<string>('accountCurrency')).toBe('EUR');
+    expect(await app.listDrawings('EURUSD')).toEqual([]);
+  });
+
   test('si la base nueva ya tiene datos, no los pisa', async () => {
     const app0 = await cargarApp();
     await abrir(app0);

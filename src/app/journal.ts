@@ -1,4 +1,6 @@
 import type { TradeRecord } from '../data/db';
+import { locale } from '../i18n/t.ts';
+import { computeTradePnl } from '../shared/pnl';
 
 export type Stats = {
   trades: number;
@@ -25,24 +27,24 @@ export type Stats = {
 };
 
 export function computeStats(trades: TradeRecord[], capital = 0): Stats {
-  const rateOf = (t: TradeRecord) => (typeof t.fxRate === 'number' && Number.isFinite(t.fxRate) && t.fxRate > 0 ? t.fxRate : 1);
-  const pnlOf = (t: TradeRecord) => t.pnl * rateOf(t);
-  const wins = trades.filter((t) => pnlOf(t) > 0);
-  const losses = trades.filter((t) => pnlOf(t) < 0);
-  const grossWin = wins.reduce((sum, t) => sum + pnlOf(t), 0);
-  const grossLoss = Math.abs(losses.reduce((sum, t) => sum + pnlOf(t), 0));
-  const net = trades.reduce((sum, t) => sum + pnlOf(t), 0);
-  const fees = trades.reduce((sum, t) => sum + (t.fees ?? 0) * rateOf(t), 0);
-  const withR = trades.filter((t) => t.r !== null && Number.isFinite(t.r));
-  const rTotal = withR.reduce((sum, t) => sum + (t.r as number), 0);
+  // Una sola conversión por operación: neto, costes y riesgo en la misma unidad.
+  const calculados = trades.map((trade) => ({ trade, pnl: computeTradePnl(trade) }));
+  const wins = calculados.filter((c) => c.pnl.net > 0);
+  const losses = calculados.filter((c) => c.pnl.net < 0);
+  const grossWin = wins.reduce((sum, c) => sum + c.pnl.net, 0);
+  const grossLoss = Math.abs(losses.reduce((sum, c) => sum + c.pnl.net, 0));
+  const net = calculados.reduce((sum, c) => sum + c.pnl.net, 0);
+  const fees = calculados.reduce((sum, c) => sum + c.pnl.fees, 0);
+  const withR = calculados.filter((c) => c.pnl.r !== null);
+  const rTotal = withR.reduce((sum, c) => sum + (c.pnl.r as number), 0);
 
   // Racha, curva y extremos van en la misma unidad que `net` (divisa de la
   // cuenta). Si una operación está en otra divisa y no se convierte, el
   // drawdown y el neto no cuadrarían entre sí.
   let streak = 0;
   let maxStreak = 0;
-  for (const trade of trades) {
-    if (pnlOf(trade) > 0) {
+  for (const c of calculados) {
+    if (c.pnl.net > 0) {
       streak = Math.max(1, streak + 1);
       maxStreak = Math.max(maxStreak, streak);
     } else {
@@ -53,8 +55,8 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
   let equity = 0;
   let peak = 0;
   let maxDrawdown = 0;
-  for (const trade of trades) {
-    equity += pnlOf(trade);
+  for (const c of calculados) {
+    equity += c.pnl.net;
     peak = Math.max(peak, equity);
     maxDrawdown = Math.max(maxDrawdown, peak - equity);
   }
@@ -63,8 +65,8 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
   // desborda la pila de llamadas.
   let best: number | null = null;
   let worst: number | null = null;
-  for (const trade of trades) {
-    const valor = pnlOf(trade);
+  for (const c of calculados) {
+    const valor = c.pnl.net;
     if (best === null || valor > best) best = valor;
     if (worst === null || valor < worst) worst = valor;
   }
@@ -103,7 +105,10 @@ export function computeStats(trades: TradeRecord[], capital = 0): Stats {
 }
 
 export function formatPrice(value: number, digits = 2): string {
-  return value.toLocaleString('es-ES', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return new Intl.NumberFormat(locale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
 }
 
 export function formatSigned(value: number, digits = 2): string {
@@ -113,15 +118,21 @@ export function formatSigned(value: number, digits = 2): string {
 
 export function formatMoney(value: number): string {
   const sign = value < 0 ? '-' : '';
-  return `${sign}$${Math.abs(value).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const cifra = new Intl.NumberFormat(locale(), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(value));
+  return `${sign}$${cifra}`;
 }
 
 export function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('es-ES', {
+  // `Intl` lanza `RangeError` con una marca inválida; antes devolvía «Invalid Date».
+  if (!Number.isFinite(ms)) return '—';
+  return new Intl.DateTimeFormat(locale(), {
     day: '2-digit',
     month: '2-digit',
     year: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-  });
+  }).format(new Date(ms));
 }

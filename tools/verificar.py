@@ -22,7 +22,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from playwright.sync_api import sync_playwright
 
@@ -131,7 +131,12 @@ def main() -> int:
         pg = ctx.new_page()
         errores: list[str] = []
         pg.on("pageerror", lambda e: errores.append(str(e)))
-        pg.goto(args.url)
+        # La API __fxr solo se publica con ?e2e=1 (nunca en producción normal).
+        partes = urlparse(args.url)
+        query = dict(parse_qsl(partes.query))
+        query["e2e"] = "1"
+        destino = urlunparse(partes._replace(query=urlencode(query)))
+        pg.goto(destino)
         # La app arranca en el hero; el selector de archivos vive en la vista gráfico.
         pg.evaluate("() => { window.location.hash = '#grafico'; }")
         pg.wait_for_selector("#btnPick", state="visible")
@@ -163,11 +168,11 @@ def main() -> int:
         pg.click("#btnReplay")
         pg.wait_for_timeout(500)
         for _ in range(3):
-            pg.click('button[aria-label^="Avanzar"]')
+            pg.click('button[data-act="stepForward"]')
             pg.wait_for_timeout(80)
         pg.evaluate("async () => { const c = window.__fxr.chart, s = c.getData(); c.placeOrderIntent({ side: 'buy', type: 'market', price: s.at(-1).close, quantity: 1 }); await new Promise(r => setTimeout(r, 400)); }")
         for _ in range(5):
-            pg.click('button[aria-label^="Avanzar"]')
+            pg.click('button[data-act="stepForward"]')
             pg.wait_for_timeout(80)
         pg.evaluate("async () => { const c = window.__fxr.chart; c.closePositionIntent(c.getPositions()[0].id); await new Promise(r => setTimeout(r, 700)); }")
         trade = pg.evaluate("async () => (await window.__fxr.store.listTrades()).at(-1)")

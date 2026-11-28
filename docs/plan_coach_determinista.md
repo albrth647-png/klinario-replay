@@ -1,7 +1,9 @@
 # Coach determinista de backtesting — arquitectura definitiva
 
 > Estado: **especificación cerrada; coach v1 mínimo (diario + gate de pago) implementado en
-> `src/coach/coach.ts`; motor geométrico C0–C5 pendiente.**
+> `src/coach/coach.ts`; C0 (captura, geometría de las 6 herramientas), C1 (firma y familias),
+> C2 (inferencia con cobertura/ruido y estados de muestra) y C3 (validación IS/OOS, costes,
+> controles y cinco estados) implementados y probados; C4–C5 pendientes.**
 > Fecha: 25 de noviembre de 2026 · revisión de coherencia: 27 de noviembre de 2026.
 > Depende de `plan_backtesting_global.md` (fases 0–7 hechas; fase 8 con núcleo implementado),
 > `plan_pagos_licencias.md` (token `.lic`, planes y precios) y `plan_referidos.md` (informe compartible).

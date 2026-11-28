@@ -21,6 +21,8 @@
  *   --verificar Comprueba cada pago en cadena y revalida la firma
  *   --clave     Ruta de la clave privada (por defecto, licencias/privada.jwk)
  *   --salida    Ruta del .lic (por defecto, licencias/<pid>.lic)
+ *   --ref       Código de quien trajo la venta: suma el 10 % de días (mínimo 1)
+ *   --codigo-propio  Código del comprador, para que la app le muestre el suyo
  */
 
 import { spawnSync } from 'node:child_process';
@@ -31,7 +33,8 @@ import { fileURLToPath } from 'node:url';
 
 import { toBase64Url } from '../src/license/base64url.ts';
 import { canonicalJson } from '../src/license/canonical.ts';
-import { PLANES, montoEsperado } from '../src/license/plans.ts';
+import { PLANES, diasExtraReferido, montoEsperado } from '../src/license/plans.ts';
+import { validar } from '../src/referidos/codigo.ts';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -72,6 +75,9 @@ try {
   if (!plan || !(plan in DIAS)) {
     throw new Error('Indica un plan válido: 1m, 3m, 6m o 12m');
   }
+
+  const ref = codigoOpcional(opcion('ref'), '--ref');
+  const codigoPropio = codigoOpcional(opcion('codigo-propio'), '--codigo-propio');
 
   const net = opcion('net');
   if (net !== undefined && net !== 'trc20' && net !== 'bep20') {
@@ -128,7 +134,10 @@ try {
   const pid = opcion('pid', `klr-${new Date(inicio * 1000).toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}`);
   const hwid = opcion('hwid', '');
   const dias = DIAS[plan];
-  const expiresAt = inicio + dias * 86_400;
+  // El 10 % se calcula aquí y queda dentro de `expiresAt`: la app no suma nada
+  // por su cuenta, solo lee la fecha firmada.
+  const diasExtra = ref === undefined ? 0 : diasExtraReferido(plan);
+  const expiresAt = inicio + (dias + diasExtra) * 86_400;
   if (issuedAt >= expiresAt) {
     throw new Error('--issued-at debe ser anterior al vencimiento');
   }
@@ -157,6 +166,9 @@ try {
     notBefore: inicio,
     expiresAt,
     hwid,
+    ...(ref !== undefined ? { ref } : {}),
+    ...(diasExtra > 0 ? { dias_extra: diasExtra } : {}),
+    ...(codigoPropio !== undefined ? { codigo_propio: codigoPropio } : {}),
     pays: pagos,
   };
 
@@ -180,7 +192,9 @@ try {
 
   console.log(`\nLicencia emitida: ${salida}`);
   console.log(`  pedido:  ${pid}`);
-  console.log(`  plan:    ${plan} (${dias} días)`);
+  console.log(`  plan:    ${plan} (${dias} días${diasExtra > 0 ? ` + ${diasExtra} de referido` : ''})`);
+  if (ref !== undefined) console.log(`  referido: ${ref}`);
+  if (codigoPropio !== undefined) console.log(`  su código: ${codigoPropio}`);
   console.log(`  vence:   ${new Date(payload.expiresAt * 1000).toISOString()}`);
   console.log(`  equipo:  ${hwid === '' ? 'portátil' : hwid}`);
   console.log(`  pagos:   ${txids.length === 0 ? 'ninguno (cortesía)' : txids.length}`);
@@ -193,6 +207,14 @@ try {
 } catch (error) {
   console.error(`\nError: ${error instanceof Error ? error.message : error}\n`);
   process.exit(1);
+}
+
+/** Código de referido opcional: se normaliza y se valida el checksum. */
+function codigoOpcional(valor, bandera) {
+  if (valor === undefined) return undefined;
+  const revision = validar(valor);
+  if (!revision.ok) throw new Error(`${bandera} no es un código válido (${revision.motivo})`);
+  return revision.codigo;
 }
 
 /** Minúsculas; BSC conserva el prefijo `0x`. */

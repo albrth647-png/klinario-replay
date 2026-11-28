@@ -7,9 +7,15 @@
  * mismo.
  */
 
-import { fromBase64Url } from './base64url';
-import { canonicalJson, type JsonValue } from './canonical';
-import { PUBKEY_JWK } from './pubkey';
+/*
+ * Con extensión `.ts` en los imports de valor: este módulo lo ejecuta también
+ * Node (tools/generar-licencia.mjs --verificar) sin compilar, y Node no resuelve
+ * especificadores sin extensión.
+ */
+import { validar as validarCodigo } from '../referidos/codigo.ts';
+import { fromBase64Url } from './base64url.ts';
+import { canonicalJson, type JsonValue } from './canonical.ts';
+import { PUBKEY_JWK } from './pubkey.ts';
 import type { Net, PlanId, TokenPayload } from './types';
 
 export const TOKEN_PREFIX = 'KLR1';
@@ -183,6 +189,23 @@ function validarPayload(valor: unknown): TokenPayload {
     }
   }
 
+  /*
+   * Campos de referidos: opcionales a propósito, para que los `.lic` emitidos
+   * antes de existir el programa sigan verificando. Cuando están, se validan y
+   * se devuelven: si se devolvieran como `undefined`, `canonicalJson` lanzaría y
+   * un token legítimo se rechazaría como corrupto.
+   */
+  const ref = codigoOpcional(o.ref, 'ref');
+  const codigoPropio = codigoOpcional(o.codigo_propio, 'codigo_propio');
+  const diasExtra = enteroOpcional(o.dias_extra, 'dias_extra');
+
+  if (diasExtra !== undefined && diasExtra > Math.max(1, Math.floor(o.days / 10))) {
+    throw new LicenseError('CONTENIDO', 'Los días extra superan el 10 % del plan');
+  }
+  if (o.expiresAt - o.notBefore < (o.days + (diasExtra ?? 0)) * 86_400) {
+    throw new LicenseError('CONTENIDO', 'El vencimiento no cubre los días declarados');
+  }
+
   return {
     v: 1,
     pid: o.pid,
@@ -192,8 +215,29 @@ function validarPayload(valor: unknown): TokenPayload {
     notBefore: o.notBefore,
     expiresAt: o.expiresAt,
     hwid: o.hwid,
+    ...(ref !== undefined ? { ref } : {}),
+    ...(diasExtra !== undefined ? { dias_extra: diasExtra } : {}),
+    ...(codigoPropio !== undefined ? { codigo_propio: codigoPropio } : {}),
     pays: o.pays as TokenPayload['pays'],
   };
+}
+
+/** Código de referido opcional: ausente, o con checksum válido. */
+function codigoOpcional(valor: unknown, campo: string): string | undefined {
+  if (valor === undefined) return undefined;
+  if (typeof valor !== 'string') throw new LicenseError('CONTENIDO', `${campo} inválido`);
+  const revision = validarCodigo(valor);
+  if (!revision.ok) throw new LicenseError('CONTENIDO', `${campo} no es un código válido`);
+  return revision.codigo;
+}
+
+/** Entero opcional no negativo, con el mismo tope defensivo que `days`. */
+function enteroOpcional(valor: unknown, campo: string): number | undefined {
+  if (valor === undefined) return undefined;
+  if (typeof valor !== 'number' || !Number.isInteger(valor) || valor < 0 || valor > DIAS_MAXIMOS) {
+    throw new LicenseError('CONTENIDO', `${campo} inválido`);
+  }
+  return valor;
 }
 
 function enteroPositivo(valor: unknown): valor is number {

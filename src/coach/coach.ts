@@ -83,7 +83,7 @@ export function analizarCoach(operaciones: readonly OperacionCerrada[]): Analisi
   };
 }
 
-function confianzaPara(total: number): ConfianzaCoach {
+export function confianzaPara(total: number): ConfianzaCoach {
   if (total >= 100) return 'consolidada';
   if (total >= 30) return 'razonable';
   if (total >= 10) return 'provisional';
