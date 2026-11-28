@@ -163,11 +163,11 @@ def main() -> int:
         pg.click("#btnReplay")
         pg.wait_for_timeout(500)
         for _ in range(3):
-            pg.click('button[aria-label^="Avanzar"]')
+            pg.click('button[data-act="stepForward"]')
             pg.wait_for_timeout(80)
         pg.evaluate("async () => { const c = window.__fxr.chart, s = c.getData(); c.placeOrderIntent({ side: 'buy', type: 'market', price: s.at(-1).close, quantity: 1 }); await new Promise(r => setTimeout(r, 400)); }")
         for _ in range(5):
-            pg.click('button[aria-label^="Avanzar"]')
+            pg.click('button[data-act="stepForward"]')
             pg.wait_for_timeout(80)
         pg.evaluate("async () => { const c = window.__fxr.chart; c.closePositionIntent(c.getPositions()[0].id); await new Promise(r => setTimeout(r, 700)); }")
         trade = pg.evaluate("async () => (await window.__fxr.store.listTrades()).at(-1)")
