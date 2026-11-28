@@ -39,6 +39,7 @@ import { registrarRecuperacionDeChunks, registrarServiceWorker } from './pwa/act
 import { iniciarHero3D } from './brand/hero3d';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './app/journal';
 import { computeTradePnl } from './shared/pnl';
+import { escapeAttr, escapeHtml } from './shared/html';
 import {
   applyCosts,
   assetClassLabel,
@@ -683,12 +684,12 @@ function renderInstrument(): void {
   ]
     .map(([key, label]) => `<option value="${key}"${key === sessionKey ? ' selected' : ''}>${label}</option>`)
     .join('');
-  el.instrument.innerHTML = `<p class="open-note">${t('ops.instrumento')} · ${spec.symbol}</p>
-    <p class="spec-meta">${assetClassLabel(spec.assetClass)} · ${sessionLabel(spec)} · ${spec.currency}</p>
+  el.instrument.innerHTML = `<p class="open-note">${t('ops.instrumento')} · ${escapeHtml(spec.symbol)}</p>
+    <p class="spec-meta">${assetClassLabel(spec.assetClass)} · ${sessionLabel(spec)} · ${escapeHtml(spec.currency)}</p>
     <label class="spec-session"><span>Sesión</span><select data-spec="session">${sessionOptions}</select></label>
     <div class="spec-grid">${SPEC_FIELDS.map(
       ([label, key]) =>
-        `<label><span>${label}</span><input data-spec="${key}" inputmode="decimal" value="${spec[key]}" aria-label="${label}"></label>`,
+        `<label><span>${escapeHtml(label)}</span><input data-spec="${key}" inputmode="decimal" value="${escapeAttr(spec[key])}" aria-label="${escapeAttr(label)}"></label>`,
     ).join('')}</div>
     <p class="spec-hint">Ajusta los valores a tu bróker. Spread, deslizamiento y comisión se descuentan al cerrar. Cambiar la sesión recarga el gráfico.</p>`;
 }
@@ -756,7 +757,7 @@ async function renderJournal(): Promise<void> {
       .filter((c) => c !== accountCurrency)
       .map(
         (c) =>
-          `<label><span>${c}→${accountCurrency}</span><input data-fx="${c}" inputmode="decimal" placeholder="1" value="${fxRates[c] ?? ''}"></label>`,
+          `<label><span>${escapeHtml(c)}→${escapeHtml(accountCurrency)}</span><input data-fx="${escapeAttr(c)}" inputmode="decimal" placeholder="1" value="${escapeAttr(fxRates[c] ?? '')}"></label>`,
       )
       .join('')}
   </div>${s.sinCambio > 0 ? `<p class="open-note">${s.sinCambio} operación(es) sin tipo de cambio: se suman 1:1. Escribe el cambio arriba para que el neto y el drawdown sean reales.</p>` : ''}`;
@@ -808,7 +809,7 @@ async function renderJournal(): Promise<void> {
         return `<article class="trade">
         <div><b>${t.side === 'buy' ? 'Compra' : 'Venta'}</b> <span class="meta">${formatPrice(t.entry)} → ${formatPrice(t.exit)}${r}${fees}${mfe}${mae}</span></div>
         <div class="pnl ${tone}">${formatSigned(cuenta.net)}</div>
-        <span class="tag">${t.reason}</span>
+        <span class="tag">${escapeHtml(t.reason)}</span>
         <span class="meta" style="text-align:right">${formatDate(t.closedAt)}</span>
       </article>`;
       })
@@ -906,21 +907,22 @@ async function renderLibrary(): Promise<void> {
         const adj = d.adjustments?.length
           ? ` · ${d.adjustments.length} ajuste${d.adjustments.length === 1 ? '' : 's'}`
           : '';
+        const atribucion = d.license?.attribution ? ` · ${escapeAttr(d.license.attribution)}` : '';
         const lic = d.license
-          ? ` · <span class="lib-license" title="${d.license.name}${d.license.attribution ? ' · ' + d.license.attribution : ''}">${d.license.commercialUse ? '© comercial OK' : '© no comercial'}${d.sourceId ? ' · ' + d.sourceId : ''}</span>`
+          ? ` · <span class="lib-license" title="${escapeAttr(d.license.name)}${atribucion}">${d.license.commercialUse ? '© comercial OK' : '© no comercial'}${d.sourceId ? ' · ' + escapeHtml(d.sourceId) : ''}</span>`
           : '';
         return `<div class="lib-item${active}">
-          <button class="lib-main" data-sym="${d.symbol}">
-            <b>${d.symbol}</b>
+          <button class="lib-main" data-sym="${escapeAttr(d.symbol)}">
+            <b>${escapeHtml(d.symbol)}</b>
             <span>${t('sub.activo', {
               n: num(d.count),
               tf: tfLabel(d.timeframe),
               desde: formatDate(d.from),
               hasta: formatDate(d.to),
             })} · ${cls}</span>
-            <span>${d.source ?? 'CSV'} · ${d.timezone ?? 'UTC'}${adj}${issues ? ` · <em class="lib-warn">${issues}</em>` : ''}${lic}</span>
+            <span>${escapeHtml(d.source ?? 'CSV')} · ${escapeHtml(d.timezone ?? 'UTC')}${adj}${issues ? ` · <em class="lib-warn">${issues}</em>` : ''}${lic}</span>
           </button>
-          <button class="lib-del" data-del="${d.symbol}" aria-label="Borrar ${d.symbol}">
+          <button class="lib-del" data-del="${escapeAttr(d.symbol)}" aria-label="Borrar ${escapeAttr(d.symbol)}">
             <svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
           </button>
         </div>`;
@@ -1009,7 +1011,7 @@ async function renderDownloadResults(query: string): Promise<void> {
       ? found
           .map(
             (item) =>
-              `<button class="dl-item" data-symbol="${item.symbol}"><b>${item.symbol}</b><span>${item.label}</span></button>`,
+              `<button class="dl-item" data-symbol="${escapeAttr(item.symbol)}"><b>${escapeHtml(item.symbol)}</b><span>${escapeHtml(item.label)}</span></button>`,
           )
           .join('')
       : `<p class="empty-note">${t('dl.sinResultados')}</p>`;
@@ -1120,16 +1122,16 @@ function renderMt5Step1(content: HTMLElement, source: Mt5DataSource, dialog: HTM
       <h3>Paso 1: Configurar puente MT5</h3>
       <p class="empty-note">El puente MT5 corre en tu PC. Arráncalo con: <code>cd mt5-bridge && npm start</code></p>
       <label>URL del puente
-        <input id="mt5BridgeUrl" type="text" value="${cfg?.bridgeUrl ?? 'http://localhost:8080'}" placeholder="http://localhost:8080" />
+        <input id="mt5BridgeUrl" type="text" value="${escapeAttr(cfg?.bridgeUrl ?? 'http://localhost:8080')}" placeholder="http://localhost:8080" />
       </label>
       <label>Servidor MT5
-        <input id="mt5Server" type="text" value="${cfg?.server ?? ''}" placeholder="Weltrade-Real" />
+        <input id="mt5Server" type="text" value="${escapeAttr(cfg?.server ?? '')}" placeholder="Weltrade-Real" />
       </label>
       <label>Login
-        <input id="mt5Login" type="text" value="${cfg?.login ?? ''}" placeholder="12345678" />
+        <input id="mt5Login" type="text" value="${escapeAttr(cfg?.login ?? '')}" placeholder="12345678" />
       </label>
       <label>Contraseña
-        <input id="mt5Password" type="password" value="${cfg?.password ?? ''}" placeholder="••••••••" />
+        <input id="mt5Password" type="password" value="${escapeAttr(cfg?.password ?? '')}" placeholder="••••••••" />
       </label>
       <p class="empty-note">💡 Usa la contraseña de inversor (solo lectura) por seguridad.</p>
       <div class="mt5-actions">
@@ -1226,8 +1228,8 @@ function renderMt5Step2(content: HTMLElement, source: Mt5DataSource, dialog: HTM
     }
     symbolList.innerHTML = symbols.map((s) => `
       <label class="mt5-sym-item">
-        <input type="checkbox" data-sym="${s}" ${selected.has(s) ? 'checked' : ''} />
-        <span>${s}</span>
+        <input type="checkbox" data-sym="${escapeAttr(s)}" ${selected.has(s) ? 'checked' : ''} />
+        <span>${escapeHtml(s)}</span>
       </label>
     `).join('');
 
@@ -1291,7 +1293,7 @@ function renderMt5Step3(content: HTMLElement, source: Mt5DataSource, dialog: HTM
     for (const sym of symbols) {
       const item = document.createElement('div');
       item.className = 'mt5-dl-item';
-      item.innerHTML = `<span>${sym}</span> <span class="mt5-dl-status">Descargando...</span>`;
+      item.innerHTML = `<span>${escapeHtml(sym)}</span> <span class="mt5-dl-status">Descargando...</span>`;
       downloadList.appendChild(item);
       const statusSpan = item.querySelector('.mt5-dl-status') as HTMLElement;
 
@@ -1624,10 +1626,10 @@ async function renderHome(): Promise<void> {
         (c, i) => `
       <article class="home-card">
         <span class="k">${String(i + 1).padStart(2, '0')}</span>
-        <h2>${c.title}</h2>
-        <div class="state">${c.state}</div>
+        <h2>${escapeHtml(c.title)}</h2>
+        <div class="state">${escapeHtml(c.state)}</div>
         <div class="actions">
-          <button type="button" ${c.view ? `data-view="${c.view}"` : ''} ${c.actionType ? `data-action="${c.actionType}"` : ''}>${c.action}</button>
+          <button type="button" ${c.view ? `data-view="${escapeAttr(c.view)}"` : ''} ${c.actionType ? `data-action="${escapeAttr(c.actionType)}"` : ''}>${escapeHtml(c.action)}</button>
         </div>
       </article>`,
       )
@@ -1677,7 +1679,7 @@ function renderCmdkList(filter: string): void {
     el.cmdkList.innerHTML = cmdkFiltered
       .map(
         (it, idx) =>
-          `<button class="cmdk-item ${idx === cmdkActive ? 'active' : ''}" data-idx="${idx}">${it.label}<small>${it.hint}</small></button>`,
+          `<button class="cmdk-item ${idx === cmdkActive ? 'active' : ''}" data-idx="${idx}">${escapeHtml(it.label)}<small>${escapeHtml(it.hint)}</small></button>`,
       )
       .join('');
   }

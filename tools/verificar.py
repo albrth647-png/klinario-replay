@@ -31,6 +31,9 @@ TF_MINUTOS = {
     "1h": 60, "2h": 120, "3h": 180, "4h": 240, "6h": 360, "8h": 480, "12h": 720,
 }
 VELAS = 40_320  # 28 días exactos de M1, divisible por todas las temporalidades intradía
+# Símbolo con marcado: el nombre del archivo se convierte en símbolo, así que si
+# un `innerHTML` lo interpola sin escapar, se inyecta una etiqueta real.
+PAYLOAD = "KLINARIO <IMG SRC=X ONERROR=ALERT(1)>"
 FALLOS: list[str] = []
 
 
@@ -85,6 +88,15 @@ def escribir_offset(ruta: Path) -> None:
             f.write(f"2024-01-01T{10 + i // 60:02d}:{i:02d}:00+02:00,{precio},{precio + 1},{precio - 1},{precio + 0.5},10\n")
 
 
+def escribir_xss(ruta: Path) -> None:
+    """CSV mínimo cuyo nombre de archivo lleva el payload de XSS."""
+    with ruta.open("w", encoding="utf-8") as f:
+        f.write("time,open,high,low,close,volume\n")
+        for i in range(60):
+            precio = 100 + i * 0.1
+            f.write(f"2024-01-01T00:{i:02d}:00Z,{precio},{precio + 1},{precio - 1},{precio + 0.5},10\n")
+
+
 def esperar(pg, js: str, timeout: float = 120.0):
     fin = time.time() + timeout
     while time.time() < fin:
@@ -131,6 +143,14 @@ def main() -> int:
         pg = ctx.new_page()
         errores: list[str] = []
         pg.on("pageerror", lambda e: errores.append(str(e)))
+        # Las violaciones de CSP no siempre llegan como `pageerror`: se recogen
+        # con su propio evento, antes de cualquier script de la app.
+        pg.add_init_script(
+            "window.__csp = [];"
+            "document.addEventListener('securitypolicyviolation', (e) => {"
+            "  window.__csp.push(e.violatedDirective + ' ' + e.blockedURI);"
+            "});"
+        )
         # La API __fxr solo se publica con ?e2e=1 (nunca en producción normal).
         partes = urlparse(args.url)
         query = dict(parse_qsl(partes.query))
@@ -214,6 +234,72 @@ def main() -> int:
         pg.click("#dlClose")
         pg.wait_for_timeout(300)
 
+        print("\n8) Símbolo malicioso")
+        malicioso = carpeta / f"{PAYLOAD}.csv"
+        escribir_xss(malicioso)
+        importar(pg, malicioso, 4)
+        pg.click("#btnLib")
+        pg.wait_for_selector("#lib", state="visible")
+        comprobar("símbolo literal en la biblioteca", PAYLOAD in pg.inner_text("#libList"), True)
+        comprobar(
+            "biblioteca sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#libList img').length"),
+            0,
+        )
+        pg.evaluate(
+            "payload => { const b = [...document.querySelectorAll('#libList .lib-main')]"
+            ".find(x => x.textContent.includes(payload)); b.click(); }",
+            PAYLOAD,
+        )
+        pg.wait_for_timeout(1500)
+        esperar(pg, "() => !!(window.__fxr && window.__fxr.chart && document.querySelector('#chart canvas'))")
+        comprobar("símbolo en la cabecera", pg.inner_text("#sym").strip(), PAYLOAD)
+        comprobar(
+            "sin etiquetas en la cabecera",
+            pg.evaluate("() => document.querySelectorAll('img[onerror]').length"),
+            0,
+        )
+
+        pg.click("#btnOps")
+        pg.wait_for_selector("#ops", state="visible")
+        pg.wait_for_timeout(400)
+        comprobar("símbolo literal en el diario", PAYLOAD in pg.inner_text("#instrument"), True)
+        comprobar(
+            "diario sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#instrument img, #stats img, #tradeList img').length"),
+            0,
+        )
+        pg.click("#opsClose")
+
+        pg.click("#btnLicense")
+        pg.wait_for_selector("#license", state="visible")
+        comprobar(
+            "licencia sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#license img').length"),
+            0,
+        )
+        pg.click("#licClose")
+
+        pg.keyboard.press("Control+k")
+        pg.wait_for_timeout(400)
+        comprobar("símbolo literal en el buscador", PAYLOAD in pg.inner_text("#cmdkList"), True)
+        comprobar(
+            "buscador sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#cmdkList img').length"),
+            0,
+        )
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(200)
+
+        comprobar(
+            "CSP declarada",
+            bool(pg.evaluate("() => !!document.querySelector('meta[http-equiv=\"Content-Security-Policy\"]')")),
+            True,
+        )
+        violaciones = pg.evaluate("() => window.__csp || []")
+        comprobar("violaciones CSP", len(violaciones), 0)
+        if violaciones:
+            print("   ", violaciones[:3])
         comprobar("errores de consola", len(errores), 0)
         if errores:
             print("   ", errores[:3])

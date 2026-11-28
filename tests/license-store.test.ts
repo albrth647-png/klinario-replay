@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 
 import { borrarRegistro, cargarRegistro, guardarRegistro } from '../src/license/store';
 import { calcularEntitlement, cargarYAsegurar, registrarPago, RegistryError } from '../src/license/entitlement';
+import { setMeta } from '../src/data/db';
 import type { LicenseRegistry } from '../src/license/store';
 
 const AHORA = 1_800_000_000;
@@ -60,6 +61,25 @@ describe('registro en IndexedDB', () => {
     const e = calcularEntitlement(r, AHORA);
     expect(e.estado).toBe('licencia');
     expect(e.puedeReplay).toBe(true);
+  });
+
+  test('un registro corrupto se sanea y no concede licencia', async () => {
+    await setMeta('license', {
+      v: 1,
+      usados: 'no-es-una-lista',
+      maxVisto: 'ayer',
+      firstRun: null,
+      derecho: { expiresAt: 'mañana', plan: '1m' },
+    });
+    const r = await cargarRegistro(AHORA);
+    expect(r.usados).toEqual([]);
+    expect(r.derecho).toBeNull();
+    const e = calcularEntitlement(r, AHORA);
+    // Lo corrupto se descarta: nunca se interpreta como licencia. El registro es
+    // la única fuente local del inicio de prueba, así que la app vuelve a la
+    // prueba de 7 días, igual que si se borrara el almacenamiento.
+    expect(e.estado).toBe('prueba');
+    expect(e.diasRestantes).toBe(7);
   });
 
   test('sin pago, la prueba está activa tras el primer arranque', async () => {

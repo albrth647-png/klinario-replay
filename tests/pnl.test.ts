@@ -53,6 +53,14 @@ describe('computeTradePnl', () => {
     expect(p.r).toBeCloseTo(-0.5, 10);
   });
 
+  test('una operación sin ficha (sin fxRate) se queda en su divisa y conserva el R', () => {
+    // Sin spec no hay moneda ni tipo de cambio: se asume 1:1 en vez de perder la fila.
+    const p = computeTradePnl({ pnl: 25, risk: 10 });
+    expect(p.rate).toBe(1);
+    expect(p.net).toBe(25);
+    expect(p.r).toBeCloseTo(2.5, 10);
+  });
+
   test('acepta una operación guardada tal cual (tipos estructurales)', () => {
     const trade = { pnl: 30, fees: 2, risk: 15, fxRate: 0.5 };
     const p = computeTradePnl(trade);
