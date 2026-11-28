@@ -70,7 +70,8 @@ export type JournalApi = {
   refreshBadge(): Promise<void>;
   /** Alta de una operación cerrada: persiste y repinta. */
   registrarFill(event: FillEvent): Promise<void>;
-  renderCoach(): Promise<void>;
+  /** Repinta el panel del coach; si se pasa el lote, no vuelve a leer el diario. */
+  renderCoach(lote?: readonly import('../data/db').TradeRecord[]): Promise<void>;
   ficha(): InstrumentSpec | null;
   usarFicha(spec: InstrumentSpec | null): void;
   /** MFE/MAE de las posiciones abiertas con la vela del replay. */

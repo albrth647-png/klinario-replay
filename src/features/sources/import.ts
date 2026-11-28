@@ -2,8 +2,8 @@
  * Importación de archivos CSV.
  *
  * El parseo corre en un worker; aquí se guarda el dataset, se aplican los
- * ajustes corporativos pendientes y se resume la calidad. La página se recarga
- * al terminar para dejar el activo listo (el swap atómico llega en la Fase 4).
+ * ajustes corporativos pendientes y se resume la calidad. Al terminar se activa
+ * el dataset en caliente: sin recargar la página (Fase 4 del refactor).
  */
 
 import type { Dep } from '../../app/ports';

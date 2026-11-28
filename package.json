@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
-    "check": "npm run build && npm run typecheck:tests && npm run test:coverage"
+    "check": "npm run build && npm run typecheck:tests && npm run test:coverage && npm run fronteras",
+    "fronteras": "depcruise src --config .dependency-cruiser.cjs"
   },
   "dependencies": {
     "@capacitor/core": "^7.6.10",
@@ -28,6 +29,7 @@
     "@capacitor/cli": "^7.6.10",
     "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "^5.1.2",
+    "dependency-cruiser": "^18.9.0",
     "fake-indexeddb": "^6.2.8",
     "typescript": "~5.9.3",
     "vite": "^7.1.3",

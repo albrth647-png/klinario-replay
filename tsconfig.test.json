@@ -1,8 +1,15 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["node", "vitest/globals"],
+    "types": [
+      "node",
+      "vitest/globals"
+    ],
     "noUnusedLocals": false
   },
-  "include": ["tests", "vitest.config.ts"]
+  "include": [
+    "tests",
+    "vitest.config.ts",
+    "src/vite-env.d.ts"
+  ]
 }

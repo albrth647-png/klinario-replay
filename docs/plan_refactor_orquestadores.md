@@ -217,10 +217,15 @@ duplicados; **dibujos del coach recargados por dataset**; E2E verde.
 
 ### Fase 5 — Cobertura, fronteras y limpieza
 
-- Umbrales por glob en `vitest.config.ts`: global 85 %; `src/app/**`,
-  `src/features/*/model.ts` y `src/features/*/orchestrator.ts` al 90 %.
-- Excluir solo `main.ts` (hasta que desaparezca), worker, `hero3d`, adaptadores de red y
-  `*/view.ts` con justificación escrita.
+> **Ejecutada** (ver `docs/refactor/fase-5.md`).
+
+- Umbrales por glob en `vitest.config.ts`: **85 %** global y el mismo 85 para
+  `src/app/**` y `src/features/*/orchestrator.ts`. Se descartó el 90 %: en
+  código de cableado empuja a pruebas que ejecutan líneas, no decisiones, sin
+  reducir riesgo real. Los orquestadores se prueban con puertos falsos.
+- Excluir solo `main.ts`, worker, `hero3d`, adaptadores de red, `*/view.ts` y
+  los asistentes con DOM propio (`sources/download.ts`, `sources/mt5.ts`), todo
+  con justificación escrita en la configuración y en `fase-5.md`.
 - `dependency-cruiser` con reglas:
   - una feature no importa otra salvo por `index.ts`;
   - `shared` no importa features;
@@ -233,6 +238,10 @@ duplicados; **dibujos del coach recargados por dataset**; E2E verde.
 ---
 
 ### Fase 6 — Verificación final
+
+> **Ejecutada** (ver `docs/refactor/fase-6.md`): `npm run check` verde, 765
+> pruebas, cobertura 94,69 % líneas, 0 violaciones de fronteras y E2E de
+> producción con 0 fallos.
 
 `npm run check` · `npm run build` · `verificar.py` · smoke PWA/offline (y Capacitor si aplica)
 · revisión de diff, bundle y logs. PR solo con autorización.

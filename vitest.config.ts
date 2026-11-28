@@ -19,25 +19,37 @@ export default mergeConfig(
         reporter: ['text', 'html'],
         reportsDirectory: 'coverage',
         include: ['src/**/*.ts'],
-        // Suelo del proyecto: 85 % en las cuatro métricas. Ahora mismo está por
-        // encima (96,9 % líneas, 94,2 % sentencias, 90 % funciones, 87 % ramas).
-        thresholds: { lines: 85, statements: 85, functions: 85, branches: 85 },
+        // Suelo del proyecto: 85 % en las cuatro métricas. El mismo 85 se exige
+        // por glob al núcleo y a los orquestadores, para que no queden por
+        // debajo aunque la media global los tape. No se sube a 90: en código de
+        // cableado eso empuja a pruebas que ejecutan líneas en vez de comprobar
+        // decisiones, y aquí el E2E ya cubre el camino completo.
+        thresholds: {
+          lines: 85,
+          statements: 85,
+          functions: 85,
+          branches: 85,
+          'src/app/**/*.ts': { lines: 85, statements: 85, functions: 85, branches: 85 },
+          'src/features/*/orchestrator.ts': {
+            lines: 85,
+            statements: 85,
+            functions: 85,
+            branches: 85,
+          },
+        },
         exclude: [
-          // Cableado: entrada de la app y composition root. Se cubre con la
-          // suite E2E de tools/verificar.py, que maneja la app entera.
+          // Entrada de la app: solo arranca `createApp()`. El composition root
+          // y cada feature sí se prueban con puertos falsos.
           'src/main.ts',
-          'src/app/orchestrator.ts',
-          // Vistas y orquestadores de features: tocan DOM, IndexedDB y el
-          // widget real. La Fase 4/5 los prueba con puertos falsos y sube el
-          // umbral por glob (90 % en model/orchestrator); hasta entonces el
-          // contrato se verifica con el E2E.
+          // Vistas: construyen marcado con datos ya calculados. Se prueban por
+          // el E2E y por los tests de sus helpers puros (`model`, `html`).
           'src/features/*/view.ts',
-          'src/features/*/orchestrator.ts',
           // Barrels: solo reexportan, sin código ejecutable propio.
           'src/features/*/index.ts',
-          // Pegamento de fuentes: worker de parseo, panel de descarga y puente
-          // MT5. Su lógica pura (feed, normalización, calidad) sí se prueba.
-          'src/features/sources/import.ts',
+          // Asistentes con DOM propio (diálogo de descarga y asistente MT5):
+          // crean y consultan marcado en tiempo de ejecución y el de MT5 habla
+          // con el puente local. El E2E comprueba que abren y cierran; la
+          // lógica de datos que consumen (`data/sources/*`) sí está cubierta.
           'src/features/sources/download.ts',
           'src/features/sources/mt5.ts',
           // Renderizador canvas del hero: necesita un canvas real. Su matemática

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite de caracterización de Klinario Replay (Fase 0).
+"""Suite E2E de Klinario Replay (fases 0-5 del refactor).
 
 Genera sus propios CSV deterministas (no usa datos privados), los importa en la
 app y comprueba las invariantes que ninguna fase puede romper:
@@ -127,7 +127,7 @@ def main() -> int:
     ap.add_argument("--dir", default="")
     args = ap.parse_args()
 
-    print(f"Klinario Replay · suite Fase 0 · {urlparse(args.url).netloc}")
+    print(f"Klinario Replay · suite E2E · {urlparse(args.url).netloc}")
     carpeta = Path(args.dir) if args.dir else Path(tempfile.mkdtemp(prefix="klinario-suite-"))
     carpeta.mkdir(parents=True, exist_ok=True)
     principal, mt5 = carpeta / "Klinario-Vol-Suite.csv", carpeta / "Klinario-Suite-MT5.csv"
@@ -358,6 +358,25 @@ def main() -> int:
         )
         comprobar("sesión sin recarga", pg.evaluate("() => window.__sinRecarga"), "vivo")
         pg.click("#opsClose")
+
+        print("\n10) Cerrar los diálogos dinámicos")
+        pg.click("#btnLib")
+        pg.wait_for_selector("#libMt5", state="visible")
+        pg.click("#libMt5")
+        pg.wait_for_selector("#mt5Wizard")
+        comprobar("MT5 abre", pg.is_visible("#mt5Wizard"), True)
+        pg.click("#mt5Close")
+        pg.wait_for_timeout(300)
+        # El <dialog> lleva class="sheet"; sin la regla `:not([open])` queda
+        # visible aunque `open` sea false. Esta comprobación lo impide volver.
+        comprobar("MT5 cierra", pg.is_visible("#mt5Wizard"), False)
+
+        pg.click("#btnLicense")
+        pg.wait_for_selector("dialog#license")
+        comprobar("licencia abre", pg.is_visible("dialog#license"), True)
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        comprobar("licencia cierra", pg.is_visible("dialog#license"), False)
 
         comprobar(
             "CSP declarada",

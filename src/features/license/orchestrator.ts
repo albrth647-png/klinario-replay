@@ -1,6 +1,6 @@
 /**
  * Orquestador de licencia: abre el panel, relee el derecho y pinta la vista de
- * Licencia: abre el panel, relee el derecho y pinta la vista de Licencia.
+ * licencia dentro de la app.
  */
 
 import { porId } from '../../app/dom';
