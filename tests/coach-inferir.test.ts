@@ -200,7 +200,7 @@ describe('inferencia: honestidad y motivos', () => {
     expect(r.motivos).toEqual(['sin_dibujos_validos']);
   });
 
-  test('un rectángulo no define una recta que explique entradas', () => {
+  test('un rectángulo se infiere por su borde bajo en largos', () => {
     const bars = serie();
     const caja: DibujoEntrada = {
       id: 'r1',
@@ -211,8 +211,11 @@ describe('inferencia: honestidad y motivos', () => {
       ],
     };
     const r = inferir(operaciones(bars, TOQUES), [caja], bars);
-    expect(r.estado).toBe('no_concluyente');
-    expect(r.motivos).toEqual(['sin_dibujos_validos']);
+    expect(r.estado).toBe('inferida');
+    expect(r.explicadas).toBe(5);
+    expect(r.regla?.familia).toBe('F5');
+    expect(r.regla?.direccion).toBe('larga');
+    expect(r.regla?.firma.tipo).toBe('RANG');
   });
 
   test('un dibujo descartado no se usa', () => {

@@ -6,6 +6,11 @@ ios/
 *.aab
 .DS_Store
 
+# Secretos locales: nunca se versionan.
+.env
+.env.*
+!.env.example
+
 # Licencias: la clave privada del emisor nunca entra al repositorio.
 licencias/
 

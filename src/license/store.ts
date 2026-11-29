@@ -12,6 +12,8 @@ export const CLAVE_REGISTRO = 'license';
 export type Derecho = {
   expiresAt: number;
   plan?: PlanId;
+  /** Versión del motor que emitió el `.lic`; ausente en los anteriores. */
+  motor?: number;
 };
 
 export type LicenseRegistry = {
@@ -60,7 +62,14 @@ export async function cargarRegistro(ahora: number): Promise<LicenseRegistry> {
     firstRun: typeof guardado.firstRun === 'number' ? guardado.firstRun : ahora,
     derecho:
       guardado.derecho && typeof guardado.derecho.expiresAt === 'number'
-        ? { expiresAt: guardado.derecho.expiresAt, plan: guardado.derecho.plan }
+        ? {
+            expiresAt: guardado.derecho.expiresAt,
+            plan: guardado.derecho.plan,
+            ...(typeof guardado.derecho.motor === 'number' &&
+            Number.isInteger(guardado.derecho.motor)
+              ? { motor: guardado.derecho.motor }
+              : {}),
+          }
         : null,
     ...(typeof guardado.codigoPropio === 'string' && guardado.codigoPropio !== ''
       ? { codigoPropio: guardado.codigoPropio }

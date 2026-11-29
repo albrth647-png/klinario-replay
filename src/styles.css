@@ -1,3 +1,67 @@
+.coach-hallazgos {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.coach-hallazgo {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.coach-hallazgo strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.coach-hallazgo p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+.coach-otros {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.coach-otros summary {
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+  padding: 8px 0;
+}
+
+.coach-otros .coach-hallazgo {
+  margin-top: 8px;
+}
+
+.coach-etiquetas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.coach-etiqueta {
+  position: absolute;
+  transform: translateY(-50%);
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(11, 14, 19, 0.9);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 :root {
   color-scheme: dark;
   --bg: #0b0e13;

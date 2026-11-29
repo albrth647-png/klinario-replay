@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   assetClassLabel,
+  costeDeOperacion,
   inferInstrument,
   isInstrumentSpec,
   normalizeSpec,
@@ -137,6 +138,55 @@ describe('isInstrumentSpec', () => {
     expect(isInstrumentSpec('AAA')).toBe(false);
     expect(isInstrumentSpec({})).toBe(false);
     expect(isInstrumentSpec({ ...completa, symbol: 42 })).toBe(false);
+  });
+});
+
+describe('costeDeOperacion', () => {
+  const spec: InstrumentSpec = {
+    symbol: 'EURUSD',
+    assetClass: 'forex',
+    tickSize: 0.0001,
+    multiplier: 1,
+    minQuantity: 0.01,
+    spread: 0.0002,
+    commission: 0,
+    commissionPerUnit: 0,
+    slippageTicks: 1,
+    currency: 'USD',
+    session: 'forex',
+    timezone: 'UTC',
+  };
+
+  test('suma el spread y los dos deslizamientos en precio', () => {
+    expect(costeDeOperacion(spec)).toBeCloseTo(0.0004, 10);
+  });
+
+  test('convierte la comisión fija a precio con la cantidad', () => {
+    expect(costeDeOperacion({ ...spec, spread: 0, slippageTicks: 0, commission: 1 })).toBeCloseTo(2, 10);
+    expect(
+      costeDeOperacion(
+        { ...spec, spread: 0, slippageTicks: 0, commission: 1, multiplier: 100 },
+        { cantidad: 1 },
+      ),
+    ).toBeCloseTo(0.02, 10);
+  });
+
+  test('convierte la comisión por unidad y respeta el tipo de cambio', () => {
+    const s = { ...spec, spread: 0, slippageTicks: 0, commission: 0, commissionPerUnit: 1 };
+    expect(costeDeOperacion(s, { cantidad: 2, fxRate: 2 })).toBeCloseTo(1, 10);
+  });
+
+  test('sanea valores imposibles sin devolver NaN', () => {
+    const raro = {
+      ...spec,
+      tickSize: 0,
+      multiplier: 0,
+      spread: -1,
+      slippageTicks: -1,
+      commission: -1,
+      commissionPerUnit: -1,
+    };
+    expect(costeDeOperacion(raro)).toBe(0);
   });
 });
 

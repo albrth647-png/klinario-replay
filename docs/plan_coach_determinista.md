@@ -3,7 +3,12 @@
 > Estado: **especificación cerrada; coach v1 mínimo (diario + gate de pago) implementado en
 > `src/coach/coach.ts`; C0 (captura, geometría de las 6 herramientas), C1 (firma y familias),
 > C2 (inferencia con cobertura/ruido y estados de muestra) y C3 (validación IS/OOS, costes,
-> controles y cinco estados) implementados y probados; C4–C5 pendientes.**
+> controles y cinco estados) implementados y probados. Fase 2 añade selección determinista de
+> parámetros (solo IS), agregador y resumen de panel cableado al diario. Fase 3 añade el informe
+> canónico con hash (C5) y la carga diferida del coach tras el gate. C4 (12 hallazgos, plantillas,
+> integración en panel/informe, `motor` opcional y hueco de referido) está implementado; C4a está
+> implementado con la regla `coachPipRuler`, etiquetas de distancia y barra de estado; C5 exporta PNG y
+> vista imprimible (PDF) y persiste los informes.**
 > Fecha: 25 de noviembre de 2026 · revisión de coherencia: 27 de noviembre de 2026.
 > Depende de `plan_backtesting_global.md` (fases 0–7 hechas; fase 8 con núcleo implementado),
 > `plan_pagos_licencias.md` (token `.lic`, planes y precios) y `plan_referidos.md` (informe compartible).
@@ -698,8 +703,8 @@ No es un extra: es la prueba visible de lo que afirma.
 
 | Pieza | Qué hace | Dónde se engancha |
 |---|---|---|
-| **Regla de pips** (`pipRuler`) | se arrastra de A a B y muestra **pips**, dinero (con el lote del diario), % del precio y número de velas | plugin de dibujo propio: `chart.registerDrawingTool()` (`Chart.d.ts:824`), interfaz `DrawingPlugin` (`commons/dist/types/drawing.d.ts:174`) |
-| **Etiqueta en la línea** | cada `trendLine` / `horizontalLine` muestra a la derecha su distancia en pips a la vela actual | `DrawingState.style.text` + `meta`, o overlay propio |
+| **Regla de pips** (`coachPipRuler`) | se arrastra de A a B y muestra **pips/puntos/dólares**, % del precio y número de velas; el dinero solo se añadiría con un lote explícito, que hoy no se inventa | plugin de dibujo propio: `chart.registerDrawingTool()` (`Chart.d.ts:824`), interfaz `DrawingPlugin` (`commons/dist/types/drawing.d.ts:174`) |
+| **Etiqueta en la línea** | cada `trendLine` / `horizontalLine` muestra a la derecha su distancia en pips a la vela actual | capa `widget.getSlot('chart')` + `chart.getDrawingRect()`; no modifica el dibujo |
 | **Item en la barra de estado** | "última vela: 12 pips · desde apertura: +8" | `StatusBarItemSpec` (`widget/types.d.ts:472`), opcional, apagado por defecto |
 
 #### ¿Se usa una librería abierta o se escribe?
@@ -793,8 +798,9 @@ se puede recalcular. Y es lo que permite que un informe compartido sea verificab
 | `coach_indice` | `[hashDatos, hash]` | índice para comparar dibujos del mismo dataset |
 
 `drawings` va separado de `trades`: son vidas distintas. Borrar operaciones no debe borrar dibujos.
-`src/data/db.ts` está en `DB_VERSION = 3`; añadir estos tres stores exige subir a **4** y crearlos en
-`onupgradeneeded` sin tocar `datasets`, `trades`, `meta`, `instruments` ni `m1blocks`.
+`src/data/db.ts` está en `DB_VERSION = 5`; los stores `coach_informes` y `coach_indice` se crean en
+`onupgradeneeded` sin tocar `datasets`, `trades`, `meta`, `instruments`, `m1blocks` ni `drawings`.
+(`drawings` se añadió en la versión 4; los informes, en la 5.)
 
 ### 13.2 Informe (JSON canónico)
 
@@ -846,9 +852,9 @@ Eso evita reemitir los `.lic` que ya existen y mantiene la regla del §14.4. El 
 ```
 
 - `plan` de pago → el panel se monta. `plan` no puede faltar: el token no verifica sin él.
-- `motor` (opcional, a añadir en C5 si los informes necesitan versión explícita) → versión del motor
-  con la que se emitieron; si la app tiene un motor más nuevo, el informe viejo se marca
-  `motor_distinto` en lugar de recalcularse en silencio. Sin `motor`, se asume `1`.
+- `motor` (opcional) → versión del motor con la que se emitieron; si la app tiene un motor más nuevo,
+  el informe viejo se marca `motor_distinto` en lugar de recalcularse en silencio. Sin `motor`, se asume `1`.
+  Ya se firma con `tools/generar-licencia.mjs --motor` y se guarda en `Entitlement`.
 - `ref`, `dias_extra` y `codigo_propio` son los campos de `plan_referidos.md`; no cambian el gate.
 
 Un solo punto de decisión en `main.ts` (API real):
@@ -861,9 +867,9 @@ if (lic.coachVisible) {
 }
 ```
 
-**Estado actual (v1):** `main.ts` importa `analizarCoach` de forma estática y el panel se oculta con
-`coachVisible`; el código del coach **sí viaja** al usuario gratuito. C5 debe mover ese import detrás
-del `import()` dinámico y montar el panel desde `panel.ts` para cumplir la consecuencia de abajo.
+**Estado actual:** el panel se monta en el diario y carga `agregador`/`panel`/`informe`/`exportar` con
+`import()` después de comprobar `coachVisible`; el gráfico hace lo mismo con la captura y C4a. El código
+del coach no viaja al usuario gratuito.
 
 Consecuencia útil: el paquete del coach **no viaja** al usuario gratuito. Ni peso, ni código, ni curva de
 aprendizaje.

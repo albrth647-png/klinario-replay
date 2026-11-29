@@ -13,14 +13,53 @@ import type { Dep, JournalApi } from '../../app/ports';
 import type { TradeRecord } from '../../data/db';
 import {
   applyCosts,
+  costeDeOperacion,
   hasCosts,
   normalizeSpec,
   type InstrumentSpec,
 } from '../../data/instruments';
-import { analizarCoach, type OperacionCerrada } from '../../coach/coach';
-import { t } from '../../i18n/t.ts';
+import type { AnalisisDibujos } from '../../coach/agregador';
+import type { OperacionCerrada } from '../../coach/coach';
+import type { ReporteVisible } from '../../coach/exportar';
+import type { Hallazgo, HallazgoId } from '../../coach/hallazgos';
+import type { OperacionInferida } from '../../coach/inferir';
+import type { ResumenPanel } from '../../coach/panel';
+import type { DibujoEntrada } from '../../coach/tipos';
+import type { Bar } from '../../data/csv';
+import { fechaCorta, num, t, type Clave } from '../../i18n/t.ts';
+import { escapeHtml } from '../../shared/html';
 import { computeTradePnl } from '../../shared/pnl';
 import { renderDiario, SESSION_PRESETS } from './view';
+
+const TEXTO_HALLAZGO: Record<HallazgoId, { titulo: Clave; texto: Clave }> = {
+  'H-01': { titulo: 'hallazgo.H-01.titulo', texto: 'hallazgo.H-01.texto' },
+  'H-02': { titulo: 'hallazgo.H-02.titulo', texto: 'hallazgo.H-02.texto' },
+  'H-03': { titulo: 'hallazgo.H-03.titulo', texto: 'hallazgo.H-03.texto' },
+  'H-04': { titulo: 'hallazgo.H-04.titulo', texto: 'hallazgo.H-04.texto' },
+  'H-05': { titulo: 'hallazgo.H-05.titulo', texto: 'hallazgo.H-05.texto' },
+  'H-06': { titulo: 'hallazgo.H-06.titulo', texto: 'hallazgo.H-06.texto' },
+  'H-07': { titulo: 'hallazgo.H-07.titulo', texto: 'hallazgo.H-07.texto' },
+  'H-08': { titulo: 'hallazgo.H-08.titulo', texto: 'hallazgo.H-08.texto' },
+  'H-09': { titulo: 'hallazgo.H-09.titulo', texto: 'hallazgo.H-09.texto' },
+  'H-10': { titulo: 'hallazgo.H-10.titulo', texto: 'hallazgo.H-10.texto' },
+  'H-11': { titulo: 'hallazgo.H-11.titulo', texto: 'hallazgo.H-11.texto' },
+  'H-12': { titulo: 'hallazgo.H-12.titulo', texto: 'hallazgo.H-12.texto' },
+};
+
+function tarjetaHallazgo(hallazgo: Hallazgo): string {
+  const claves = TEXTO_HALLAZGO[hallazgo.id];
+  return `<article class="coach-hallazgo"><strong>${escapeHtml(
+    t(claves.titulo),
+  )}</strong><p>${escapeHtml(t(claves.texto, hallazgo.params))}</p></article>`;
+}
+
+const TEXTO_ESTADO_COACH = {
+  valida: 'coach.estadoValida',
+  fragil: 'coach.estadoFragil',
+  orientativo: 'coach.estadoOrientativo',
+  no_concluyente: 'coach.estadoNoConcluyente',
+  descartada: 'coach.estadoDescartada',
+} as const;
 
 type OpenPosition = {
   id: string;
@@ -44,6 +83,12 @@ export function crearDiario(ctx: Dep): JournalApi {
   /** Ids ya anotados, para no duplicar si llega un segundo fill del mismo cierre. */
   const loggedPositions = new Set<string>();
   let lastJournalPaint = 0;
+  let ultimoResumenCoach: ResumenPanel | null = null;
+  let ultimoAnalisisCoach: AnalisisDibujos | null = null;
+  let ultimasBarsCoach: Bar[] = [];
+  let ultimoSimboloCoach = '';
+  let ultimaTemporalidadCoach = '';
+  let ultimaClaveCoach = '';
 
   /**
    * Tipo de cambio a la moneda de la cuenta. Devuelve `undefined` cuando falta: la
@@ -195,11 +240,13 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   async function renderCoach(lote?: readonly TradeRecord[]): Promise<void> {
-    const { license, store } = ctx();
+    const { license, store, estado, chart } = ctx();
     const panel = porId('coachPanel');
     const estadoEl = porId('coachEstado');
     const insightEl = porId('coachInsight');
     const accionEl = porId('coachAccion');
+    const hallazgosEl = porId('coachHallazgos');
+    const exportBtn = porId<HTMLButtonElement>('coachExportar');
     if (!panel || !estadoEl || !insightEl || !accionEl) return;
 
     if (!license.permisos().coachVisible) {
@@ -208,23 +255,151 @@ export function crearDiario(ctx: Dep): JournalApi {
     }
 
     const trades = lote ?? (await store.listTrades());
-    const operaciones: OperacionCerrada[] = trades.map((trade) => ({
-      resultado:
-        trade.pnl > 0 ? 'ganada' : trade.pnl < 0 ? 'perdida' : 'breakeven',
-      pnl: trade.pnl,
-    }));
-    const analisis = analizarCoach(operaciones);
+    const dataset = estado.get().dataset;
+    const bars: Bar[] = dataset
+      ? chart.barras().map((bar) => ({
+          time: bar.time,
+          open: bar.open,
+          high: bar.high,
+          low: bar.low,
+          close: bar.close,
+          // El coach no usa volumen; se rellena para cumplir `Bar`.
+          volume: 0,
+        }))
+      : [];
 
+    // Sin serie no se puede validar; se conserva el resumen del diario que ya
+    // existía. Con serie, el panel pasa a usar el dibujo y las puertas de C3.
+    if (!dataset || bars.length < 3) {
+      const { analizarCoach } = await import('../../coach/coach');
+      const operaciones: OperacionCerrada[] = trades.map((trade) => ({
+        resultado:
+          trade.pnl > 0 ? 'ganada' : trade.pnl < 0 ? 'perdida' : 'breakeven',
+        pnl: trade.pnl,
+      }));
+      const analisis = analizarCoach(operaciones);
+
+      panel.hidden = false;
+      estadoEl.textContent =
+        analisis.confianza === null
+          ? t('coach.muestraCorta', { n: analisis.operaciones })
+          : t('coach.resumen', {
+              n: analisis.operaciones,
+              confianza: analisis.confianza,
+            });
+      insightEl.textContent = analisis.insight ?? t('coach.sinVeredicto');
+      accionEl.textContent = analisis.accion ?? '';
+      if (hallazgosEl) hallazgosEl.innerHTML = '';
+      if (exportBtn) exportBtn.disabled = true;
+      ultimoAnalisisCoach = null;
+      ultimoResumenCoach = null;
+      ultimasBarsCoach = [];
+      ultimaClaveCoach = '';
+      return;
+    }
+
+    const delSimbolo = trades.filter((trade) => trade.symbol === dataset.symbol);
+    const dibujosGuardados = await store.listDrawings(dataset.symbol);
+    const dibujos: DibujoEntrada[] = dibujosGuardados.map((registro) => ({
+      id: registro.state.id,
+      type: registro.state.type,
+      anchors: registro.state.anchors,
+    }));
+    const costes = ficha ? costeDeOperacion(ficha) : null;
+    const ultimaBarra = bars[bars.length - 1]!;
+    const ultimaOperacion = delSimbolo[delSimbolo.length - 1];
+    const clave = [
+      dataset.symbol,
+      dataset.timeframe,
+      bars.length,
+      ultimaBarra.time,
+      delSimbolo.length,
+      ultimaOperacion?.closedAt ?? 0,
+      ultimaOperacion?.id ?? '',
+      dibujosGuardados.map((registro) => `${registro.id}:${registro.updatedAt}`).join(','),
+      costes ?? 'null',
+      ficha?.spread ?? 0,
+      ficha?.commission ?? 0,
+      ficha?.commissionPerUnit ?? 0,
+      ficha?.slippageTicks ?? 0,
+      ficha?.assetClass ?? '',
+      ficha?.tickSize ?? 0,
+      ficha?.multiplier ?? 0,
+    ].join('|');
+
+    // El replay repinta cada 400 ms; sin esta caché se repetiría la rejilla y
+    // los 1.000 remuestreos de C3 en cada paso.
+    if (clave !== ultimaClaveCoach || !ultimoResumenCoach) {
+      // Import dinámico: el chunk del coach no viaja a quien no tiene derecho.
+      const [{ analizarDibujos }, { resumirPanel }] = await Promise.all([
+        import('../../coach/agregador'),
+        import('../../coach/panel'),
+      ]);
+      const operaciones: OperacionInferida[] = delSimbolo.map((trade) => ({
+        entrada: trade.openedAt,
+        direccion: trade.side === 'buy' ? 'larga' : 'corta',
+        pnl: trade.pnl,
+        entradaPrecio: trade.entry,
+        stop: trade.stopLoss,
+        mfe: trade.mfe,
+        riesgo: trade.risk,
+        r: trade.r,
+      }));
+      ultimoAnalisisCoach = analizarDibujos({
+          operaciones,
+          dibujos,
+          bars,
+          costes,
+          ficha: ficha
+            ? {
+                assetClass: ficha.assetClass,
+                tickSize: ficha.tickSize,
+                symbol: ficha.symbol,
+                currency: ficha.currency,
+              }
+            : null,
+          motor: 1,
+          simbolo: dataset.symbol,
+          temporalidad: dataset.timeframe,
+        });
+      ultimoResumenCoach = resumirPanel(ultimoAnalisisCoach);
+      ultimasBarsCoach = bars;
+      ultimoSimboloCoach = dataset.symbol;
+      ultimaTemporalidadCoach = dataset.timeframe;
+      ultimaClaveCoach = clave;
+    }
+
+    const resumen = ultimoResumenCoach;
+    if (!resumen) return;
     panel.hidden = false;
+    if (exportBtn) exportBtn.disabled = !resumen.veredicto;
     estadoEl.textContent =
-      analisis.confianza === null
-        ? t('coach.muestraCorta', { n: analisis.operaciones })
-        : t('coach.resumen', {
-            n: analisis.operaciones,
-            confianza: analisis.confianza,
-          });
-    insightEl.textContent = analisis.insight ?? t('coach.sinVeredicto');
-    accionEl.textContent = analisis.accion ?? '';
+      resumen.clase === 'sin_dibujos'
+        ? t('coach.sinDibujosEstado')
+        : resumen.clase === 'sin_regla'
+          ? t('coach.sinRegla')
+          : resumen.clase === 'sin_parametros'
+            ? t('coach.sinParametros')
+            : resumen.confianza
+              ? t('coach.resumen', {
+                  n: resumen.operaciones,
+                  confianza: resumen.confianza,
+                })
+              : t('coach.muestraCorta', { n: resumen.operaciones });
+    insightEl.textContent = resumen.frase ?? t('coach.sinVeredicto');
+    accionEl.textContent = resumen.estado
+      ? t(TEXTO_ESTADO_COACH[resumen.estado])
+      : resumen.clase === 'sin_dibujos'
+        ? t('coach.sinDibujos')
+        : '';
+    if (hallazgosEl) {
+      const otros = resumen.otros.length
+        ? `<details class="coach-otros"><summary>${escapeHtml(
+            t('coach.otros'),
+          )}</summary>${resumen.otros.map(tarjetaHallazgo).join('')}</details>`
+        : '';
+      hallazgosEl.innerHTML = `${resumen.hallazgos.map(tarjetaHallazgo).join('')}${otros}`;
+    }
   }
 
   function cambiarFicha(spec: InstrumentSpec | null): void {
@@ -326,6 +501,96 @@ export function crearDiario(ctx: Dep): JournalApi {
     URL.revokeObjectURL(link.href);
   }
 
+  /** C5: guarda el informe y lo exporta como PNG + vista imprimible (PDF). */
+  async function exportarCoach(): Promise<void> {
+    const { chart, license, shell, store } = ctx();
+    const resumen = ultimoResumenCoach;
+    const analisis = ultimoAnalisisCoach;
+    const veredicto = resumen?.veredicto;
+    if (!resumen || !veredicto || !analisis) {
+      shell.toast(t('coach.exportarSin'));
+      return;
+    }
+
+    const [{ construirInforme }, exportar] = await Promise.all([
+      import('../../coach/informe'),
+      import('../../coach/exportar'),
+    ]);
+    const creado = Math.floor(Date.now() / 1000);
+    const derecho = license.derecho();
+    const informe = construirInforme({
+      analisis,
+      bars: ultimasBarsCoach,
+      simbolo: ultimoSimboloCoach,
+      temporalidad: ultimaTemporalidadCoach,
+      creado,
+      referido: derecho?.codigoPropio,
+      motorLicencia: derecho?.motor,
+      // El informe visible lleva los tres seleccionados; "otros" queda en el panel.
+      hallazgos: resumen.hallazgos,
+    });
+    if (!informe) {
+      shell.toast(t('coach.exportarSin'));
+      return;
+    }
+
+    try {
+      await store.saveCoachInforme({
+        hash: informe.hash,
+        datosHash: informe.datos.hash,
+        creado: informe.creado,
+        informe,
+      });
+    } catch {
+      // Exportar sigue aunque IndexedDB rechace la copia del informe.
+    }
+
+    const total = veredicto.metricas.total;
+    const metricas = [
+      t('coach.informe.operaciones', { n: num(total.operaciones) }),
+      t('coach.informe.media', { r: total.expectancy.toFixed(2) }),
+    ];
+    if (total.profitFactor !== null) {
+      metricas.push(
+        t('coach.informe.ganancia', { n: Math.round(total.profitFactor * 100) }),
+      );
+    }
+    const reporte: ReporteVisible = {
+      titulo: `${t('coach.kicker')} · ${ultimoSimboloCoach}`,
+      subtitulo: `${ultimoSimboloCoach} · ${ultimaTemporalidadCoach} · ${fechaCorta(
+        ultimasBarsCoach[0]?.time ?? creado * 1000,
+      )} — ${fechaCorta(ultimasBarsCoach.at(-1)?.time ?? creado * 1000)}`,
+      estado: t(TEXTO_ESTADO_COACH[resumen.estado ?? 'no_concluyente']),
+      frase: resumen.frase ?? t('coach.sinVeredicto'),
+      metricas,
+      hallazgos: resumen.hallazgos.map((hallazgo) => {
+        const claves = TEXTO_HALLAZGO[hallazgo.id];
+        return {
+          titulo: t(claves.titulo),
+          texto: t(claves.texto, hallazgo.params),
+        };
+      }),
+      pie: t('coach.informe.pie', { n: num(total.operaciones) }),
+      hash: informe.hash,
+      motor: informe.motor,
+      fecha: fechaCorta(informe.creado * 1000),
+      ...(informe.referido ? { referido: informe.referido } : {}),
+    };
+
+    let captura: string | null = null;
+    try {
+      const chartApi = chart.chart();
+      const blob = chartApi ? await chartApi.screenshotBlob() : null;
+      captura = await exportar.capturaDataUrl(blob);
+    } catch {
+      captura = null;
+    }
+
+    await exportar.descargarInformePng(reporte, captura);
+    const abierto = exportar.abrirInformePdf(reporte, captura);
+    shell.toast(abierto ? t('coach.exportarListo') : t('coach.exportarPdf'));
+  }
+
   async function borrar(): Promise<void> {
     const { bus, store } = ctx();
     if (!window.confirm('¿Borrar todo el diario de operaciones?')) return;
@@ -356,6 +621,9 @@ export function crearDiario(ctx: Dep): JournalApi {
     dom.tradeList.addEventListener('input', onPortfolioChange);
     dom.wipe.addEventListener('click', () => void borrar());
     dom.exportBtn.addEventListener('click', () => void exportar());
+    porId<HTMLButtonElement>('coachExportar')?.addEventListener('click', () => {
+      void exportarCoach();
+    });
   }
 
   function abrir(): void {

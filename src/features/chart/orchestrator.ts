@@ -27,11 +27,11 @@ import {
 import { ChartWidget } from '@tradecanvas/chart/widget';
 
 import type { ChartApi, Dep } from '../../app/ports';
-import { conectarDibujos, type Captura, type ChartDibujos, type RegistroDibujo } from '../../coach/captura';
+import type { Captura, ChartDibujos, RegistroDibujo } from '../../coach/captura';
 import * as store from '../../data/db';
 import { toBars } from '../../data/csv';
 import { DataFeed, getCatalog, IndexedDbM1Store } from '../../data/sources';
-import { inferInstrument } from '../../data/instruments';
+import { inferInstrument, type InstrumentSpec } from '../../data/instruments';
 import { CHART_CODIGO, type Idioma } from '../../i18n/claves.ts';
 import { fechaCorta, idioma, num, t } from '../../i18n/t.ts';
 import { ALL_TIMEFRAMES, TF_MINUTES, tfLabel } from '../../shared/timeframe';
@@ -57,6 +57,34 @@ export function crearChart(ctx: Dep): ChartApi {
   let markPrice = 0;
   let capturaDibujos: Captura | null = null;
   let capturaChart: unknown = null;
+  let barraPips: { remove(): void } | null = null;
+  let etiquetasPips: { refresh(): void; remove(): void } | null = null;
+
+  /** Instala la regla, sus etiquetas y la barra solo si hay derecho y chart. */
+  async function instalarPips(actual: ChartWidget, spec: InstrumentSpec): Promise<void> {
+    if (barraPips || etiquetasPips) return;
+    try {
+      const chart = actual.getChart();
+      const [{ registrarReglaPips, crearBarraPips }, { crearEtiquetasPips }] =
+        await Promise.all([import('../../coach/pips'), import('../../coach/etiquetas')]);
+      // El widget pudo cambiar o el derecho caer mientras se descargaba el chunk.
+      if (
+        widget !== actual ||
+        !ctx().license.permisos().coachVisible ||
+        barraPips ||
+        etiquetasPips
+      ) {
+        return;
+      }
+      const etiquetaVelas = (n: number): string => t('coach.velas', { n });
+      const nombre = t('coach.reglaPips');
+      registrarReglaPips(chart, spec, etiquetaVelas, nombre);
+      barraPips = crearBarraPips(actual, chart, spec, nombre);
+      etiquetasPips = crearEtiquetasPips(actual, chart, spec);
+    } catch {
+      // Una herramienta visual no puede impedir que el gráfico cargue.
+    }
+  }
 
   function desconectarCaptura(): void {
     capturaDibujos?.desconectar();
@@ -77,6 +105,8 @@ export function crearChart(ctx: Dep): ChartApi {
     if (capturaChart === chart && capturaDibujos) return;
 
     capturaDibujos?.desconectar();
+    // Import dinámico: sin `coachVisible` este módulo ni se descarga.
+    const { conectarDibujos } = await import('../../coach/captura');
     const captura = await conectarDibujos({
       chart: chart as unknown as ChartDibujos,
       symbol: actual.symbol,
@@ -105,7 +135,7 @@ export function crearChart(ctx: Dep): ChartApi {
    * desmonta el widget anterior.
    */
   async function cargar(record: store.DatasetRecord): Promise<boolean> {
-    const { journal } = ctx();
+    const { journal, license } = ctx();
     const nuevas = toBars(record.columns);
     if (nuevas.length === 0) return false;
 
@@ -163,6 +193,12 @@ export function crearChart(ctx: Dep): ChartApi {
     widget.setData(bars);
     widget.getChart().setSymbolInfo(info);
 
+    // C4a: la regla de pips, sus etiquetas y la barra de estado comparten
+    // `formatearUnidad()` con el coach. El módulo se carga solo con derecho.
+    if (license.permisos().coachVisible && widget) {
+      await instalarPips(widget, spec);
+    }
+
     // F8.0: conectar el motor de auto-descarga con la fuente de datos.
     // Sin fuente para la clase de activo no se instala cargador: el gráfico se
     // queda con los datos importados. Nunca se recurre a datos sintéticos.
@@ -219,8 +255,9 @@ export function crearChart(ctx: Dep): ChartApi {
       journal.renderLimitado();
     });
 
-    // C0: los dibujos del chart se guardan y se restauran por símbolo.
-    void conectarCaptura();
+    // C0: los dibujos del chart se guardan y se restauran por símbolo. Al
+    // terminar, C4a repinta las etiquetas de los dibujos restaurados.
+    void conectarCaptura().then(() => etiquetasPips?.refresh());
     bus.emit('dataset:changed', { dataset: record, motivo: 'carga' });
     return true;
   }
@@ -228,6 +265,10 @@ export function crearChart(ctx: Dep): ChartApi {
   /** Limpieza idempotente: captura → ejecución → widget. */
   function desmontar(): void {
     const chart = widget?.getChart();
+    barraPips?.remove();
+    etiquetasPips?.remove();
+    barraPips = null;
+    etiquetasPips = null;
     desconectarCaptura();
     try {
       chart?.disconnectExecution();
@@ -329,10 +370,18 @@ export function crearChart(ctx: Dep): ChartApi {
     bus.on('license:changed', () => {
       dom.replay.disabled = !license.permisos().replay;
       if (!license.permisos().coachVisible) {
+        barraPips?.remove();
+        etiquetasPips?.remove();
+        barraPips = null;
+        etiquetasPips = null;
         desconectarCaptura();
+        // El plugin ya registrado no se puede retirar del chart: se rehace sin él.
+        void recargar();
         return;
       }
       void conectarCaptura();
+      // Un desbloqueo en caliente entra por aquí: se rehace el chart con C4a.
+      if (!barraPips && !etiquetasPips) void recargar();
     });
     // La ficha cambió (sesión, zona horaria): se rehace el widget con el spec
     // nuevo. El diario solo emite el hecho; no conoce al gráfico.

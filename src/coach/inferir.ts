@@ -36,6 +36,14 @@ export type OperacionInferida = {
   direccion: 'larga' | 'corta';
   /** Neto de la operación, si el diario lo tiene. */
   pnl?: number;
+  /** Precio de entrada y stop real, para H-02. */
+  entradaPrecio?: number;
+  stop?: number;
+  /** MFE y riesgo en la misma unidad, para H-03. */
+  mfe?: number;
+  riesgo?: number;
+  /** R neto, si el diario lo tiene. */
+  r?: number | null;
 };
 
 export type MotivoInferencia =
@@ -51,6 +59,8 @@ export type ReglaInferida = {
   dibujoId: string;
   firma: Firma;
   familia: Familia;
+  /** Dirección mayoritaria de las operaciones explicadas; desempate: larga. */
+  direccion: 'larga' | 'corta';
   /** Rejilla corta de la familia; la validación de C3 elige dentro de ella. */
   parametros: ParametrosEstrategia[];
   explicadas: number;
@@ -79,6 +89,7 @@ type Candidato = {
   geo: Geometria;
   firma: Firma;
   familia: Familia;
+  direccion: 'larga' | 'corta';
   explicadas: number;
   senales: number;
   cobertura: number;
@@ -88,14 +99,76 @@ type Candidato = {
 };
 
 /** La recta que define el dibujo, si la tiene. */
-function rectaDe(geo: Geometria): ((bar: number) => number) | null {
+function rectaDe(
+  geo: Geometria,
+  direccion: OperacionInferida['direccion'],
+): ((bar: number) => number) | null {
   const [a, b] = geo.anclas;
   if (!a) return null;
   if (geo.tipo === 'horizontalLine') return () => a.precio;
+  if (geo.tipo === 'rectangle') {
+    if (geo.bordeAlto === null || geo.bordeBajo === null) return null;
+    const precio = direccion === 'corta' ? geo.bordeAlto : geo.bordeBajo;
+    return () => precio;
+  }
   if ((geo.tipo === 'trendLine' || geo.tipo === 'parallelChannel') && b) {
     return (bar) => lineaEn(a.bar, a.precio, b.bar, b.precio, bar);
   }
   return null;
+}
+
+type EvaluacionRecta = {
+  senales: number;
+  explicadas: number;
+  larga: number;
+  corta: number;
+};
+
+function evaluarRecta(
+  bars: Bar[],
+  atr: number[],
+  recta: (bar: number) => number,
+  ultima: number,
+  entradas: Array<{ bar: number; direccion: OperacionInferida['direccion'] }>,
+  filtro?: OperacionInferida['direccion'],
+): EvaluacionRecta {
+  const cerca = new Array<boolean>(ultima + 1).fill(false);
+  for (let i = 0; i <= ultima; i++) {
+    const atrI = atr[i] ?? 0;
+    cerca[i] = atrI > 0 && Math.abs(bars[i]!.close - recta(i)) / atrI <= ACTIVO_ATR;
+  }
+
+  const primerToque = new Array<boolean>(ultima + 1).fill(false);
+  let senales = 0;
+  for (let i = 0; i <= ultima; i++) {
+    let previoCerca = false;
+    for (let k = i - 1; k >= Math.max(0, i - VENTANA_PRIMER_TOQUE); k--) {
+      if (cerca[k]) {
+        previoCerca = true;
+        break;
+      }
+    }
+    primerToque[i] = cerca[i] && !previoCerca;
+    if (primerToque[i]) senales += 1;
+  }
+
+  let explicadas = 0;
+  let larga = 0;
+  let corta = 0;
+  for (const entrada of entradas) {
+    if (filtro && entrada.direccion !== filtro) continue;
+    if (!primerToque[entrada.bar]) continue;
+    const atrI = atr[entrada.bar] ?? 0;
+    if (!(atrI > 0)) continue;
+    const diferencia = bars[entrada.bar]!.close - recta(entrada.bar);
+    const delLado = entrada.direccion === 'larga' ? diferencia >= 0 : diferencia <= 0;
+    if (!delLado) continue;
+    explicadas += 1;
+    if (entrada.direccion === 'larga') larga += 1;
+    else corta += 1;
+  }
+
+  return { senales, explicadas, larga, corta };
 }
 
 function voto(estado: EstadoInferencia, total: number): Pick<Inferencia, 'estado' | 'confianza'> {
@@ -180,39 +253,35 @@ export function inferir(
     const geo = calcularGeometria(dibujo, bars, { ultimaCerrada: ultima });
     if (!geo.valida) continue;
 
-    const recta = rectaDe(geo);
     const firma = firmaDe(geo, bars.length);
-    if (!recta || !firma) continue;
+    if (!firma) continue;
 
-    const cerca = new Array<boolean>(ultima + 1).fill(false);
-    for (let i = 0; i <= ultima; i++) {
-      const atrI = atr[i] ?? 0;
-      cerca[i] = atrI > 0 && Math.abs(bars[i]!.close - recta(i)) / atrI <= ACTIVO_ATR;
-    }
+    let senales: number;
+    let explicadas: number;
+    let explicadasLarga = 0;
+    let explicadasCorta = 0;
 
-    const primerToque = new Array<boolean>(ultima + 1).fill(false);
-    let senales = 0;
-    for (let i = 0; i <= ultima; i++) {
-      let previoCerca = false;
-      for (let k = i - 1; k >= Math.max(0, i - VENTANA_PRIMER_TOQUE); k--) {
-        if (cerca[k]) {
-          previoCerca = true;
-          break;
-        }
-      }
-      primerToque[i] = cerca[i] && !previoCerca;
-      if (primerToque[i]) senales += 1;
-    }
-
-    let explicadas = 0;
-    for (const entrada of entradas) {
-      if (!primerToque[entrada.bar]) continue;
-      const atrI = atr[entrada.bar] ?? 0;
-      if (!(atrI > 0)) continue;
-      const diferencia = bars[entrada.bar]!.close - recta(entrada.bar);
-      const delLado =
-        entrada.direccion === 'larga' ? diferencia >= 0 : diferencia <= 0;
-      if (delLado) explicadas += 1;
+    if (geo.tipo === 'rectangle') {
+      const rectaLarga = rectaDe(geo, 'larga');
+      const rectaCorta = rectaDe(geo, 'corta');
+      const larga = rectaLarga
+        ? evaluarRecta(bars, atr, rectaLarga, ultima, entradas, 'larga')
+        : { senales: 0, explicadas: 0, larga: 0, corta: 0 };
+      const corta = rectaCorta
+        ? evaluarRecta(bars, atr, rectaCorta, ultima, entradas, 'corta')
+        : { senales: 0, explicadas: 0, larga: 0, corta: 0 };
+      senales = larga.senales + corta.senales;
+      explicadas = larga.explicadas + corta.explicadas;
+      explicadasLarga = larga.larga;
+      explicadasCorta = corta.corta;
+    } else {
+      const recta = rectaDe(geo, 'larga');
+      if (!recta) continue;
+      const evaluado = evaluarRecta(bars, atr, recta, ultima, entradas);
+      senales = evaluado.senales;
+      explicadas = evaluado.explicadas;
+      explicadasLarga = evaluado.larga;
+      explicadasCorta = evaluado.corta;
     }
 
     const cobertura = explicadas / total;
@@ -230,6 +299,7 @@ export function inferir(
       exceso,
       score,
       parametros: rejilla(familia).length,
+      direccion: explicadasLarga >= explicadasCorta ? 'larga' : 'corta',
     });
   }
 
@@ -275,6 +345,7 @@ export function inferir(
       dibujoId: mejor.geo.id,
       firma: mejor.firma,
       familia: mejor.familia,
+      direccion: mejor.direccion,
       parametros: rejilla(mejor.familia),
       explicadas: mejor.explicadas,
       frase: fraseDe(mejor.geo, mejor.firma, mejor.explicadas, total),

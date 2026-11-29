@@ -59,4 +59,9 @@ export type TokenPayload = {
   dias_extra?: number;
   /** Código propio del comprador, para que la app sepa qué compartir. */
   codigo_propio?: string;
+  /**
+   * Versión del motor que emitió la licencia. Opcional para no invalidar los
+   * `.lic` anteriores; cuando está, la app puede avisar de incompatibilidades.
+   */
+  motor?: number;
 };

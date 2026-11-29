@@ -203,6 +203,16 @@ export function hasCosts(spec: InstrumentSpec): boolean {
   return spec.spread > 0 || spec.commission > 0 || spec.commissionPerUnit > 0 || spec.slippageTicks > 0;
 }
 
+/** Coste de un lado (medio spread + un deslizamiento), en unidades de precio. */
+function costePorLado(spec: InstrumentSpec): number {
+  return spec.spread / 2 + spec.slippageTicks * spec.tickSize;
+}
+
+/** Comisión de los dos lados, en divisa de la cuenta. */
+function comisionTotal(spec: InstrumentSpec, quantity: number): number {
+  return (spec.commission + spec.commissionPerUnit * quantity) * 2;
+}
+
 /**
  * Aplica spread, deslizamiento y comisiones a una operación cerrada.
  * El spread se reparte entre los dos lados y siempre va en contra del trader;
@@ -224,7 +234,7 @@ export function applyCosts(input: {
 }): ExecutionCosts {
   const { side, entry, exit, quantity, spec } = input;
   const tipoCambio = typeof input.fxRate === 'number' && Number.isFinite(input.fxRate) && input.fxRate > 0 ? input.fxRate : 1;
-  const perSide = spec.spread / 2 + spec.slippageTicks * spec.tickSize;
+  const perSide = costePorLado(spec);
   const direction = side === 'buy' ? 1 : -1;
   const entryNet = entry + perSide * direction;
   const exitNet = exit - perSide * direction;
@@ -233,7 +243,7 @@ export function applyCosts(input: {
   // invertido en todas las ventas.
   const gross = (exitNet - entryNet) * quantity * spec.multiplier * direction;
   const spreadCost = (Math.abs(entryNet - entry) + Math.abs(exitNet - exit)) * quantity * spec.multiplier;
-  const commissionCost = ((spec.commission + spec.commissionPerUnit * quantity) * 2) / tipoCambio;
+  const commissionCost = comisionTotal(spec, quantity) / tipoCambio;
 
   return {
     entry: entryNet,
@@ -244,6 +254,49 @@ export function applyCosts(input: {
     fees: spreadCost + commissionCost,
     pnl: gross - commissionCost,
   };
+}
+
+/**
+ * Coste de ida y vuelta en unidades de precio, para la simulación del coach.
+ *
+ * Es la misma convención de `applyCosts` expresada como un único coste por
+ * operación: el spread completo, dos deslizamientos y la comisión de los dos
+ * lados convertida a precio con la cantidad de referencia. Así la validación
+ * puede restarlo del recorrido sin modelar una cuenta.
+ */
+export function costeDeOperacion(
+  spec: InstrumentSpec,
+  opciones: { cantidad?: number; fxRate?: number } = {},
+): number {
+  const cantidad =
+    typeof opciones.cantidad === 'number' && Number.isFinite(opciones.cantidad) && opciones.cantidad > 0
+      ? opciones.cantidad
+      : 1;
+  const fxRate =
+    typeof opciones.fxRate === 'number' && Number.isFinite(opciones.fxRate) && opciones.fxRate > 0
+      ? opciones.fxRate
+      : 1;
+
+  const tickSize = Number.isFinite(spec.tickSize) && spec.tickSize > 0 ? spec.tickSize : 0;
+  const multiplier =
+    Number.isFinite(spec.multiplier) && spec.multiplier > 0 ? spec.multiplier : 1;
+  const saneada: InstrumentSpec = {
+    ...spec,
+    tickSize,
+    multiplier,
+    spread: Number.isFinite(spec.spread) ? Math.max(0, spec.spread) : 0,
+    slippageTicks: Number.isFinite(spec.slippageTicks)
+      ? Math.max(0, spec.slippageTicks)
+      : 0,
+    commission: Number.isFinite(spec.commission) ? Math.max(0, spec.commission) : 0,
+    commissionPerUnit: Number.isFinite(spec.commissionPerUnit)
+      ? Math.max(0, spec.commissionPerUnit)
+      : 0,
+  };
+
+  const deslizamiento = 2 * costePorLado(saneada);
+  const comision = comisionTotal(saneada, cantidad) / (cantidad * multiplier * fxRate);
+  return deslizamiento + comision;
 }
 
 const CLASS_LABELS: Record<AssetClass, string> = {

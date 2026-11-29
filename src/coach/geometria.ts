@@ -415,7 +415,7 @@ function rectangle(
     desvio: desviacionEstandar(distancias),
     span: barB - barA,
     atr: atrU,
-    anchoATR: 0,
+    anchoATR: Math.abs(alto - bajo) / atrU,
     bordeAlto: alto,
     bordeBajo: bajo,
     intencion: null,

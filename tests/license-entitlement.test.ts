@@ -64,12 +64,13 @@ describe('calcularEntitlement', () => {
     expect(e.puedeImportar).toBe(true);
   });
 
-  test('licencia vigente da todo', () => {
-    const r = registro({ derecho: { expiresAt: AHORA + 5 * DIA, plan: '1m' } });
+  test('licencia vigente da todo y conserva el motor', () => {
+    const r = registro({ derecho: { expiresAt: AHORA + 5 * DIA, plan: '1m', motor: 2 } });
     const e = calcularEntitlement(r, AHORA);
     expect(e.estado).toBe('licencia');
     expect(e.puedeReplay).toBe(true);
     expect(e.diasRestantes).toBe(5);
+    expect(e.motor).toBe(2);
   });
 
   test('licencia vencida pasa a lectura', () => {
@@ -179,6 +180,15 @@ describe('aplicarPago R2 y registro rico', () => {
 });
 
 describe('aplicarToken', () => {
+  test('conserva el motor firmado en el derecho', () => {
+    const nuevo = aplicarToken(
+      registro(),
+      { expiresAt: AHORA + 30 * DIA, plan: '1m', motor: 3 },
+      AHORA,
+    );
+    expect(nuevo.derecho?.motor).toBe(3);
+  });
+
   test('registra los pays del token en usados y pagos', () => {
     const r = registro();
     const nuevo = aplicarToken(

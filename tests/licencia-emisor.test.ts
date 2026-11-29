@@ -35,6 +35,7 @@ describe('generar-licencia', () => {
       '--txid', `0x${'A'.repeat(64)}`,
       '--hwid', 'equipo-1',
       '--pid', 'klr-test-1',
+      '--motor', '2',
       '--desde', String(DESDE),
       '--clave', PRIVADA,
       '--salida', salida,
@@ -51,6 +52,7 @@ describe('generar-licencia', () => {
     expect(p.pid).toBe('klr-test-1');
     expect(p.plan).toBe('3m');
     expect(p.days).toBe(90);
+    expect(p.motor).toBe(2);
     expect(p.expiresAt).toBe(DESDE + 90 * 86_400);
     expect(p.pays).toHaveLength(1);
     expect(p.pays[0]).toMatchObject({
@@ -119,6 +121,7 @@ describe('generar-licencia', () => {
     const base = ['--clave', PRIVADA, '--salida', join(DIR, 'x.lic')];
 
     expect(emitir(['--plan', '9m', ...base]).status).toBe(1);
+    expect(emitir(['--plan', '1m', '--motor', '0', ...base]).status).toBe(1);
     expect(emitir(['--plan', '1m', '--txid', `0x${'a'.repeat(64)}`, ...base]).status).toBe(1);
     expect(emitir(['--plan', '1m', '--net', 'bep20', ...base]).status).toBe(1);
     expect(emitir(['--plan', '1m', '--net', 'bep20', '--txid', 'no-es-txid', ...base]).status).toBe(1);

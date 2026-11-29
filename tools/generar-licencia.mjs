@@ -23,6 +23,7 @@
  *   --salida    Ruta del .lic (por defecto, licencias/<pid>.lic)
  *   --ref       Código de quien trajo la venta: suma el 10 % de días (mínimo 1)
  *   --codigo-propio  Código del comprador, para que la app le muestre el suyo
+ *   --motor     Versión del motor que emite la licencia (entero positivo)
  */
 
 import { spawnSync } from 'node:child_process';
@@ -78,6 +79,11 @@ try {
 
   const ref = codigoOpcional(opcion('ref'), '--ref');
   const codigoPropio = codigoOpcional(opcion('codigo-propio'), '--codigo-propio');
+  const motorArg = opcion('motor');
+  const motor = motorArg === undefined ? undefined : Number(motorArg);
+  if (motor !== undefined && (!Number.isSafeInteger(motor) || motor < 1 || motor > 1000)) {
+    throw new Error('--motor debe ser un entero entre 1 y 1000');
+  }
 
   const net = opcion('net');
   if (net !== undefined && net !== 'trc20' && net !== 'bep20') {
@@ -169,6 +175,7 @@ try {
     ...(ref !== undefined ? { ref } : {}),
     ...(diasExtra > 0 ? { dias_extra: diasExtra } : {}),
     ...(codigoPropio !== undefined ? { codigo_propio: codigoPropio } : {}),
+    ...(motor !== undefined ? { motor } : {}),
     pays: pagos,
   };
 
@@ -195,6 +202,7 @@ try {
   console.log(`  plan:    ${plan} (${dias} días${diasExtra > 0 ? ` + ${diasExtra} de referido` : ''})`);
   if (ref !== undefined) console.log(`  referido: ${ref}`);
   if (codigoPropio !== undefined) console.log(`  su código: ${codigoPropio}`);
+  if (motor !== undefined) console.log(`  motor:   ${motor}`);
   console.log(`  vence:   ${new Date(payload.expiresAt * 1000).toISOString()}`);
   console.log(`  equipo:  ${hwid === '' ? 'portátil' : hwid}`);
   console.log(`  pagos:   ${txids.length === 0 ? 'ninguno (cortesía)' : txids.length}`);

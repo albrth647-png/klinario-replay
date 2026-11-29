@@ -199,6 +199,63 @@ export const en: Record<Clave, string> = {
   'coach.muestraCorta': 'Not enough sample: {n}/5 closed trades.',
   'coach.resumen': '{n} closed trades · confidence {confianza}.',
   'coach.sinVeredicto': 'Not enough of a sample for a verdict yet.',
+  'coach.sinDibujos': 'Draw the line you use to enter and come back.',
+  'coach.sinDibujosEstado': 'No drawings to analyse.',
+  'coach.sinRegla': 'I could not infer a rule from your drawings.',
+  'coach.sinParametros': 'The grid did not produce enough trades.',
+  'coach.estadoValida': 'The rule holds out of sample.',
+  'coach.estadoFragil': 'It works, but it depends on the exact moment.',
+  'coach.estadoOrientativo': 'Indicative: there is no out-of-sample proof yet.',
+  'coach.estadoNoConcluyente': 'Inconclusive: not enough sample or confidence.',
+  'coach.estadoDescartada': 'Discarded: it fails the validation gates.',
+  'coach.otros': 'Other findings',
+  'coach.exportar': 'Export report',
+  'coach.velas': '{n} bars',
+  'coach.reglaPips': 'Pip ruler',
+  'coach.exportarSin': 'You need an analysis with a verdict to export.',
+  'coach.exportarListo': 'Report exported.',
+  'coach.exportarPdf': 'If the browser blocked the tab, use the downloaded image.',
+  'coach.informe.pie':
+    'This is not a prediction: it is what your rule did across {n} trades of history.',
+  'coach.informe.operaciones': '{n} trades',
+  'coach.informe.media': 'Average result: {r}R per trade',
+  'coach.informe.ganancia': 'For every 100 you lose, you gain {n}',
+  'hallazgo.H-01.titulo': 'Your line does not pass where price did',
+  'hallazgo.H-01.texto':
+    'I saw the line drift {distancia} from the points it claims to touch.\nI measured that drift across {n} trades.\nI suggest moving the line to the real extremes and testing again.',
+  'hallazgo.H-02.titulo': 'Your stop takes you out too early',
+  'hallazgo.H-02.texto':
+    'I saw the stop sitting {distancia} from entry.\nI measured {n} winning trades with that margin.\nI suggest giving it more room, just behind the last pivot, and comparing.',
+  'hallazgo.H-03.titulo': 'You exit before the move completes',
+  'hallazgo.H-03.texto':
+    'I saw price run {recorrido}R in your favour on average.\nI measured that you capture {captura}% of that run.\nI suggest testing a further exit and measuring the difference.',
+  'hallazgo.H-04.titulo': 'It wins where you looked, loses where you did not',
+  'hallazgo.H-04.texto':
+    'I saw {is}R per trade in the calibration stretch.\nI measured {oos}R in the stretch not used to choose.\nI suggest not trusting this rule until the new stretch agrees.',
+  'hallazgo.H-05.titulo': 'Costs eat the edge',
+  'hallazgo.H-05.texto':
+    'I saw {bruta}R per trade before costs.\nI measured {neta}R after spread, slippage and commission.\nI suggest adjusting the target or frequency before trading it.',
+  'hallazgo.H-06.titulo': 'Two points do not hold a line',
+  'hallazgo.H-06.texto':
+    'I saw a line drawn with only two touches.\nI measured that it explains {cobertura}% of your entries.\nI suggest adding a real third touch and drawing it again.',
+  'hallazgo.H-07.titulo': 'You enter better on the first touch',
+  'hallazgo.H-07.texto':
+    'I saw the first touch beat the breakout by {diferencia}R.\nI measured both entries on the same line.\nI suggest keeping the touch and leaving the breakout for another drawing.',
+  'hallazgo.H-08.titulo': 'Some trades have no drawing behind them',
+  'hallazgo.H-08.texto':
+    'I saw {n} of {total} trades your drawing does not explain.\nI measured that they fall outside the first touch.\nI suggest reviewing those entries: they are usually impulses.',
+  'hallazgo.H-09.titulo': 'Your stated target is not reached',
+  'hallazgo.H-09.texto':
+    'I saw {r1}R with a 1R exit versus {r2}R with 2R.\nI measured both on the same entry and stop.\nI suggest lowering the target or improving entry before demanding more.',
+  'hallazgo.H-10.titulo': 'The result depends on the exact moment',
+  'hallazgo.H-10.texto':
+    'I saw {normal}R entering on the touch.\nI measured {retraso}R entering one bar later.\nI suggest not trading this rule if the edge disappears when you wait.',
+  'hallazgo.H-11.titulo': 'There is nothing to fix',
+  'hallazgo.H-11.texto':
+    'I saw {ganancia} gained for every 100 lost across {n} trades.\nI measured the full history.\nI suggest leaving the rule alone: that is the finding.',
+  'hallazgo.H-12.titulo': 'This is what you seem to be doing',
+  'hallazgo.H-12.texto':
+    'I saw {n} closed trades.\nI measured a sample that is still short.\nI suggest keeping a record before turning this into a conclusion.',
   'coach.detallePrueba': '{n} days left with every feature.',
   'coach.detalleLicencia': 'Valid until {fecha}.',
   'coach.detalleLectura': 'No replay, download, export or coach.',

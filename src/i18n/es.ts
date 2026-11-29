@@ -202,6 +202,63 @@ export const es = {
   'coach.muestraCorta': 'Muestra insuficiente: {n}/5 operaciones cerradas.',
   'coach.resumen': '{n} operaciones cerradas · confianza {confianza}.',
   'coach.sinVeredicto': 'Aún no hay muestra suficiente para un veredicto.',
+  'coach.sinDibujos': 'Dibuja la línea que usas para entrar y vuelve.',
+  'coach.sinDibujosEstado': 'Sin dibujos que analizar.',
+  'coach.sinRegla': 'No he podido deducir una regla de tus dibujos.',
+  'coach.sinParametros': 'La rejilla no generó operaciones suficientes.',
+  'coach.estadoValida': 'La regla aguanta fuera de muestra.',
+  'coach.estadoFragil': 'Funciona, pero depende del instante exacto.',
+  'coach.estadoOrientativo': 'Orientativo: aún no hay fuera de muestra para confirmar.',
+  'coach.estadoNoConcluyente': 'No concluyente: falta muestra o confianza.',
+  'coach.estadoDescartada': 'Descartada: no supera las puertas de validación.',
+  'coach.otros': 'Otros hallazgos',
+  'coach.exportar': 'Exportar informe',
+  'coach.velas': '{n} velas',
+  'coach.reglaPips': 'Regla de pips',
+  'coach.exportarSin': 'Necesitas un análisis con veredicto para exportar.',
+  'coach.exportarListo': 'Informe exportado.',
+  'coach.exportarPdf': 'Si el navegador bloqueó la pestaña, usa la imagen descargada.',
+  'coach.informe.pie':
+    'Esto no es una predicción: es lo que hizo tu regla en {n} operaciones de historia.',
+  'coach.informe.operaciones': '{n} operaciones',
+  'coach.informe.media': 'Resultado medio: {r}R por operación',
+  'coach.informe.ganancia': 'Por cada 100 que pierdes, ganas {n}',
+  'hallazgo.H-01.titulo': 'Tu línea no pasa donde pasó el precio',
+  'hallazgo.H-01.texto':
+    'Vi que el trazo se separa {distancia} de los puntos que dice tocar.\nMedí esa desviación sobre {n} operaciones.\nPropongo mover la línea a los extremos reales y volver a probar.',
+  'hallazgo.H-02.titulo': 'Tu stop te saca antes de tiempo',
+  'hallazgo.H-02.texto':
+    'Vi que el stop queda a {distancia} de la entrada.\nMedí {n} operaciones ganadoras con ese margen.\nPropongo darle más aire, justo detrás del último pivote, y comparar.',
+  'hallazgo.H-03.titulo': 'Sales antes de que el movimiento se complete',
+  'hallazgo.H-03.texto':
+    'Vi que el precio llegó a avanzar {recorrido}R a tu favor de media.\nMedí que capturas el {captura} % de ese recorrido.\nPropongo probar una salida más lejana y medir la diferencia.',
+  'hallazgo.H-04.titulo': 'Gana en el tramo que ya viste, pierde en el que no',
+  'hallazgo.H-04.texto':
+    'Vi {is}R por operación en el tramo de calibración.\nMedí {oos}R en el tramo que no se usó para elegir.\nPropongo no confiar en esta regla hasta que el tramo nuevo acompañe.',
+  'hallazgo.H-05.titulo': 'Los costes se comen la ventaja',
+  'hallazgo.H-05.texto':
+    'Vi {bruta}R por operación antes de costes.\nMedí {neta}R después de spread, deslizamiento y comisión.\nPropongo ajustar el objetivo o la frecuencia antes de operarla.',
+  'hallazgo.H-06.titulo': 'Dos puntos no sostienen una línea',
+  'hallazgo.H-06.texto':
+    'Vi una línea trazada con solo dos toques.\nMedí que explica el {cobertura} % de tus entradas.\nPropongo añadir un tercer toque real y volver a dibujarla.',
+  'hallazgo.H-07.titulo': 'Entras mejor en el primer toque',
+  'hallazgo.H-07.texto':
+    'Vi que el primer toque supera a la ruptura por {diferencia}R.\nMedí ambas entradas sobre la misma línea.\nPropongo quedarte con el toque y dejar la ruptura para otro dibujo.',
+  'hallazgo.H-08.titulo': 'Hay operaciones sin dibujo detrás',
+  'hallazgo.H-08.texto':
+    'Vi {n} de {total} operaciones que tu dibujo no explica.\nMedí que quedan fuera del primer toque.\nPropongo revisar esas entradas: casi siempre son impulsos.',
+  'hallazgo.H-09.titulo': 'Tu objetivo declarado no se alcanza',
+  'hallazgo.H-09.texto':
+    'Vi {r1}R con una salida de 1R frente a {r2}R con 2R.\nMedí ambas sobre la misma entrada y stop.\nPropongo bajar el objetivo o mejorar la entrada antes de exigir más.',
+  'hallazgo.H-10.titulo': 'El resultado depende del instante exacto',
+  'hallazgo.H-10.texto':
+    'Vi {normal}R entrando en el toque.\nMedí {retraso}R entrando una vela más tarde.\nPropongo no operar esta regla si el edge desaparece al esperar.',
+  'hallazgo.H-11.titulo': 'No hay nada que arreglar',
+  'hallazgo.H-11.texto':
+    'Vi que ganas {ganancia} por cada 100 que pierdes en {n} operaciones.\nMedí el histórico completo.\nPropongo no tocar la regla: el hallazgo es dejarla como está.',
+  'hallazgo.H-12.titulo': 'Esto es lo que parece que haces',
+  'hallazgo.H-12.texto':
+    'Vi {n} operaciones cerradas.\nMedí una muestra todavía corta.\nPropongo seguir registrando antes de convertir esto en una conclusión.',
   'coach.detallePrueba': '{n} días restantes con todas las funciones.',
   'coach.detalleLicencia': 'Válida hasta {fecha}.',
   'coach.detalleLectura': 'Sin replay, descarga, exportación ni coach.',

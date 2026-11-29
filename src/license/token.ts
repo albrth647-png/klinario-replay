@@ -198,7 +198,11 @@ function validarPayload(valor: unknown): TokenPayload {
   const ref = codigoOpcional(o.ref, 'ref');
   const codigoPropio = codigoOpcional(o.codigo_propio, 'codigo_propio');
   const diasExtra = enteroOpcional(o.dias_extra, 'dias_extra');
+  const motor = enteroOpcional(o.motor, 'motor');
 
+  if (motor !== undefined && (motor < 1 || motor > 1000)) {
+    throw new LicenseError('CONTENIDO', 'Versión de motor inválida');
+  }
   if (diasExtra !== undefined && diasExtra > Math.max(1, Math.floor(o.days / 10))) {
     throw new LicenseError('CONTENIDO', 'Los días extra superan el 10 % del plan');
   }
@@ -218,6 +222,7 @@ function validarPayload(valor: unknown): TokenPayload {
     ...(ref !== undefined ? { ref } : {}),
     ...(diasExtra !== undefined ? { dias_extra: diasExtra } : {}),
     ...(codigoPropio !== undefined ? { codigo_propio: codigoPropio } : {}),
+    ...(motor !== undefined ? { motor } : {}),
     pays: o.pays as TokenPayload['pays'],
   };
 }

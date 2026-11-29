@@ -75,6 +75,23 @@ describe('verifyToken', () => {
     expect(resultado).toEqual(contenido);
   });
 
+  test('conserva la versión de motor opcional', async () => {
+    const { privada, publica } = par();
+    const contenido = payload({ motor: 3 });
+    const resultado = await verifyToken(firmar(contenido, privada), {
+      pubkey: publica,
+      now: AHORA,
+    });
+    expect(resultado.motor).toBe(3);
+    expect(resultado).toEqual(contenido);
+  });
+
+  test('rechaza una versión de motor fuera de rango', async () => {
+    const { privada, publica } = par();
+    const token = firmar(payload({ motor: 0 }), privada);
+    expect(await codigoDe(verifyToken(token, { pubkey: publica, now: AHORA }))).toBe('CONTENIDO');
+  });
+
   test('tolera espacios alrededor del token', async () => {
     const { privada, publica } = par();
     const token = firmar(payload(), privada);

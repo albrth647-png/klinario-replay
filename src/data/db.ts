@@ -72,10 +72,19 @@ export type DrawingRecord = {
   updatedAt: number;
 };
 
+/** Informe inmutable del coach; `informe` es el JSON del §13.2 tal cual. */
+export type CoachInformeRecord = {
+  hash: string;
+  datosHash: string;
+  creado: number;
+  informe: unknown;
+};
+
 const DB_NAME = 'klinario';
-// v2 añade `instruments`; v3 añade `m1blocks`; v4 añade `drawings`.
+// v2 añade `instruments`; v3 añade `m1blocks`; v4 añade `drawings`;
+// v5 añade `coach_informes` y `coach_indice`.
 // Las bases viejas se migran sin tocar `datasets` ni `trades`.
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 let handle: Promise<IDBDatabase> | null = null;
 let migration: Promise<void> | null = null;
@@ -106,6 +115,13 @@ export function db(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains('drawings')) {
         const drawings = database.createObjectStore('drawings', { keyPath: 'id' });
         drawings.createIndex('symbol', 'symbol');
+      }
+      if (!database.objectStoreNames.contains('coach_informes')) {
+        const informes = database.createObjectStore('coach_informes', { keyPath: 'hash' });
+        informes.createIndex('datosHash', 'datosHash');
+      }
+      if (!database.objectStoreNames.contains('coach_indice')) {
+        database.createObjectStore('coach_indice', { keyPath: ['datosHash', 'hash'] });
       }
     };
     request.onsuccess = () => {
@@ -244,7 +260,15 @@ async function migrateLegacy(target: IDBDatabase): Promise<void> {
 }
 
 function tx<T>(
-  store: 'datasets' | 'trades' | 'meta' | 'instruments' | 'm1blocks' | 'drawings',
+  store:
+    | 'datasets'
+    | 'trades'
+    | 'meta'
+    | 'instruments'
+    | 'm1blocks'
+    | 'drawings'
+    | 'coach_informes'
+    | 'coach_indice',
   mode: IDBTransactionMode,
   run: (s: IDBObjectStore) => IDBRequest,
 ): Promise<T> {
@@ -312,6 +336,45 @@ export async function listDrawings(symbol: string): Promise<DrawingRecord[]> {
 
 export async function deleteDrawing(id: string): Promise<void> {
   await tx('drawings', 'readwrite', (s) => s.delete(id));
+}
+
+/** Guarda el informe y su entrada de índice en una sola transacción. */
+export async function saveCoachInforme(record: CoachInformeRecord): Promise<void> {
+  const database = await db();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(
+      ['coach_informes', 'coach_indice'],
+      'readwrite',
+    );
+    transaction.objectStore('coach_informes').put(record);
+    transaction.objectStore('coach_indice').put({
+      datosHash: record.datosHash,
+      hash: record.hash,
+    });
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+export async function loadCoachInforme(hash: string): Promise<CoachInformeRecord | undefined> {
+  return tx<CoachInformeRecord | undefined>('coach_informes', 'readonly', (s) => s.get(hash));
+}
+
+/** Informes de un dataset (o todos), del más reciente al más antiguo. */
+export async function listCoachInformes(datosHash?: string): Promise<CoachInformeRecord[]> {
+  const database = await db();
+  const store = database.transaction('coach_informes', 'readonly').objectStore('coach_informes');
+  const request = datosHash
+    ? store.index('datosHash').getAll(datosHash)
+    : store.getAll();
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () =>
+      resolve(
+        (request.result as CoachInformeRecord[]).sort((a, b) => b.creado - a.creado),
+      );
+    request.onerror = () => reject(request.error);
+  });
 }
 
 export async function clearTrades(): Promise<void> {

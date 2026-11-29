@@ -8,15 +8,19 @@ import {
   deleteDataset,
   deleteDrawing,
   getMeta,
+  listCoachInformes,
   listDatasets,
   listDrawings,
   listTrades,
+  loadCoachInforme,
   loadDataset,
   loadInstrument,
+  saveCoachInforme,
   saveDataset,
   saveDrawing,
   saveInstrument,
   setMeta,
+  type CoachInformeRecord,
   type DatasetRecord,
   type DrawingRecord,
   type TradeRecord,
@@ -172,6 +176,30 @@ describe('metadatos', () => {
 
   test('devuelve undefined si la clave no existe', async () => {
     expect(await getMeta('no-existe')).toBeUndefined();
+  });
+});
+
+describe('informes del coach', () => {
+  function informe(hash: string, datosHash: string, creado: number): CoachInformeRecord {
+    return { hash, datosHash, creado, informe: { hash, datos: { hash: datosHash } } };
+  }
+
+  test('guarda, lee por hash y lista por dataset', async () => {
+    await saveCoachInforme(informe('h1', 'd1', 1));
+    await saveCoachInforme(informe('h2', 'd1', 2));
+    await saveCoachInforme(informe('h3', 'd2', 3));
+
+    expect((await loadCoachInforme('h2'))?.creado).toBe(2);
+    expect((await listCoachInformes('d1')).map((r) => r.hash)).toEqual(['h2', 'h1']);
+    expect((await listCoachInformes()).map((r) => r.hash)).toEqual(['h3', 'h2', 'h1']);
+  });
+
+  test('el mismo hash reemplaza, no duplica', async () => {
+    await saveCoachInforme(informe('h4', 'd3', 1));
+    await saveCoachInforme(informe('h4', 'd3', 9));
+    const lista = await listCoachInformes('d3');
+    expect(lista).toHaveLength(1);
+    expect(lista[0]!.creado).toBe(9);
   });
 });
 

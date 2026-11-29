@@ -58,6 +58,7 @@ export type MotivoValidacion =
   | 'confianza_baja'
   | 'serie_corta'
   | 'sin_simulacion'
+  | 'costes_desconocidos'
   | 'p2_falla'
   | 'p3_falla'
   | 'control_aleatorio_falla'
@@ -85,8 +86,8 @@ export type OpcionesValidacion = {
   operaciones: readonly { pnl: number }[];
   regla: ReglaSimulada;
   bars: Bar[];
-  /** Coste de ida y vuelta en unidades de precio. */
-  costes?: number;
+  /** Coste de ida y vuelta en unidades de precio; `null` = ficha desconocida. */
+  costes: number | null;
   motor?: number;
   simbolo?: string;
   temporalidad?: string;
@@ -117,7 +118,16 @@ const PRIMITIVA: Record<string, Primitiva> = {
 };
 
 /** Recta base del dibujo, o `null` si el tipo no define una. */
-export function rectaBase(geo: Geometria): ((bar: number) => number) | null {
+export function rectaBase(
+  geo: Geometria,
+  direccion: Direccion = 'larga',
+): ((bar: number) => number) | null {
+  if (geo.tipo === 'rectangle') {
+    if (geo.bordeAlto === null || geo.bordeBajo === null) return null;
+    // Un rango se opera desde el borde de entrada: bajo en largos, alto en cortos.
+    const precio = direccion === 'corta' ? geo.bordeAlto : geo.bordeBajo;
+    return () => precio;
+  }
   if (geo.tipo !== 'trendLine' && geo.tipo !== 'horizontalLine' && geo.tipo !== 'parallelChannel') {
     return null;
   }
@@ -134,6 +144,10 @@ export function rectaBase(geo: Geometria): ((bar: number) => number) | null {
 
 /** Anchura con signo del canal, en unidades de precio. */
 export function anchoCanal(geo: Geometria): number {
+  if (geo.tipo === 'rectangle') {
+    if (geo.bordeAlto === null || geo.bordeBajo === null) return 0;
+    return Math.abs(geo.bordeAlto - geo.bordeBajo);
+  }
   if (geo.tipo !== 'parallelChannel') return 0;
   const a = geo.anclas[0];
   const b = geo.anclas[1];
@@ -143,6 +157,7 @@ export function anchoCanal(geo: Geometria): number {
 }
 
 function rectaEntrada(geo: Geometria, direccion: Direccion): ((bar: number) => number) | null {
+  if (geo.tipo === 'rectangle') return rectaBase(geo, direccion);
   const base = rectaBase(geo);
   if (!base) return null;
   if (geo.tipo !== 'parallelChannel') return base;
@@ -152,6 +167,9 @@ function rectaEntrada(geo: Geometria, direccion: Direccion): ((bar: number) => n
 }
 
 function rectaOpuesta(geo: Geometria, direccion: Direccion): ((bar: number) => number) | null {
+  if (geo.tipo === 'rectangle') {
+    return rectaBase(geo, direccion === 'larga' ? 'corta' : 'larga');
+  }
   const base = rectaBase(geo);
   if (!base || geo.tipo !== 'parallelChannel') return null;
   const ancho = anchoCanal(geo);
@@ -444,7 +462,7 @@ export function resolverEstado(
 ): EstadoVeredicto {
   if (puertas.p1 === 'falla') return 'no_concluyente';
   if (puertas.p2 === 'falla' || puertas.p3 === 'falla') return 'descartada';
-  if (puertas.p2 === 'no_aplicable') return 'orientativo';
+  if (puertas.p2 === 'no_aplicable' || puertas.p3 === 'no_aplicable') return 'orientativo';
   if (controles.aleatorio === 'falla' || controles.retraso === 'falla') return 'fragil';
   return 'valida';
 }
@@ -470,7 +488,7 @@ export function validarRegla(opciones: OpcionesValidacion): Veredicto {
     operaciones,
     regla,
     bars,
-    costes = 0,
+    costes,
     motor = 1,
     simbolo = '',
     temporalidad = '',
@@ -492,17 +510,12 @@ export function validarRegla(opciones: OpcionesValidacion): Veredicto {
   const hashDibujo = hashCanonico({ type: regla.dibujo.type, anchors: regla.dibujo.anchors });
 
   const pnls = operaciones.map((o) => (Number.isFinite(o.pnl) ? o.pnl : 0));
-  const confianza = bootstrapConfianza(
-    pnls,
-    remuestreosBootstrap,
-    mulberry32(semilla(`${motor}|${hashDatos}|${hashDibujo}|bootstrap`)),
-  );
 
   if (bars.length < 3) {
     return {
       version: motor,
       estado: 'no_concluyente',
-      confianza: redondear(confianza, 4),
+      confianza: 0,
       hallazgos: 0,
       puertas: { p1: pnls.length >= 5 ? 'pasa' : 'falla', p2: 'no_aplicable', p3: 'no_aplicable' },
       controles: {
@@ -524,15 +537,27 @@ export function validarRegla(opciones: OpcionesValidacion): Veredicto {
     };
   }
 
-  const prep = preparar(bars, regla, costes);
+  const prep = preparar(bars, regla, costes ?? 0);
   const disparadores = disparadoresDe(bars, prep);
   const totalTrades = simularConDisparadores(bars, regla, prep, disparadores);
   const total = metricas(totalTrades);
+  // La confianza mide la ventaja de la regla, no el resultado del diario: se
+  // remuestrean sus propias operaciones simuladas (§10.1).
+  const confianza = bootstrapConfianza(
+    totalTrades.map((trade) => trade.r),
+    remuestreosBootstrap,
+    mulberry32(semilla(`${motor}|${hashDatos}|${hashDibujo}|bootstrap`)),
+  );
   const is = metricas(totalTrades.filter((t) => !t.oos));
   const oos = metricas(totalTrades.filter((t) => t.oos));
 
   const p1: EstadoPuerta = pnls.length >= 5 ? 'pasa' : 'falla';
-  const p3: EstadoPuerta = total.operaciones > 0 && total.expectancy > 0 ? 'pasa' : 'falla';
+  const p3: EstadoPuerta =
+    costes === null
+      ? 'no_aplicable'
+      : total.operaciones > 0 && total.expectancy > 0
+        ? 'pasa'
+        : 'falla';
 
   let p2: EstadoPuerta = 'no_aplicable';
   if (pnls.length >= 10 && bars.length >= 1000) {
@@ -542,6 +567,7 @@ export function validarRegla(opciones: OpcionesValidacion): Veredicto {
   const motivos: MotivoValidacion[] = [];
   if (p1 === 'falla') motivos.push('pocas_operaciones');
   if (total.operaciones === 0) motivos.push('sin_simulacion');
+  if (costes === null) motivos.push('costes_desconocidos');
   if (confianza < CONFIANZA_MINIMA) motivos.push('confianza_baja');
   if (p2 === 'falla') motivos.push('p2_falla');
   if (p3 === 'falla') motivos.push('p3_falla');

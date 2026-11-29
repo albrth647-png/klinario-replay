@@ -25,6 +25,10 @@ export type Entitlement = {
   puedeExportar: boolean;
   puedeImportar: boolean;
   coachVisible: boolean;
+  /** Motor firmado en el `.lic`; ausente en los tokens anteriores. */
+  motor?: number;
+  /** Código propio firmado, para el pie del informe. */
+  codigoPropio?: string;
 };
 
 export class RegistryError extends Error {
@@ -70,6 +74,8 @@ export function calcularEntitlement(registro: LicenseRegistry, ahora: number): E
       puedeExportar: true,
       puedeImportar: true,
       coachVisible: true,
+      ...(registro.derecho.motor !== undefined ? { motor: registro.derecho.motor } : {}),
+      ...(registro.codigoPropio ? { codigoPropio: registro.codigoPropio } : {}),
     };
   }
 
@@ -193,7 +199,13 @@ export async function cargarYAsegurar(
 /** Registra un pago verificado y persiste el nuevo derecho. */
 export function aplicarToken(
   registro: LicenseRegistry,
-  payload: { expiresAt: number; plan: PlanId; pays?: PayRecord[]; codigo_propio?: string },
+  payload: {
+    expiresAt: number;
+    plan: PlanId;
+    pays?: PayRecord[];
+    codigo_propio?: string;
+    motor?: number;
+  },
   ahora: number,
 ): LicenseRegistry {
   const vencimientoActual = registro.derecho?.expiresAt ?? 0;
@@ -216,7 +228,11 @@ export function aplicarToken(
     ...(pagos.length > 0 ? { pagos } : {}),
     ...(payload.codigo_propio !== undefined ? { codigoPropio: payload.codigo_propio } : {}),
     maxVisto: Math.max(registro.maxVisto, ahora),
-    derecho: { expiresAt: nuevo, plan: payload.plan },
+    derecho: {
+      expiresAt: nuevo,
+      plan: payload.plan,
+      ...(payload.motor !== undefined ? { motor: payload.motor } : {}),
+    },
   };
 }
 

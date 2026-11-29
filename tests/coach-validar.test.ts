@@ -140,6 +140,15 @@ describe('validar: tabla de estados (§9.3)', () => {
       ),
     ).toBe('valida');
   });
+
+  test('sin costes conocidos no se puede afirmar: orientativo', () => {
+    expect(
+      resolverEstado(
+        { p1: 'pasa', p2: 'pasa', p3: 'no_aplicable' },
+        { aleatorio: 'pasa', retraso: 'pasa' },
+      ),
+    ).toBe('orientativo');
+  });
 });
 
 describe('validar: simulación', () => {
@@ -200,7 +209,7 @@ describe('validar: simulación', () => {
 describe('validar: veredicto', () => {
   test('con menos de 5 operaciones no se concluye', () => {
     const bars = ciclo();
-    const v = validarRegla({ operaciones: diario(4), regla: regla(bars), bars });
+    const v = validarRegla({ operaciones: diario(4), regla: regla(bars), bars, costes: 0 });
     expect(v.estado).toBe('no_concluyente');
     expect(v.puertas.p1).toBe('falla');
     expect(v.hallazgos).toBe(0);
@@ -209,7 +218,7 @@ describe('validar: veredicto', () => {
 
   test('con 6 operaciones el veredicto es orientativo y muestra un hallazgo', () => {
     const bars = ciclo();
-    const v = validarRegla({ operaciones: diario(6), regla: regla(bars), bars });
+    const v = validarRegla({ operaciones: diario(6), regla: regla(bars), bars, costes: 0 });
     expect(v.estado).toBe('orientativo');
     expect(v.puertas.p2).toBe('no_aplicable');
     expect(v.hallazgos).toBe(1);
@@ -221,13 +230,21 @@ describe('validar: veredicto', () => {
     const conObjetivo = regla(bars, {
       parametros: { familia: 'F3', entrada: 'toque', stop: '1.0 ATR', salida: 'nivel_siguiente' },
     });
-    const v = validarRegla({ operaciones: diario(40), regla: conObjetivo, bars });
+    const v = validarRegla({ operaciones: diario(40), regla: conObjetivo, bars, costes: 0 });
     expect(v.hallazgos).toBe(3);
     expect(v.puertas.p2).toBe('pasa');
     expect(v.puertas.p3).toBe('pasa');
     expect(v.metricas.oos.operaciones).toBeGreaterThanOrEqual(5);
     expect(v.metricas.oos.expectancy).toBeGreaterThan(0);
     expect(v.estado).toBe('valida');
+  });
+
+  test('sin costes conocidos P3 no aplica y el veredicto es orientativo', () => {
+    const bars = ciclo();
+    const v = validarRegla({ operaciones: diario(40), regla: regla(bars), bars, costes: null });
+    expect(v.puertas.p3).toBe('no_aplicable');
+    expect(v.estado).toBe('orientativo');
+    expect(v.motivos).toContain('costes_desconocidos');
   });
 
   test('los costes que se comen la ventaja descartan la regla', () => {
@@ -239,12 +256,14 @@ describe('validar: veredicto', () => {
     expect(v.motivos).toContain('p3_falla');
   });
 
-  test('la confianza medida manda: un diario perdedor no concluye', () => {
+  test('la confianza mide la regla, no el resultado del diario', () => {
     const bars = ciclo();
-    const v = validarRegla({ operaciones: diario(40, -1), regla: regla(bars), bars });
-    expect(v.confianza).toBe(0);
-    expect(v.estado).toBe('no_concluyente');
-    expect(v.motivos).toContain('confianza_baja');
+    const conObjetivo = regla(bars, {
+      parametros: { familia: 'F3', entrada: 'toque', stop: '1.0 ATR', salida: 'nivel_siguiente' },
+    });
+    const v = validarRegla({ operaciones: diario(40, -1), regla: conObjetivo, bars, costes: 0 });
+    expect(v.confianza).toBe(1);
+    expect(v.estado).toBe('valida');
   });
 
   test('el mismo análisis da el mismo informe byte a byte', () => {
@@ -257,7 +276,7 @@ describe('validar: veredicto', () => {
 
   test('cambiar la semilla del motor cambia la trazabilidad, no el veredicto', () => {
     const bars = ciclo();
-    const base = { operaciones: diario(40), regla: regla(bars), bars };
+    const base = { operaciones: diario(40), regla: regla(bars), bars, costes: 0 };
     const a = validarRegla(base);
     const b = validarRegla({ ...base, motor: 2 });
     expect(b.semillas.datos).toBe(a.semillas.datos);
@@ -269,7 +288,7 @@ describe('validar: veredicto', () => {
     const sinSerie = regla(ciclo(), {
       dibujo: { id: 'h', type: 'horizontalLine', anchors: [{ time: T0, price: 100 }] },
     });
-    const v = validarRegla({ operaciones: diario(40), regla: sinSerie, bars: [] });
+    const v = validarRegla({ operaciones: diario(40), regla: sinSerie, bars: [], costes: 0 });
     expect(v.estado).toBe('no_concluyente');
     expect(v.motivos).toContain('serie_corta');
     expect(v.puertas.p3).toBe('no_aplicable');
@@ -278,13 +297,13 @@ describe('validar: veredicto', () => {
   test('un análisis completo de 1.200 velas cabe en el presupuesto de 3 s', () => {
     const bars = ciclo();
     const inicio = performance.now();
-    validarRegla({ operaciones: diario(40), regla: regla(bars), bars });
+    validarRegla({ operaciones: diario(40), regla: regla(bars), bars, costes: 0 });
     expect(performance.now() - inicio).toBeLessThan(3000);
   });
 
   test('una serie corta no puede validar fuera de muestra', () => {
     const bars = ciclo(400);
-    const v = validarRegla({ operaciones: diario(40), regla: regla(bars), bars });
+    const v = validarRegla({ operaciones: diario(40), regla: regla(bars), bars, costes: 0 });
     expect(v.puertas.p2).toBe('no_aplicable');
     expect(v.estado).toBe('orientativo');
   });
@@ -407,17 +426,32 @@ describe('validar: ramas de parámetros', () => {
     }
   });
 
-  test('un rectángulo no define una recta operable', () => {
+  test('un rectángulo opera desde su borde y respeta la anchura', () => {
     const bars = ciclo();
     const dibujo: ReglaSimulada['dibujo'] = {
       id: 'r',
       type: 'rectangle',
       anchors: [
-        { time: bars[9]!.time, price: 99.8 },
-        { time: bars[109]!.time, price: 101.2 },
+        { time: bars[9]!.time, price: 100 },
+        { time: bars[109]!.time, price: 101 },
       ],
     };
-    expect(simularRegla(bars, regla(bars, { dibujo }))).toEqual([]);
+    const r = regla(bars, {
+      dibujo,
+      familia: 'F5',
+      parametros: {
+        familia: 'F5',
+        entrada: 'banda_baja',
+        stop: '0.5 × anchura',
+        salida: 'banda_opuesta',
+      },
+    });
+    const trades = simularRegla(bars, r);
+    expect(trades.length).toBeGreaterThan(0);
+    for (const t of trades) {
+      expect(t.stop).toBeLessThan(t.entrada);
+      expect(t.entrada - t.stop).toBeCloseTo(0.5, 6);
+    }
   });
 
   test('metricas distingue sin pérdidas, todo pérdidas y mixto', () => {
@@ -433,16 +467,29 @@ describe('validar: ramas de parámetros', () => {
 
   test('con cero remuestreos el control aleatorio no aplica', () => {
     const bars = ciclo();
-    const v = validarRegla({ operaciones: diario(40), regla: regla(bars), bars, remuestreosAzar: 0 });
+    const v = validarRegla({
+      operaciones: diario(40),
+      regla: regla(bars),
+      bars,
+      costes: 0,
+      remuestreosAzar: 0,
+    });
     expect(v.controles.aleatorio).toBe('no_aplicable');
     expect(v.controles.percentil95).toBeNull();
   });
 
-  test('un pnl no finito no rompe la confianza', () => {
+  test('un pnl no finito no rompe la puerta de muestra', () => {
     const bars = ciclo();
     const ops = diario(6).map(() => ({ pnl: Number.NaN }));
-    const v = validarRegla({ operaciones: ops, regla: regla(bars), bars, remuestreosBootstrap: 50 });
-    expect(v.confianza).toBe(0);
+    const v = validarRegla({
+      operaciones: ops,
+      regla: regla(bars),
+      bars,
+      costes: 0,
+      remuestreosBootstrap: 50,
+    });
+    expect(v.puertas.p1).toBe('pasa');
+    expect(Number.isFinite(v.confianza)).toBe(true);
   });
 });
 

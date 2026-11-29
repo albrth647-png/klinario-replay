@@ -264,7 +264,7 @@ describe('geometría de rectangle', () => {
     expect(geo.barrasToque).toEqual([5, 15, 25]);
     expect(geo.pendienteATR).toBe(0);
     expect(geo.span).toBe(20);
-    expect(geo.anchoATR).toBe(0);
+    expect(geo.anchoATR).toBeCloseTo(1, 10);
   });
 
   test('un rectángulo sin altura se descarta', () => {
