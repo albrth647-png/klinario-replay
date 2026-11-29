@@ -1,6 +1,6 @@
 # `features/shell` — marco de la app
 
-> Estado: **previsto** (Fase 3, slice 5). Origen: topbar, home, cmdk, teclado y botón de
+> Estado: **implementado** (Fase 3, slice 5). Origen: topbar, home, cmdk, teclado y botón de
 > licencia de `main.ts`.
 
 ## Propósito
@@ -22,8 +22,9 @@ de licencia. Es el pegamento visual, no la lógica de negocio.
 
 ## Eventos
 
-- Consume: `license:changed`, `journal:changed`, `chart:ready`.
-- Emite: navegación (comando directo, no evento).
+- No consume hechos: la navegación es un comando directo, no un evento.
+- Emite: ninguno (delega en `chart.activar` y `library.activar`).
+- ⌘K/Ctrl+K se captura en `document` para que el widget no abra su paleta encima.
 
 ## Reglas
 

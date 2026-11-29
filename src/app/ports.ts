@@ -1,0 +1,143 @@
+/**
+ * Contratos entre departamentos.
+ *
+ * Las features dependen de estas interfaces, nunca de la implementación de
+ * otra feature. El orquestador es el único que conoce los objetos reales y los
+ * inyecta en este contexto.
+ */
+
+import type { ChartWidget } from '@tradecanvas/chart/widget';
+import type { FillEvent, OHLCBar, PaperExecutionAdapter, TradingPosition } from '@tradecanvas/chart';
+
+import type * as Db from '../data/db';
+import type { CorporateAction, DatasetRecord } from '../data/db';
+import type { InstrumentSpec } from '../data/instruments';
+import type { Entitlement } from '../license/entitlement';
+import type { Permisos } from '../license/gates';
+
+import type { Bus } from './bus';
+import type { Nodos } from './dom';
+import type { Hechos } from './events';
+import type { Store } from './state';
+
+/** Todo `src/data/db` es el contrato del almacén; no se envuelve dos veces. */
+export type StorePort = typeof Db;
+
+export type EstadoApp = {
+  /** Dataset que el chart tiene cargado. `null` mientras no haya activo. */
+  dataset: DatasetRecord | null;
+  /** Derecho de uso vigente. `null` = lectura (fail-closed). */
+  derecho: Entitlement | null;
+  /** Vista visible; la navegación manda, el hash solo la refleja. */
+  vista: string;
+  /** Ajustes corporativos que se aplicarán al próximo archivo importado. */
+  pendingCorporate: CorporateAction[];
+};
+
+export type ChartHandle = ReturnType<ChartWidget['getChart']>;
+
+export type ChartApi = {
+  /** Engancha los controles del gráfico (replay) y el redimensionado. */
+  montar(): void;
+  /** Carga un dataset y lo deja como activo. */
+  cargar(record: DatasetRecord): Promise<boolean>;
+  /** Activa un dataset guardado (comando atómico: si falla, conserva el anterior). */
+  activar(symbol: string): Promise<boolean>;
+  /** Rehace el widget del dataset actual. */
+  recargar(): Promise<void>;
+  /** Vacía el gráfico sin recargar la página. */
+  limpiar(): void;
+  widget(): ChartWidget | null;
+  chart(): ChartHandle | null;
+  paper(): PaperExecutionAdapter | null;
+  barras(): readonly OHLCBar[];
+  precioMarca(): number;
+  /** Precio y hora que usa el replay para la P&L de las abiertas. */
+  indiceDesde(time: number): number;
+  replayDesdeVisible(): void;
+  conectarCaptura(): Promise<void>;
+  desconectarCaptura(): void;
+  actualizarSubtitulo(record: DatasetRecord): void;
+};
+
+export type JournalApi = {
+  /** Engancha el diálogo del diario: capital, ficha, exportación, borrado. */
+  montar(): void;
+  abrir(): void;
+  render(): Promise<void>;
+  /** Repintado con límite de frecuencia para el replay. */
+  renderLimitado(): void;
+  refreshBadge(): Promise<void>;
+  /** Alta de una operación cerrada: persiste y repinta. */
+  registrarFill(event: FillEvent): Promise<void>;
+  /** Repinta el panel del coach; si se pasa el lote, no vuelve a leer el diario. */
+  renderCoach(lote?: readonly import('../data/db').TradeRecord[]): Promise<void>;
+  ficha(): InstrumentSpec | null;
+  usarFicha(spec: InstrumentSpec | null): void;
+  /** MFE/MAE de las posiciones abiertas con la vela del replay. */
+  actualizarExcursiones(bar: { high: number; low: number }): void;
+  /** SL/TP vivos que reporta el gráfico. */
+  sincronizarPosiciones(posiciones: readonly TradingPosition[]): void;
+  exportar(): Promise<void>;
+  borrar(): Promise<void>;
+  /** Capital inicial vigente, en divisa de la cuenta. */
+  capital(): number;
+  /** Carga el capital y los tipos de cambio persistidos. */
+  hidratar(): Promise<void>;
+};
+
+export type LibraryApi = {
+  montar(): void;
+  abrir(): void;
+  render(): Promise<void>;
+  activar(symbol: string): Promise<void>;
+  borrar(symbol: string): Promise<void>;
+};
+
+export type SourcesApi = {
+  montar(): void;
+  importar(files: FileList): Promise<void>;
+  abrirDescarga(): void;
+  abrirMt5(): void;
+};
+
+export type LicenseApi = {
+  montar(): void;
+  permisos(): Permisos;
+  derecho(): Entitlement | null;
+  estado(): Promise<Entitlement>;
+  /** Relee el derecho, repinta los gates y emite `license:changed`. */
+  refrescar(): Promise<void>;
+  abrir(): Promise<Entitlement | null>;
+  renderVista(): Promise<void>;
+};
+
+export type ShellApi = {
+  montar(): void;
+  /** Navegación, cmdk, home, atajos, PWA y arranque de la vista inicial. */
+  iniciar(): Promise<void>;
+  vista(nombre: string): void;
+  vistaActual(): string;
+  toast(mensaje: string): void;
+  progreso(texto: string): void;
+  ocultarProgreso(): void;
+};
+
+export type AppCtx = {
+  dom: Nodos;
+  store: StorePort;
+  bus: Bus<Hechos>;
+  estado: Store<EstadoApp>;
+  shell: ShellApi;
+  chart: ChartApi;
+  journal: JournalApi;
+  library: LibraryApi;
+  sources: SourcesApi;
+  license: LicenseApi;
+};
+
+/**
+ * Cada feature recibe el contexto como función: al construirla todavía puede
+ * no existir el resto, y así lee siempre los objetos vivos, no una foto.
+ */
+export type Dep = () => AppCtx;

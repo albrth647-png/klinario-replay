@@ -1,6 +1,6 @@
 # `features/chart` — gráfico, replay y captura
 
-> Estado: **previsto** (Fase 3, slice 2). Origen: `createChart`, replay y la conexión de
+> Estado: **implementado** (Fases 3 y 4, slice 2). Origen: `createChart`, replay y la conexión de
 > dibujos de `main.ts` + `src/coach/captura.ts`.
 
 ## Propósito
@@ -25,21 +25,26 @@ replay, captura de dibujos y destruirlo sin fugas.
 
 ## Eventos
 
-- Consume: `dataset:changed`, `active:changed`, `instrument:changed`.
-- Emite: `chart:ready`, `trade:closed` (para journal), `drawings:changed`.
+- Consume: `instrument:changed` (rehace el widget con la ficha nueva).
+- Emite: `dataset:changed` y `active:changed` al completar una carga/activación.
+- No consume `dataset:changed`/`active:changed`: es su productor, no su oyente.
 
 ## Reglas
 
-- Un solo widget vivo: crear el nuevo, cargar, y **después** `widget.destroy()` del anterior.
+- Un solo widget vivo: toda la preparación falible (velas, ficha) ocurre **antes** de
+  desmontar; si falla, el chart anterior sigue intacto y se devuelve `false`.
 - Limpieza idempotente: `captura.desconectar()` → `disconnectExecution()` → `destroy()`.
-- Si la carga falla, se conserva el chart anterior.
-- Nada de `location.reload()`.
+- `activar(symbol)` es el comando atómico: carga, fija `meta.active` y emite los hechos.
+- `limpiar()` deja el estado vacío real; `recargar()` rehace el dataset actual.
+- Nada de `location.reload()` (lo vigila `tests/sin-recargas.test.ts`).
 
 ## Pruebas
 
-- `tests/chart-*.test.ts` con `ChartPort` falso: 3 cambios de dataset seguidos, fallo a
-  mitad de carga, destroy una sola vez, dibujos recargados por dataset.
-- `verificar.py`: canvas único, `__fxr.chart.getData()` correcto, sin errores de consola.
+- `verificar.py` §9: tres cambios de activo seguidos con marca de ventana viva (sin
+  recarga), número de canvas estable y sesión rehecha en caliente.
+- `tests/sin-recargas.test.ts`: guarda estática; solo el service worker puede recargar.
+- Pendiente (Fase 5): `tests/chart-*.test.ts` con `ChartPort` falso para el fallo a mitad
+  de carga y el doble destroy.
 
 ## Criterio de aceptación
 

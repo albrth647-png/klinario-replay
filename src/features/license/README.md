@@ -1,6 +1,6 @@
 # `features/license` — licencia y entitlement
 
-> Estado: **previsto** (Fase 3, slice 6). Origen: `src/license/ui.ts` (494 líneas) y el
+> Estado: **implementado** (Fase 3, slice 6). Origen: `src/license/ui.ts` (494 líneas) y el
 > gating de `main.ts`.
 
 ## Propósito
@@ -25,7 +25,7 @@ licencia (DOM), y ser la única fuente del permiso que usan los demás departame
 ## Eventos
 
 - Emite: `license:changed` (hecho: el derecho cambió).
-- Consume: `active:changed` si el registro depende del activo (no debería).
+- No consume hechos: el registro no depende del activo.
 
 ## Reglas
 

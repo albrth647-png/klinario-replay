@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite de caracterización de Klinario Replay (Fase 0).
+"""Suite E2E de Klinario Replay (fases 0-5 del refactor).
 
 Genera sus propios CSV deterministas (no usa datos privados), los importa en la
 app y comprueba las invariantes que ninguna fase puede romper:
@@ -31,6 +31,9 @@ TF_MINUTOS = {
     "1h": 60, "2h": 120, "3h": 180, "4h": 240, "6h": 360, "8h": 480, "12h": 720,
 }
 VELAS = 40_320  # 28 días exactos de M1, divisible por todas las temporalidades intradía
+# Símbolo con marcado: el nombre del archivo se convierte en símbolo, así que si
+# un `innerHTML` lo interpola sin escapar, se inyecta una etiqueta real.
+PAYLOAD = "KLINARIO <IMG SRC=X ONERROR=ALERT(1)>"
 FALLOS: list[str] = []
 
 
@@ -85,11 +88,20 @@ def escribir_offset(ruta: Path) -> None:
             f.write(f"2024-01-01T{10 + i // 60:02d}:{i:02d}:00+02:00,{precio},{precio + 1},{precio - 1},{precio + 0.5},10\n")
 
 
-def esperar(pg, js: str, timeout: float = 120.0):
+def escribir_xss(ruta: Path) -> None:
+    """CSV mínimo cuyo nombre de archivo lleva el payload de XSS."""
+    with ruta.open("w", encoding="utf-8") as f:
+        f.write("time,open,high,low,close,volume\n")
+        for i in range(60):
+            precio = 100 + i * 0.1
+            f.write(f"2024-01-01T00:{i:02d}:00Z,{precio},{precio + 1},{precio - 1},{precio + 0.5},10\n")
+
+
+def esperar(pg, js: str, timeout: float = 120.0, arg=None):
     fin = time.time() + timeout
     while time.time() < fin:
         try:
-            valor = pg.evaluate(js)
+            valor = pg.evaluate(js, arg) if arg is not None else pg.evaluate(js)
             if valor:
                 return valor
         except Exception:
@@ -99,15 +111,14 @@ def esperar(pg, js: str, timeout: float = 120.0):
 
 
 def importar(pg, ruta: Path, total: int) -> None:
-    """Importa y espera a que la app termine de recargarse con los datos guardados."""
+    """Importa y espera a que la app cargue el activo en caliente (sin recarga)."""
     pg.set_input_files("#file", str(ruta))
     esperar(pg, "() => !!(window.__fxr && window.__fxr.store)")
     esperar(pg, f"async () => (await window.__fxr.store.listDatasets()).length >= {total}")
-    # La app recarga la página unos 600 ms después de guardar.
-    pg.wait_for_timeout(1200)
+    # La importación guarda y después activa el dataset; no hay recarga de página.
     esperar(pg, "() => !!(window.__fxr && window.__fxr.chart && document.querySelector('#chart canvas'))")
     esperar(pg, f"async () => (await window.__fxr.store.listDatasets()).length >= {total}")
-    pg.wait_for_timeout(400)
+    pg.wait_for_timeout(700)
 
 
 def main() -> int:
@@ -116,7 +127,7 @@ def main() -> int:
     ap.add_argument("--dir", default="")
     args = ap.parse_args()
 
-    print(f"Klinario Replay · suite Fase 0 · {urlparse(args.url).netloc}")
+    print(f"Klinario Replay · suite E2E · {urlparse(args.url).netloc}")
     carpeta = Path(args.dir) if args.dir else Path(tempfile.mkdtemp(prefix="klinario-suite-"))
     carpeta.mkdir(parents=True, exist_ok=True)
     principal, mt5 = carpeta / "Klinario-Vol-Suite.csv", carpeta / "Klinario-Suite-MT5.csv"
@@ -131,6 +142,14 @@ def main() -> int:
         pg = ctx.new_page()
         errores: list[str] = []
         pg.on("pageerror", lambda e: errores.append(str(e)))
+        # Las violaciones de CSP no siempre llegan como `pageerror`: se recogen
+        # con su propio evento, antes de cualquier script de la app.
+        pg.add_init_script(
+            "window.__csp = [];"
+            "document.addEventListener('securitypolicyviolation', (e) => {"
+            "  window.__csp.push(e.violatedDirective + ' ' + e.blockedURI);"
+            "});"
+        )
         # La API __fxr solo se publica con ?e2e=1 (nunca en producción normal).
         partes = urlparse(args.url)
         query = dict(parse_qsl(partes.query))
@@ -214,6 +233,160 @@ def main() -> int:
         pg.click("#dlClose")
         pg.wait_for_timeout(300)
 
+        print("\n8) Símbolo malicioso")
+        malicioso = carpeta / f"{PAYLOAD}.csv"
+        escribir_xss(malicioso)
+        importar(pg, malicioso, 4)
+        pg.click("#btnLib")
+        pg.wait_for_selector("#lib", state="visible")
+        comprobar("símbolo literal en la biblioteca", PAYLOAD in pg.inner_text("#libList"), True)
+        comprobar(
+            "biblioteca sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#libList img').length"),
+            0,
+        )
+        pg.evaluate(
+            "payload => { const b = [...document.querySelectorAll('#libList .lib-main')]"
+            ".find(x => x.textContent.includes(payload)); b.click(); }",
+            PAYLOAD,
+        )
+        esperar(
+            pg,
+            "p => document.querySelector('#sym').textContent.trim() === p",
+            arg=PAYLOAD,
+        )
+        esperar(pg, "() => !!(window.__fxr && window.__fxr.chart && document.querySelector('#chart canvas'))")
+        comprobar("símbolo en la cabecera", pg.inner_text("#sym").strip(), PAYLOAD)
+        comprobar(
+            "sin etiquetas en la cabecera",
+            pg.evaluate("() => document.querySelectorAll('img[onerror]').length"),
+            0,
+        )
+
+        pg.click("#btnOps")
+        pg.wait_for_selector("#ops", state="visible")
+        pg.wait_for_timeout(400)
+        comprobar("símbolo literal en el diario", PAYLOAD in pg.inner_text("#instrument"), True)
+        comprobar(
+            "diario sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#instrument img, #stats img, #tradeList img').length"),
+            0,
+        )
+        pg.click("#opsClose")
+
+        pg.click("#btnLicense")
+        pg.wait_for_selector("#license", state="visible")
+        comprobar(
+            "licencia sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#license img').length"),
+            0,
+        )
+        pg.click("#licClose")
+
+        pg.keyboard.press("Control+k")
+        pg.wait_for_timeout(400)
+        comprobar("símbolo literal en el buscador", PAYLOAD in pg.inner_text("#cmdkList"), True)
+        comprobar(
+            "buscador sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#cmdkList img').length"),
+            0,
+        )
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(200)
+
+        print("\n9) Cambio de activo sin recargar")
+        # Si la app recargara la página, esta marca desaparecería.
+        pg.evaluate("() => { window.__sinRecarga = 'vivo'; }")
+        esperar(pg, "async () => (await window.__fxr.store.listDatasets()).length >= 4")
+        antes = pg.evaluate("() => document.querySelectorAll('#chart canvas').length")
+        comprobar("canvas antes de rotar", antes >= 1, True)
+        simbolos = pg.evaluate(
+            "async () => (await window.__fxr.store.listDatasets()).map(d => d.symbol)"
+        )
+        activo = pg.inner_text("#sym").strip()
+        objetivo = [s for s in simbolos if s != activo][:3]
+        comprobar("activos para rotar", len(objetivo), 3)
+        for symbol in objetivo:
+            pg.click("#btnLib")
+            pg.wait_for_selector("#lib", state="visible")
+            pg.evaluate(
+                "sym => { const b = [...document.querySelectorAll('#libList .lib-main')]"
+                ".find(x => x.textContent.includes(sym)); b.click(); }",
+                symbol,
+            )
+            esperar(
+                pg,
+                "sym => document.querySelector('#sym').textContent.trim() === sym",
+                arg=symbol,
+            )
+            esperar(pg, "() => window.__fxr.chart.getData().length > 0")
+            comprobar(
+                f"canvas tras {symbol}",
+                pg.evaluate("() => document.querySelectorAll('#chart canvas').length"),
+                antes,
+            )
+            comprobar("sin recarga", pg.evaluate("() => window.__sinRecarga"), "vivo")
+
+        # Coach: panel visible y con veredicto al abrir el diario (derecho de prueba).
+        pg.click("#btnOps")
+        pg.wait_for_selector("#ops", state="visible")
+        pg.wait_for_timeout(400)
+        # El coach es del plan de pago: en prueba debe quedar oculto (gate real).
+        comprobar(
+            "panel del coach oculto en prueba",
+            pg.evaluate("() => document.querySelector('#coachPanel').hidden"),
+            True,
+        )
+        comprobar(
+            "panel del coach existe",
+            pg.evaluate("() => !!document.querySelector('#coachPanel #coachEstado')"),
+            True,
+        )
+
+        # Cambiar la sesión rehace el chart en caliente (antes: recarga).
+        pg.select_option("select[data-spec='session']", "equity-us")
+        esperar(
+            pg,
+            "async () => (await window.__fxr.store.loadInstrument("
+            "document.querySelector('#sym').textContent.trim())).session === 'equity'",
+        )
+        pg.wait_for_timeout(800)
+        comprobar(
+            "canvas tras cambiar sesión",
+            pg.evaluate("() => document.querySelectorAll('#chart canvas').length"),
+            antes,
+        )
+        comprobar("sesión sin recarga", pg.evaluate("() => window.__sinRecarga"), "vivo")
+        pg.click("#opsClose")
+
+        print("\n10) Cerrar los diálogos dinámicos")
+        pg.click("#btnLib")
+        pg.wait_for_selector("#libMt5", state="visible")
+        pg.click("#libMt5")
+        pg.wait_for_selector("#mt5Wizard")
+        comprobar("MT5 abre", pg.is_visible("#mt5Wizard"), True)
+        pg.click("#mt5Close")
+        pg.wait_for_timeout(300)
+        # El <dialog> lleva class="sheet"; sin la regla `:not([open])` queda
+        # visible aunque `open` sea false. Esta comprobación lo impide volver.
+        comprobar("MT5 cierra", pg.is_visible("#mt5Wizard"), False)
+
+        pg.click("#btnLicense")
+        pg.wait_for_selector("dialog#license")
+        comprobar("licencia abre", pg.is_visible("dialog#license"), True)
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        comprobar("licencia cierra", pg.is_visible("dialog#license"), False)
+
+        comprobar(
+            "CSP declarada",
+            bool(pg.evaluate("() => !!document.querySelector('meta[http-equiv=\"Content-Security-Policy\"]')")),
+            True,
+        )
+        violaciones = pg.evaluate("() => window.__csp || []")
+        comprobar("violaciones CSP", len(violaciones), 0)
+        if violaciones:
+            print("   ", violaciones[:3])
         comprobar("errores de consola", len(errores), 0)
         if errores:
             print("   ", errores[:3])

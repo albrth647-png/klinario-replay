@@ -1,0 +1,605 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import type { DatasetRecord } from '../src/data/db';
+import type { InstrumentSpec } from '../src/data/instruments';
+
+type Manejador = (dato: unknown) => void;
+
+const h = vi.hoisted(() => ({
+  widgets: [] as Array<Record<string, unknown>>,
+  papers: [] as Array<Record<string, unknown>>,
+  feeds: [] as Array<Record<string, unknown>>,
+  barras: [] as Array<{ time: number; open: number; high: number; low: number; close: number }>,
+  fuente: null as null | Record<string, unknown>,
+  captura: {
+    llamadas: [] as Array<Record<string, unknown>>,
+    desconectar: null as null | ReturnType<typeof vi.fn>,
+    diferida: null as null | { promesa: Promise<unknown>; resolver: () => void },
+  },
+}));
+
+vi.mock('@tradecanvas/chart', () => {
+  class PaperExecutionAdapter {
+    manejadores = new Map<string, Manejador[]>();
+    setMarkPrice = vi.fn();
+    constructor(public opciones: unknown) {
+      h.papers.push(this as unknown as Record<string, unknown>);
+    }
+    on(tipo: string, oyente: Manejador) {
+      const lista = this.manejadores.get(tipo) ?? [];
+      lista.push(oyente);
+      this.manejadores.set(tipo, lista);
+    }
+    disparar(tipo: string, dato: unknown) {
+      for (const oyente of this.manejadores.get(tipo) ?? []) oyente({ data: dato });
+    }
+  }
+  return { PaperExecutionAdapter };
+});
+
+vi.mock('@tradecanvas/chart/widget', () => {
+  class ChartWidget {
+    chart: Record<string, unknown>;
+    manejadores = new Map<string, Manejador[]>();
+    setData = vi.fn();
+    replayFrom = vi.fn();
+    destroy = vi.fn();
+    getTimeframe = vi.fn(() => '1m');
+    constructor(public el: unknown, public opciones: unknown) {
+      const self = this;
+      this.chart = {
+        setSymbolInfo: vi.fn(),
+        setHistoryLoader: vi.fn(),
+        setVisibleRange: vi.fn(),
+        connectExecution: vi.fn(),
+        disconnectExecution: vi.fn(),
+        getPositions: vi.fn(() => [{ id: 'p1', stopLoss: 1.05, takeProfit: 1.2 }]),
+        getData: vi.fn(() => h.barras),
+        on: vi.fn((tipo: string, oyente: Manejador) => {
+          const lista = self.manejadores.get(tipo) ?? [];
+          lista.push(oyente);
+          self.manejadores.set(tipo, lista);
+        }),
+      };
+      h.widgets.push(this as unknown as Record<string, unknown>);
+    }
+    getChart() {
+      return this.chart;
+    }
+    disparar(tipo: string, dato: unknown) {
+      for (const oyente of this.manejadores.get(tipo) ?? []) oyente(dato);
+    }
+  }
+  return { ChartWidget };
+});
+
+vi.mock('@tradecanvas/chart/widget/locales', () => ({
+  de: {},
+  en: {},
+  es: {},
+  fr: {},
+  ja: {},
+  ko: {},
+  pt: {},
+  zh: {},
+}));
+
+vi.mock('../src/data/csv', () => ({ toBars: () => h.barras }));
+
+vi.mock('../src/data/db', () => ({
+  loadInstrument: vi.fn(async () => null),
+  saveInstrument: vi.fn(async () => undefined),
+}));
+
+vi.mock('../src/data/sources', () => {
+  class DataFeed {
+    setSource = vi.fn();
+    createHistoryLoader = vi.fn(() => ({ id: 'loader' }));
+    constructor(public fuente: unknown, public store: unknown) {
+      h.feeds.push(this as unknown as Record<string, unknown>);
+    }
+  }
+  class IndexedDbM1Store {}
+  return {
+    DataFeed,
+    IndexedDbM1Store,
+    getCatalog: () => ({ forAssetClass: () => h.fuente }),
+  };
+});
+
+vi.mock('../src/coach/captura', () => ({
+  conectarDibujos: vi.fn(async (opciones: Record<string, unknown>) => {
+    h.captura.llamadas.push(opciones);
+    if (h.captura.diferida) return h.captura.diferida.promesa;
+    return { desconectar: h.captura.desconectar ?? vi.fn() };
+  }),
+}));
+
+import * as db from '../src/data/db';
+import { crearChart } from '../src/features/chart/orchestrator';
+import { ctxFalso, instalarGlobales, type NodoFalso } from './ayuda/fakes';
+
+type Espias = Record<string, ReturnType<typeof vi.fn>>;
+
+function dataset(symbol = 'EURUSD', extra: Partial<DatasetRecord> = {}): DatasetRecord {
+  return {
+    symbol,
+    timeframe: '1m',
+    count: 3,
+    from: 1,
+    to: 3,
+    savedAt: 1,
+    columns: [],
+    ...extra,
+  } as unknown as DatasetRecord;
+}
+
+function vela(time: number, close: number) {
+  return { time, open: close, high: close + 1, low: close - 1, close };
+}
+
+function permisos(extra: Partial<Record<string, boolean>> = {}) {
+  return { replay: true, descargar: true, exportar: true, coachVisible: true, ...extra };
+}
+
+describe('gráfico', () => {
+  let entorno: ReturnType<typeof instalarGlobales>;
+
+  beforeEach(() => {
+    entorno = instalarGlobales();
+    h.widgets.length = 0;
+    h.papers.length = 0;
+    h.feeds.length = 0;
+    h.barras = [vela(1_000, 1.1), vela(2_000, 1.12), vela(3_000, 1.14)];
+    h.fuente = null;
+    h.captura.llamadas.length = 0;
+    h.captura.desconectar = vi.fn();
+    h.captura.diferida = null;
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
+      cb();
+      return 1;
+    });
+    vi.mocked(db.loadInstrument).mockResolvedValue(undefined);
+    vi.mocked(db.saveInstrument).mockResolvedValue();
+  });
+
+  afterEach(() => {
+    entorno.quitar();
+    vi.restoreAllMocks();
+  });
+
+  test('un dataset sin velas no toca el gráfico ni el estado', async () => {
+    const ctx = ctxFalso();
+    h.barras = [];
+
+    await expect(crearChart(() => ctx).cargar(dataset())).resolves.toBe(false);
+
+    expect(h.widgets).toHaveLength(0);
+    expect(ctx.estado.get().dataset).toBeNull();
+  });
+
+  test('cargar crea el widget, fija el estado y emite dataset:changed', async () => {
+    const ctx = ctxFalso();
+    const hechos: string[] = [];
+    ctx.bus.on('dataset:changed', (dato) => hechos.push(dato.motivo));
+    const chart = crearChart(() => ctx);
+
+    await expect(chart.cargar(dataset())).resolves.toBe(true);
+
+    expect(h.widgets).toHaveLength(1);
+    expect((h.widgets[0] as { setData: ReturnType<typeof vi.fn> }).setData).toHaveBeenCalledWith(
+      h.barras,
+    );
+    expect(ctx.estado.get().dataset?.symbol).toBe('EURUSD');
+    expect((ctx.dom.sym as unknown as NodoFalso).textContent).toBe('EURUSD');
+    expect((ctx.dom.empty as unknown as NodoFalso).hidden).toBe(true);
+    expect(ctx.journal.usarFicha).toHaveBeenCalled();
+    expect(db.saveInstrument).toHaveBeenCalled();
+    expect(hechos).toEqual(['carga']);
+    expect(chart.precioMarca()).toBe(1.14);
+    expect(chart.barras()).toHaveLength(3);
+  });
+
+  test('con ficha guardada no vuelve a inferirla', async () => {
+    const ctx = ctxFalso();
+    const spec = { symbol: 'EURUSD', currency: 'EUR' } as InstrumentSpec;
+    vi.mocked(db.loadInstrument).mockResolvedValue(spec);
+
+    await crearChart(() => ctx).cargar(dataset());
+
+    expect(db.saveInstrument).not.toHaveBeenCalled();
+    expect(ctx.journal.usarFicha).toHaveBeenCalledWith(spec);
+  });
+
+  test('con fuente para la clase de activo instala el cargador de historia', async () => {
+    const ctx = ctxFalso();
+    h.fuente = { id: 'fundida' };
+
+    await crearChart(() => ctx).cargar(dataset());
+
+    expect(h.feeds).toHaveLength(1);
+    expect((h.feeds[0] as { createHistoryLoader: ReturnType<typeof vi.fn> }).createHistoryLoader)
+      .toHaveBeenCalled();
+    expect(
+      (h.widgets[0] as { chart: { setHistoryLoader: ReturnType<typeof vi.fn> } }).chart
+        .setHistoryLoader,
+    ).toHaveBeenCalled();
+  });
+
+  test('los fills y las posiciones del adaptador llegan al diario', async () => {
+    const ctx = ctxFalso();
+    (ctx.dom.sheet as unknown as NodoFalso).open = true;
+    await crearChart(() => ctx).cargar(dataset());
+
+    const paper = h.papers[0] as Record<string, unknown> & {
+      disparar(tipo: string, dato: unknown): void;
+    };
+    paper.disparar('fill', { positionId: 'p1' });
+    paper.disparar('positions', [{ id: 'p1' }]);
+
+    expect(ctx.journal.registrarFill).toHaveBeenCalledWith({ positionId: 'p1' });
+    expect(ctx.journal.sincronizarPosiciones).toHaveBeenCalled();
+    await vi.waitFor(() => expect(ctx.journal.render).toHaveBeenCalled());
+  });
+
+  test('el paso del replay mueve el precio de marca y pide excursiones', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+
+    const widget = h.widgets[0] as { disparar(tipo: string, dato: unknown): void };
+    widget.disparar('replayStep', { barIndex: 0 });
+
+    expect(chart.precioMarca()).toBe(1.1);
+    expect(ctx.journal.actualizarExcursiones).toHaveBeenCalledWith(h.barras[0]);
+    expect(ctx.journal.renderLimitado).toHaveBeenCalled();
+
+    widget.disparar('replayStep', {});
+    expect(chart.precioMarca()).toBe(1.14);
+  });
+
+  test('el rango visible alimenta el punto de arranque del replay', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const widget = h.widgets[0] as {
+      disparar(tipo: string, dato: unknown): void;
+      replayFrom: ReturnType<typeof vi.fn>;
+    };
+
+    widget.disparar('visibleRangeChange', { from: 2_000 });
+    chart.replayDesdeVisible();
+
+    expect(widget.replayFrom).toHaveBeenCalledWith(1, false);
+
+    widget.disparar('visibleRangeChange', { fromTime: 3_000 });
+    chart.replayDesdeVisible();
+    expect(widget.replayFrom).toHaveBeenLastCalledWith(2, false);
+  });
+
+  test('el replay respeta el derecho y avisa si no hay datos', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos({ replay: false }));
+    const chart = crearChart(() => ctx);
+
+    chart.replayDesdeVisible();
+    expect(ctx.shell.toast).toHaveBeenCalledTimes(1);
+
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    chart.replayDesdeVisible();
+    expect(ctx.shell.toast).toHaveBeenCalledTimes(2);
+  });
+
+  test('indiceDesde devuelve la primera vela que alcanza el tiempo', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+
+    expect(chart.indiceDesde(0)).toBe(0);
+    expect(chart.indiceDesde(2_000)).toBe(1);
+    expect(chart.indiceDesde(2_500)).toBe(2);
+    expect(chart.indiceDesde(9_999)).toBe(2);
+  });
+
+  test('activar falla con aviso si el activo no existe o no tiene velas', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    (ctx.store as unknown as Espias).loadDataset.mockResolvedValue(null);
+
+    await expect(chart.activar('EURUSD')).resolves.toBe(false);
+    expect(ctx.shell.toast).toHaveBeenCalled();
+
+    (ctx.store as unknown as Espias).loadDataset.mockResolvedValue(dataset());
+    h.barras = [];
+    await expect(chart.activar('EURUSD')).resolves.toBe(false);
+    expect(ctx.shell.toast).toHaveBeenCalledTimes(2);
+  });
+
+  test('activar carga, guarda el activo y emite active:changed', async () => {
+    const ctx = ctxFalso();
+    (ctx.store as unknown as Espias).loadDataset.mockResolvedValue(dataset());
+    const hechos: string[] = [];
+    ctx.bus.on('active:changed', (dato) => hechos.push(dato.symbol));
+
+    await expect(crearChart(() => ctx).activar('EURUSD')).resolves.toBe(true);
+
+    expect((ctx.store as unknown as Espias).setMeta).toHaveBeenCalledWith('active', 'EURUSD');
+    expect(hechos).toEqual(['EURUSD']);
+  });
+
+  test('recargar rehace el widget del dataset actual y no hace nada sin activo', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+
+    await chart.recargar();
+    expect(h.widgets).toHaveLength(0);
+
+    ctx.estado.set({ dataset: dataset() });
+    await chart.recargar();
+    expect(h.widgets).toHaveLength(1);
+  });
+
+  test('limpiar desmonta, vacía el estado y emite el borrado', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const hechos: Array<string | null> = [];
+    ctx.bus.on('dataset:changed', (dato) => hechos.push(dato.dataset?.symbol ?? null));
+
+    chart.limpiar();
+
+    expect(ctx.estado.get().dataset).toBeNull();
+    expect((ctx.dom.sym as unknown as NodoFalso).textContent).toBe('KLINARIO');
+    expect((ctx.dom.empty as unknown as NodoFalso).hidden).toBe(false);
+    expect(chart.widget()).toBeNull();
+    expect(chart.barras()).toEqual([]);
+    expect(chart.precioMarca()).toBe(0);
+    expect(hechos).toEqual([null]);
+  });
+
+  test('desmontar corta ejecución, alimentación y captura', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    h.fuente = {};
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const widget = h.widgets[0] as { chart: Record<string, ReturnType<typeof vi.fn>> };
+
+    chart.limpiar();
+
+    expect(widget.chart.disconnectExecution).toHaveBeenCalled();
+    expect((h.widgets[0] as { destroy: ReturnType<typeof vi.fn> }).destroy).toHaveBeenCalled();
+    expect((h.feeds[0] as { setSource: ReturnType<typeof vi.fn> }).setSource).toHaveBeenCalledWith(
+      null,
+    );
+    expect(h.captura.desconectar).toHaveBeenCalled();
+  });
+
+  test('montar escucha la licencia, la ficha y el botón de replay', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    const chart = crearChart(() => ctx);
+    chart.montar();
+    await chart.cargar(dataset());
+    await vi.waitFor(() => expect(h.captura.llamadas.length).toBe(1));
+
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(
+      permisos({ replay: false, coachVisible: false }),
+    );
+    ctx.bus.emit('license:changed', { derecho: null });
+    expect((ctx.dom.replay as unknown as NodoFalso).disabled).toBe(true);
+    expect(h.captura.desconectar).toHaveBeenCalled();
+
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    ctx.bus.emit('license:changed', { derecho: null });
+    await vi.waitFor(() => expect(h.captura.llamadas.length).toBe(2));
+
+    ctx.bus.emit('instrument:changed', { symbol: 'EURUSD' });
+    await vi.waitFor(() => expect(h.widgets.length).toBe(2));
+
+    (ctx.dom.replay as unknown as NodoFalso).click();
+    expect(
+      (h.widgets[1] as { replayFrom: ReturnType<typeof vi.fn> }).replayFrom,
+    ).toHaveBeenCalled();
+  });
+
+  test('sin permiso de coach no conecta la captura de dibujos', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos({ coachVisible: false }));
+    ctx.estado.set({ dataset: dataset() });
+    const chart = crearChart(() => ctx);
+
+    await chart.conectarCaptura();
+
+    expect(h.captura.llamadas).toHaveLength(0);
+  });
+
+  test('sin widget o sin dataset tampoco conecta', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.conectarCaptura();
+
+    ctx.estado.set({ dataset: dataset() });
+    await chart.conectarCaptura();
+
+    expect(h.captura.llamadas).toHaveLength(0);
+  });
+
+  test('conecta una vez por widget y guarda los almacenes de dibujos', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    ctx.estado.set({ dataset: dataset() });
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
+
+    await chart.conectarCaptura();
+    expect(h.captura.llamadas).toHaveLength(1);
+
+    const opciones = h.captura.llamadas[0] as {
+      symbol: string;
+      almacen: { guardar(registro: unknown): Promise<unknown> };
+    };
+    expect(opciones.symbol).toBe('EURUSD');
+    await opciones.almacen.guardar({ id: 'd1' });
+    expect((ctx.store as unknown as Espias).saveDrawing).toHaveBeenCalled();
+  });
+
+  test('si el chart cambia mientras carga la captura, no deja oyentes viejos', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    ctx.estado.set({ dataset: dataset() });
+    let liberar: (captura: unknown) => void = () => undefined;
+    const pendiente = new Promise<unknown>((resolver) => {
+      liberar = resolver;
+    });
+    h.captura.diferida = { promesa: pendiente, resolver: () => undefined };
+    const chart = crearChart(() => ctx);
+    const vieja = vi.fn();
+
+    await chart.cargar(dataset('EURUSD'));
+    await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
+
+    h.captura.diferida = null;
+    h.barras = [vela(1_000, 2), vela(2_000, 3), vela(3_000, 4)];
+    await chart.cargar(dataset('BTCUSDT'));
+    await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(2));
+
+    liberar({ desconectar: vieja });
+    await vi.waitFor(() => expect(vieja).toHaveBeenCalled());
+  });
+
+  test('los accesores leen el estado vivo del widget y del adaptador', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    expect(chart.chart()).toBeNull();
+    expect(chart.paper()).toBeNull();
+
+    await chart.cargar(dataset());
+    expect(chart.chart()).toBe((h.widgets[0] as { chart: unknown }).chart);
+    expect(chart.paper()).toBe(h.papers[0]);
+
+    chart.limpiar();
+    expect(chart.chart()).toBeNull();
+    expect(chart.paper()).toBeNull();
+  });
+
+  test('el almacén de dibujos lista y borra contra el puerto del contexto', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    await crearChart(() => ctx).cargar(dataset());
+    await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
+
+    const opciones = h.captura.llamadas[0] as {
+      almacen: { listar(symbol: string): Promise<unknown>; borrar(id: string): Promise<unknown> };
+    };
+    await opciones.almacen.listar('EURUSD');
+    await opciones.almacen.borrar('d1');
+
+    const store = ctx.store as unknown as Espias;
+    expect(store.listDrawings).toHaveBeenCalledWith('EURUSD');
+    expect(store.deleteDrawing).toHaveBeenCalledWith('d1');
+  });
+
+  test('una ficha sin divisa cae a USD y una temporalidad rara a 1m', async () => {
+    const ctx = ctxFalso();
+    vi.mocked(db.loadInstrument).mockResolvedValue({
+      symbol: 'EURUSD',
+      currency: '',
+      timezone: 'UTC',
+      assetClass: 'forex',
+    } as InstrumentSpec);
+
+    await crearChart(() => ctx).cargar(dataset('EURUSD', { timeframe: '5x' }));
+
+    const opciones = (h.widgets[0] as { opciones: { timeframe: string; symbols: Array<{ currency: string }> } })
+      .opciones;
+    expect(opciones.timeframe).toBe('1m');
+    expect(opciones.symbols[0].currency).toBe('USD');
+  });
+
+  test('el cargador de historia consulta la temporalidad visible y la primera vela', async () => {
+    const ctx = ctxFalso();
+    h.fuente = { id: 'fundida' };
+    await crearChart(() => ctx).cargar(dataset());
+
+    const feed = h.feeds[0] as { createHistoryLoader: ReturnType<typeof vi.fn> };
+    const opciones = feed.createHistoryLoader.mock.calls[0][1] as {
+      timeframe(): string;
+      since(): number | undefined;
+    };
+    expect(opciones.timeframe()).toBe('1m');
+    expect(opciones.since()).toBe(1_000);
+  });
+
+  test('sin widget en el frame de pintado no intenta fijar el rango visible', async () => {
+    const ctx = ctxFalso();
+    const pendientes: Array<() => void> = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
+      pendientes.push(cb);
+      return 1;
+    });
+    const chart = crearChart(() => ctx);
+
+    await chart.cargar(dataset());
+    chart.limpiar();
+    expect(() => pendientes.forEach((cb) => cb())).not.toThrow();
+  });
+
+  test('con el panel cerrado las posiciones no repintan el diario', async () => {
+    const ctx = ctxFalso();
+    (ctx.dom.sheet as unknown as NodoFalso).open = false;
+    await crearChart(() => ctx).cargar(dataset());
+
+    const paper = h.papers[0] as { disparar(tipo: string, dato: unknown): void };
+    paper.disparar('positions', []);
+
+    expect(ctx.journal.sincronizarPosiciones).toHaveBeenCalled();
+    expect(ctx.journal.render).not.toHaveBeenCalled();
+  });
+
+  test('un rango visible inválido no mueve el punto de arranque', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const widget = h.widgets[0] as {
+      disparar(tipo: string, dato: unknown): void;
+      replayFrom: ReturnType<typeof vi.fn>;
+    };
+
+    widget.disparar('visibleRangeChange', { from: 'ayer' });
+    chart.replayDesdeVisible();
+
+    expect(widget.replayFrom).toHaveBeenCalledWith(0, false);
+  });
+
+  test('un paso de replay fuera de rango no toca el precio ni las excursiones', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+
+    (h.widgets[0] as { disparar(tipo: string, dato: unknown): void }).disparar('replayStep', {
+      barIndex: 99,
+    });
+
+    expect(chart.precioMarca()).toBe(1.14);
+    expect(ctx.journal.actualizarExcursiones).not.toHaveBeenCalled();
+  });
+
+  test('un cambio de símbolo vuelve a conectar la captura con el nuevo chart', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset('EURUSD'));
+    await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
+
+    h.barras = [vela(1_000, 2), vela(2_000, 3), vela(3_000, 4)];
+    await chart.cargar(dataset('BTCUSDT'));
+
+    await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(2));
+    expect((h.captura.llamadas[1] as { symbol: string }).symbol).toBe('BTCUSDT');
+    expect(ctx.journal.usarFicha).toHaveBeenCalledTimes(2);
+  });
+});

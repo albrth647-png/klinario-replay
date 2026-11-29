@@ -93,7 +93,7 @@ export const en: Record<Clave, string> = {
   'ops.borrar': 'Delete journal',
   'ops.instrumento': 'Instrument',
   'ops.sesion': 'Session',
-  'ops.ajusta': 'Match these values to your broker. Spread, slippage and commission are deducted on close. Changing the session reloads the chart.',
+  'ops.ajusta': 'Match these values to your broker. Spread, slippage and commission are deducted on close. Changing the session rebuilds the chart.',
   'ops.loteMin': 'Min. lot',
   'ops.comision': 'Commission',
   'stat.rentab': 'Return',

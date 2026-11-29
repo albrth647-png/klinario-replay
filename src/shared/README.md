@@ -1,7 +1,7 @@
 # `src/shared` — utilidades puras
 
-> Estado: **previsto** (Fase 2 y 1a/1b). Nada de este directorio debe tocar DOM, IndexedDB
-> ni red.
+> Estado: **en uso** (Fase 1a/1b hechas; `numbers.ts` y `tiempo.ts` siguen previstos para
+> fases posteriores). Nada de este directorio debe tocar DOM, IndexedDB ni red.
 
 ## Propósito
 
@@ -15,7 +15,10 @@ probarla sin navegador.
   Las operaciones se guardan en divisa del instrumento; la conversión ocurre al
   mostrar y al agregar. `rate` se reutiliza para MFE/MAE, que se guardan en la
   misma unidad que el P&L.
-- `html.ts`: `escapeHtml` puro para los 25 `innerHTML` (Fase 1b).
+- `html.ts`: `escapeHtml` (texto y atributos) para cada `innerHTML` que interpola un dato
+  externo: símbolo importado, nombre remoto de descarga, campos del puente MT5, moneda.
+  Las cadenas de `t()` se consideran de confianza; lo que se interpola **dentro** de ellas
+  sí se escapa.
 - `numbers.ts`: redondeo, formateo y comparaciones numéricas estables.
 - `tiempo.ts`: fechas y zonas horarias sin `Date.now()` implícito en lógica de negocio.
 
@@ -33,5 +36,6 @@ probarla sin navegador.
 
 ## Criterio de aceptación
 
-`renderJournal`, el R y MFE/MAE usan `computeTradePnl`; los 25 `innerHTML` usan
-`escapeHtml`; los tests de `shared` cubren el 100 % de las ramas.
+`renderJournal`, el R y MFE/MAE usan `computeTradePnl`; todo `innerHTML` que interpola
+un dato externo usa `escapeHtml`, y `tests/xss-guard.test.ts` fija cada sumidero para que
+no vuelva a colarse en crudo; los tests de `shared` cubren el 100 % de las ramas.

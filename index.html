@@ -4,6 +4,33 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0e13" />
+    <!-- El CSS completo se importa desde `main.ts`, así que hasta que arranca el
+         JS el navegador pinta el fondo por defecto (blanco). Este mínimo deja el
+         primer pintado en oscuro y evita el fogonazo al refrescar. -->
+    <style>
+      html,
+      body {
+        background: #0b0e13;
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        color: #e6e9ee;
+      }
+    </style>
+    <!-- CSP: solo los orígenes que la app usa de verdad. Si se añade una fuente
+         de datos, una cadena de licencias o un puente nuevo, esta lista se
+         actualiza aquí y en `docs/sistema/00_arquitectura.md`.
+         - datos: data-api.binance.vision, data.binance.vision, fxabsolute.com
+         - licencias: api.trongrid.io (TRC-20), bsc-dataseed.bnbchain.org (BEP-20)
+         - puente MT5 local y HMR de Vite: localhost / 127.0.0.1 (http y ws)
+         `worker-src blob:` e `img-src data: blob:` cubren el worker del gráfico
+         y las imágenes generadas en memoria. `style-src 'unsafe-inline'` es
+         necesario por los atributos `style` que pinta el diario. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https://api.trongrid.io https://bsc-dataseed.bnbchain.org https://data-api.binance.vision https://data.binance.vision https://fxabsolute.com; manifest-src 'self'; form-action 'self'"
+    />
     <meta name="description" content="Replay manual, diario de operaciones y 100% local para cualquier mercado" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />

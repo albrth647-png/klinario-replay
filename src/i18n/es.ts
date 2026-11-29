@@ -96,7 +96,7 @@ export const es = {
   'ops.borrar': 'Borrar diario',
   'ops.instrumento': 'Instrumento',
   'ops.sesion': 'Sesión',
-  'ops.ajusta': 'Ajusta los valores a tu bróker. Spread, deslizamiento y comisión se descuentan al cerrar. Cambiar la sesión recarga el gráfico.',
+  'ops.ajusta': 'Ajusta los valores a tu bróker. Spread, deslizamiento y comisión se descuentan al cerrar. Cambiar la sesión rehace el gráfico.',
   'ops.loteMin': 'Lote mín.',
   'ops.comision': 'Comisión',
   'stat.rentab': 'Rentab.',

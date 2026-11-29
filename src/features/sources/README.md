@@ -1,6 +1,6 @@
 # `features/sources` — fuentes de datos y descargas
 
-> Estado: **previsto** (Fase 3, slice 4). Origen: descargas, MT5, progreso y cancelación
+> Estado: **implementado** (Fase 3, slice 4). Origen: descargas, MT5, progreso y cancelación
 > de `main.ts`, apoyado en `src/data/sources/*`.
 
 ## Propósito
@@ -25,7 +25,7 @@ datasets del store, con progreso y cancelación. No pinta la biblioteca ni toca 
 ## Eventos
 
 - Consume: `license:changed` (permiso de descarga).
-- Emite: `dataset:changed` al terminar una importación/descarga con éxito.
+- Emite: ninguno; al terminar llama a `chart.activar`, que publica `dataset:changed`.
 
 ## Reglas
 
