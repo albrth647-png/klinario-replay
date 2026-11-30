@@ -32,6 +32,7 @@ function resumen(overrides: Partial<ResumenPanel> = {}): ResumenPanel {
     hallazgos: [],
     otros: [],
     veredicto: null,
+    intencion: null,
     ...overrides,
   };
 }

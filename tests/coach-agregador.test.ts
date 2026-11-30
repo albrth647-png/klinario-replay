@@ -95,6 +95,65 @@ describe('agregador del coach', () => {
     expect(analisis.veredicto).toBeNull();
   });
 
+  test('un riskReward valida la intención declarada aunque no haya regla inferida', () => {
+    const bars = ciclo();
+    const dibujo: DibujoEntrada = {
+      id: 'rr',
+      type: 'riskReward',
+      anchors: [
+        { time: bars[0]!.time, price: 100 },
+        { time: bars[1]!.time, price: 99 },
+      ],
+      options: { rewardRatio: 0.5 },
+    };
+    const conPrecio = operaciones(bars).map((operacion) => ({
+      ...operacion,
+      entradaPrecio: 100,
+    }));
+
+    const analisis = analizarDibujos({
+      operaciones: conPrecio,
+      dibujos: [dibujo],
+      bars,
+      costes: 0,
+    });
+
+    expect(analisis.motivo).toBe('sin_regla');
+    expect(analisis.intencion?.resultado.clase).toBe('riesgoBeneficio');
+    expect(analisis.intencion?.resultado.coincidentes).toBe(5);
+    expect(analisis.intencion?.resultado.objetivoAlcanzado).toBe(5);
+    expect(analisis.intencion?.resultado.estado).toBe('valida');
+    expect(analisis.intencion?.resultado.motivos).toEqual([]);
+    expect(analisis.intencion?.ratio).toBe(0.5);
+  });
+
+  test('con menos de 5 operaciones la intención queda no concluyente', () => {
+    const bars = ciclo();
+    const dibujo: DibujoEntrada = {
+      id: 'rr',
+      type: 'riskReward',
+      anchors: [
+        { time: bars[0]!.time, price: 100 },
+        { time: bars[1]!.time, price: 99 },
+      ],
+      options: { rewardRatio: 0.5 },
+    };
+    const pocas = operaciones(bars, [9, 19]).map((operacion) => ({
+      ...operacion,
+      entradaPrecio: 100,
+    }));
+
+    const analisis = analizarDibujos({
+      operaciones: pocas,
+      dibujos: [dibujo],
+      bars,
+      costes: 0,
+    });
+
+    expect(analisis.intencion?.resultado.estado).toBe('no_concluyente');
+    expect(analisis.intencion?.resultado.motivos).toContain('pocas_operaciones');
+  });
+
   test('un dibujo que no explica las entradas no produce veredicto', () => {
     const bars = ciclo();
     const lejos: DibujoEntrada = {

@@ -83,6 +83,38 @@ describe('resumen del panel', () => {
     expect(resumen.parametros).toBeNull();
   });
 
+  test('expone la intención declarada y la marca como analizada sin regla', () => {
+    const bars = ciclo();
+    const dibujo: DibujoEntrada = {
+      id: 'rr',
+      type: 'riskReward',
+      anchors: [
+        { time: bars[0]!.time, price: 100 },
+        { time: bars[1]!.time, price: 99 },
+      ],
+      options: { rewardRatio: 0.5 },
+    };
+    const conPrecio = operaciones(bars).map((operacion) => ({
+      ...operacion,
+      entradaPrecio: 100,
+    }));
+
+    const resumen = resumirPanel(
+      analizarDibujos({ operaciones: conPrecio, dibujos: [dibujo], bars, costes: 0 }),
+    );
+
+    expect(resumen.clase).toBe('analizada');
+    expect(resumen.fraseDatos).toBeNull();
+    expect(resumen.estado).toBe('valida');
+    expect(resumen.intencion).toMatchObject({
+      clase: 'riesgoBeneficio',
+      estado: 'valida',
+      coincidentes: 5,
+      objetivoAlcanzado: 5,
+      ratio: 0.5,
+    });
+  });
+
   test('sin operaciones distingue el motivo', () => {
     const bars = ciclo();
     const analisis = analizarDibujos({

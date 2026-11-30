@@ -23,7 +23,7 @@ import type { OperacionCerrada } from '../../coach/coach';
 import type { ReporteVisible } from '../../coach/exportar';
 import type { Hallazgo, HallazgoId } from '../../coach/hallazgos';
 import type { OperacionInferida } from '../../coach/inferir';
-import type { ResumenPanel } from '../../coach/panel';
+import type { ResumenIntencion, ResumenPanel } from '../../coach/panel';
 import type { CoachEstado, FocoCoach } from '../../coach/estado';
 import type { DibujoEntrada } from '../../coach/tipos';
 import type { Bar } from '../../data/csv';
@@ -105,6 +105,30 @@ function accionClaveFoco(foco: FocoCoach): Clave {
   return 'coach.focoAccionRevisar';
 }
 
+/** Plan declarado en palabras llanas; sin jerga de motor (§7.6). */
+function textoIntencion(intencion: ResumenIntencion): string {
+  if (intencion.estado === 'no_concluyente') {
+    return t('coach.intencionCorta', { n: intencion.coincidentes });
+  }
+  if (intencion.clase === 'flecha') {
+    return t('coach.intencionFlecha', { n: intencion.coincidentes });
+  }
+  const base =
+    intencion.estado === 'valida'
+      ? t('coach.intencionValida', {
+          ok: intencion.objetivoAlcanzado,
+          n: intencion.coincidentes,
+        })
+      : t('coach.intencionDescartada', {
+          stop: intencion.stopAntes,
+          ok: intencion.objetivoAlcanzado,
+          n: intencion.coincidentes,
+        });
+  return intencion.stopRealMasEstrecho > 0
+    ? `${base} ${t('coach.intencionStop', { n: intencion.stopRealMasEstrecho })}`
+    : base;
+}
+
 function tarjetaFoco(foco: FocoCoach, _resumen: ResumenPanel): string {
   const claves = foco.hallazgoId ? TEXTO_HALLAZGO[foco.hallazgoId] : null;
   const titulo =
@@ -171,6 +195,10 @@ export function crearDiario(ctx: Dep): JournalApi {
   /** Listas ya filtradas por lo que el usuario descartó. */
   let hallazgosVisiblesCoach: Hallazgo[] = [];
   let otrosVisiblesCoach: Hallazgo[] = [];
+  /** Estado v2 en memoria: alimenta el cortacircuitos si el store no responde. */
+  let ultimoEstadoCoach: CoachEstado | null = null;
+  /** La última evaluación del estado falló: hay que reintentarla, no cachearla. */
+  let estadoFallidoCoach = false;
 
   /**
    * Tipo de cambio a la moneda de la cuenta. Devuelve `undefined` cuando falta: la
@@ -438,7 +466,8 @@ export function crearDiario(ctx: Dep): JournalApi {
 
     // El replay repinta cada 400 ms; sin esta caché se repetiría la rejilla y
     // los 1.000 remuestreos de C3 en cada paso.
-    if (clave !== ultimaClaveCoach || !ultimoResumenCoach) {
+    const analisisNuevo = clave !== ultimaClaveCoach || !ultimoResumenCoach;
+    if (analisisNuevo) {
       // Import dinámico: el chunk del coach no viaja a quien no tiene derecho.
       const [{ analizarDibujos }, { resumirPanel }] = await Promise.all([
         import('../../coach/agregador'),
@@ -476,34 +505,96 @@ export function crearDiario(ctx: Dep): JournalApi {
       ultimoSimboloCoach = dataset.symbol;
       ultimaTemporalidadCoach = dataset.timeframe;
       ultimaClaveCoach = clave;
+    }
 
-      // Estado del coach v2: se carga una vez por análisis y se reutiliza en
-      // las repeticiones del replay.
-      try {
-        const estadoModulo = await import('../../coach/estado');
-        const claveEstado = estadoModulo.claveEstadoCoach(dataset.symbol);
-        const guardado = await store.getMeta<unknown>(claveEstado);
-        let estado = estadoModulo.normalizarEstado(guardado, dataset.symbol);
-        const hash = estadoModulo.hashResumen(ultimoResumenCoach!);
-        ultimoAnalisisNuevoCoach = estadoModulo.esAnalisisNuevo(estado, hash);
-        const foco = estadoModulo.elegirFoco(ultimoResumenCoach!, estado, Date.now());
-        const registro = estadoModulo.registrarAnalisis(estado, hash, foco, Date.now());
-        if (registro.cambio) {
-          await store.setMeta(claveEstado, registro.estado);
-        }
-        ultimoFocoCoach = foco;
-        actualizarVisiblesCoach(ultimoResumenCoach!, registro.estado, estadoModulo);
-      } catch (error) {
-        console.warn('No se pudo leer el estado del coach:', error);
-        ultimoFocoCoach = null;
-        ultimoAnalisisNuevoCoach = false;
-        // Sin estado no se puede filtrar: se muestra todo lo que hay.
-        hallazgosVisiblesCoach = [...(ultimoResumenCoach?.hallazgos ?? [])];
-        otrosVisiblesCoach = [...(ultimoResumenCoach?.otros ?? [])];
-      }
+    // El estado v2 se evalúa una vez por análisis. Si falló, se reintenta en
+    // los repintados: si no, el cortacircuitos nunca llegaría a contar.
+    if (analisisNuevo || estadoFallidoCoach) {
+      await evaluarEstadoCoach(dataset.symbol);
     }
 
     pintarPanelCoach();
+  }
+
+  /**
+   * Lee el estado, elige el foco y lo persiste. Un fallo no cambia el análisis:
+   * silencia la tarjeta y suma uno al cortacircuitos.
+   */
+  async function evaluarEstadoCoach(symbol: string): Promise<void> {
+    const { store } = ctx();
+    const resumen = ultimoResumenCoach;
+    if (!resumen) return;
+
+    try {
+      const estadoModulo = await import('../../coach/estado');
+      const claveEstado = estadoModulo.claveEstadoCoach(symbol);
+      const estado = estadoModulo.normalizarEstado(
+        await store.getMeta<unknown>(claveEstado),
+        symbol,
+      );
+      const ahora = Date.now();
+
+      if (!estadoModulo.puedeEvaluar(estado, ahora)) {
+        // Bloqueado: se lee para no perder el bloqueo, pero no se evalúa ni se
+        // resetea el contador; un análisis leído no es un análisis con éxito.
+        ultimoEstadoCoach = estado;
+        ultimoFocoCoach = null;
+        ultimoAnalisisNuevoCoach = false;
+        actualizarVisiblesCoach(resumen, estado, estadoModulo);
+        estadoFallidoCoach = false;
+        return;
+      }
+
+      const hash = estadoModulo.hashResumen(resumen);
+      ultimoAnalisisNuevoCoach = estadoModulo.esAnalisisNuevo(estado, hash);
+      const foco = estadoModulo.elegirFoco(resumen, estado, ahora);
+      const registro = estadoModulo.registrarAnalisis(estado, hash, foco, ahora);
+      const final = estadoModulo.registrarExito(registro.estado);
+      if (registro.cambio || final !== registro.estado) {
+        await store.setMeta(claveEstado, final);
+      }
+      ultimoEstadoCoach = final;
+      ultimoFocoCoach = foco;
+      actualizarVisiblesCoach(resumen, final, estadoModulo);
+      estadoFallidoCoach = false;
+    } catch (error) {
+      console.warn('No se pudo evaluar el estado del coach:', error);
+      ultimoFocoCoach = null;
+      ultimoAnalisisNuevoCoach = false;
+      // Sin estado no se puede filtrar: se muestra todo lo que hay.
+      hallazgosVisiblesCoach = [...resumen.hallazgos];
+      otrosVisiblesCoach = [...resumen.otros];
+      estadoFallidoCoach = true;
+      await registrarFalloCoach(symbol);
+    }
+  }
+
+  /** Suma un fallo al cortacircuitos; la persistencia es best-effort. */
+  async function registrarFalloCoach(symbol: string): Promise<void> {
+    try {
+      const estadoModulo = await import('../../coach/estado');
+      const claveEstado = estadoModulo.claveEstadoCoach(symbol);
+      let actual = ultimoEstadoCoach;
+      if (!actual) {
+        try {
+          actual = estadoModulo.normalizarEstado(
+            await ctx().store.getMeta<unknown>(claveEstado),
+            symbol,
+          );
+        } catch {
+          actual = estadoModulo.crearEstadoInicial(symbol);
+        }
+      }
+      const siguiente = estadoModulo.registrarFallo(actual, Date.now());
+      ultimoEstadoCoach = siguiente;
+      try {
+        await ctx().store.setMeta(claveEstado, siguiente);
+      } catch {
+        // El contador sigue en memoria: bloquea esta sesión aunque no persista.
+      }
+    } catch {
+      // Sin el módulo no hay contador; el panel ya está en silencio.
+    }
   }
 
   /**
@@ -542,10 +633,16 @@ export function crearDiario(ctx: Dep): JournalApi {
     if (!resumen) return;
     const foco = ultimoFocoCoach;
     const esNuevo = ultimoAnalisisNuevoCoach;
+    // Con regla inferida manda la inferencia; el plan declarado se pinta cuando
+    // es la única regla que el usuario dio.
+    const declarada = resumen.fraseDatos === null ? resumen.intencion : null;
     panel.hidden = false;
     if (exportBtn) exportBtn.disabled = !resumen.veredicto;
-    estadoEl.textContent =
-      resumen.clase === 'sin_dibujos'
+    estadoEl.textContent = declarada
+      ? declarada.ratio !== null
+        ? t('coach.intencionEstado', { r: declarada.ratio, n: num(resumen.operaciones) })
+        : t('coach.intencionEstadoFlecha', { n: num(resumen.operaciones) })
+      : resumen.clase === 'sin_dibujos'
         ? t('coach.sinDibujosEstado')
         : resumen.clase === 'sin_regla'
           ? t('coach.sinRegla')
@@ -560,16 +657,24 @@ export function crearDiario(ctx: Dep): JournalApi {
     if (esNuevo) {
       estadoEl.textContent = `${t('coach.nuevo')} · ${estadoEl.textContent ?? ''}`;
     }
-    insightEl.textContent = resumen.fraseDatos
-      ? fraseInferencia(resumen.fraseDatos)
-      : t('coach.sinVeredicto');
+    insightEl.textContent = declarada
+      ? textoIntencion(declarada)
+      : resumen.fraseDatos
+        ? fraseInferencia(resumen.fraseDatos)
+        : t('coach.sinVeredicto');
     accionEl.textContent = foco
       ? t(accionClaveFoco(foco))
-      : resumen.estado
-        ? t(TEXTO_ESTADO_COACH[resumen.estado])
-        : resumen.clase === 'sin_dibujos'
-          ? t('coach.sinDibujos')
-          : '';
+      : declarada
+        ? t(
+            declarada.estado === 'valida'
+              ? 'coach.intencionAccion'
+              : 'coach.intencionAccionRevisar',
+          )
+        : resumen.estado
+          ? t(TEXTO_ESTADO_COACH[resumen.estado])
+          : resumen.clase === 'sin_dibujos'
+            ? t('coach.sinDibujos')
+            : '';
     if (hallazgosEl) {
       if (foco) {
         hallazgosEl.innerHTML = tarjetaFoco(foco, resumen);

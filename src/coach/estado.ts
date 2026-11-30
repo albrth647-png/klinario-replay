@@ -46,7 +46,6 @@ export const VERSION_ESTADO = 1;
 export const TOMA_OCULTO_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_FALLOS_CONSECUTIVOS = 3;
 export const BLOQUEO_MS = 60_000;
-export const MAX_PASOS_POLITICA = 3;
 
 function esRecord(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === 'object' && valor !== null && !Array.isArray(valor);

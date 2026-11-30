@@ -458,6 +458,104 @@ describe('diario · coach', () => {
     await vi.waitFor(() => expect(store.setMeta.mock.calls.length).toBeGreaterThan(antes));
   });
 
+  test('pinta el plan declarado cuando es la única regla', async () => {
+    const { ctx, diario } = preparar();
+    (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);
+    h.resumen = resumen({
+      clase: 'analizada',
+      confianza: null,
+      estado: 'valida',
+      fraseDatos: null,
+      hallazgos: [],
+      otros: [],
+      veredicto: null,
+      intencion: {
+        clase: 'riesgoBeneficio',
+        estado: 'valida',
+        operaciones: 5,
+        coincidentes: 5,
+        objetivoAlcanzado: 5,
+        stopAntes: 0,
+        stopRealMasEstrecho: 1,
+        motivos: [],
+        ratio: 2,
+      },
+    });
+
+    await diario.renderCoach([trade()]);
+
+    expect(nodo('coachEstado').textContent).toContain('Plan declarado');
+    expect(nodo('coachInsight').textContent).toContain('aguantó');
+    expect(nodo('coachInsight').textContent).toContain('5 de 5');
+    expect(nodo('coachInsight').textContent).toContain('stop real');
+    expect(nodo('coachAccion').textContent).toContain('Mantén el stop declarado');
+  });
+
+  test('el cortacircuitos bloquea tras 3 fallos y el bloqueo no se resetea al leer', async () => {
+    const { ctx, diario } = preparar();
+    const store = ctx.store as unknown as Espias;
+    const memoria = new Map<string, unknown>();
+    store.setMeta.mockImplementation(async (clave: string, valor: unknown) => {
+      memoria.set(clave, valor);
+    });
+    store.getMeta.mockRejectedValue(new Error('IndexedDB caído'));
+    store.listDrawings.mockResolvedValue([]);
+    diario.montar();
+
+    for (let intento = 0; intento < 3; intento += 1) {
+      await diario.renderCoach([trade()]);
+    }
+
+    const bloqueado = memoria.get('coach-estado:EURUSD') as {
+      fallosConsecutivos: number;
+      bloqueadoHasta: number;
+    };
+    expect(bloqueado.fallosConsecutivos).toBe(3);
+    expect(bloqueado.bloqueadoHasta).toBeGreaterThan(Date.now());
+    expect(nodo('coachHallazgos').innerHTML).not.toContain('coach-foco');
+
+    // Con el almacén recuperado el bloqueo sigue vigente: leer no es tener éxito.
+    store.getMeta.mockImplementation(async (clave: string) => memoria.get(clave));
+    await diario.renderCoach([trade()]);
+    const sigueBloqueado = memoria.get('coach-estado:EURUSD') as {
+      fallosConsecutivos: number;
+    };
+    expect(sigueBloqueado.fallosConsecutivos).toBe(3);
+    expect(nodo('coachHallazgos').innerHTML).not.toContain('coach-foco');
+  });
+
+  test('una evaluación correcta limpia los fallos consecutivos', async () => {
+    const { ctx, diario } = preparar();
+    const store = ctx.store as unknown as Espias;
+    const memoria = new Map<string, unknown>([
+      [
+        'coach-estado:EURUSD',
+        {
+          version: 1,
+          symbol: 'EURUSD',
+          ultimoHash: '',
+          actualizado: 0,
+          foco: null,
+          ocultos: {},
+          feedback: { util: 0, no_util: 0, ya_sabia: 0 },
+          fallosConsecutivos: 2,
+          bloqueadoHasta: 0,
+        },
+      ],
+    ]);
+    store.getMeta.mockImplementation(async (clave: string) => memoria.get(clave));
+    store.setMeta.mockImplementation(async (clave: string, valor: unknown) => {
+      memoria.set(clave, valor);
+    });
+    store.listDrawings.mockResolvedValue([]);
+
+    await diario.renderCoach([trade()]);
+
+    const estado = memoria.get('coach-estado:EURUSD') as { fallosConsecutivos: number };
+    expect(estado.fallosConsecutivos).toBe(0);
+    expect(nodo('coachHallazgos').innerHTML).toContain('coach-foco');
+  });
+
   test('el feedback «no útil» oculta la tarjeta y persiste la variante', async () => {
     const { ctx, diario } = preparar();
     const store = ctx.store as unknown as Espias;

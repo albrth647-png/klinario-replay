@@ -41,16 +41,19 @@ ahora, qué espero de ti y cuándo vuelvo?»**. No sustituye al motor: lo consum
 
 ### Bucle cerrado y acotado
 
-La política **no es un `while (true)`**. Se evalúa una vez por evento (operación
-cerrada, dataset cargado, feedback del usuario) y termina siempre. Si en el
-futuro se encadena más de un paso, el bucle tiene guardas explícitas:
+La política **no es un `while (true)`**: se evalúa en un solo paso por evento
+(operación cerrada, dataset cargado, feedback del usuario) y termina siempre. No
+hay bucle que acotar, así que no hay presupuesto de pasos; las guardas que sí
+existen son:
 
-- **Máximo de pasos por evento** (`MAX_PASOS_POLITICA = 3`).
 - **Sin progreso**: si el hash del análisis y la clave del foco no cambian, no
   se vuelve a escribir ni a pintar; se devuelve silencio.
 - **Cooldown**: un foco reevaluado con el mismo hash no genera un aviso nuevo.
-- **Cortacircuitos**: tras 3 fallos consecutivos, el coach se bloquea 60 s y
-  deja de intentarlo; el estado persiste `fallosConsecutivos` y `bloqueadoHasta`.
+- **Cortacircuitos**: un fallo de lectura o de persistencia no se cachea; se
+  reintenta en el siguiente repintado. Tras 3 fallos consecutivos el coach se
+  bloquea 60 s, el panel queda en silencio y el estado persiste
+  `fallosConsecutivos` y `bloqueadoHasta`. Leer el estado durante el bloqueo no
+  cuenta como éxito, así que no lo desbloquea antes de tiempo.
 - **Timeout/cancelación**: cualquier trabajo asíncrono futuro (LLM, red) debe
   llevar `AbortSignal` y un plazo; el análisis determinista actual no lo necesita.
 - **Salida segura**: si no hay foco, el resultado es `null` y el panel no inventa
@@ -135,7 +138,7 @@ progreso en lugar de reiniciar la conversación.
 | `estado.ts` | Estado por símbolo, hash, foco, feedback y guardas de bucle |
 | `informe.ts` | JSON canónico del §13.2 y hash reproducible (C5) |
 | `familias.ts` | Familias F1–F5 y sus rejillas |
-| `intencion.ts` | Comprueba `riskReward` y `arrow` declarados |
+| `intencion.ts` | Comprueba `riskReward` y `arrow` declarados; `agregador.ts` lo ejecuta aunque no haya regla inferida |
 | `unidades.ts` | Conversión a pips/puntos/dólares (C4a) |
 | `pips.ts` | Regla de pips (`coachPipRuler`), medición y barra de estado (C4a) |
 | `etiquetas.ts` | Distancia de `trendLine`/`horizontalLine` a la vela actual, sin tocar dibujos |
@@ -147,5 +150,9 @@ progreso en lugar de reiniciar la conversación.
 - Suites propias en `tests/coach*.test.ts` (captura, firma, geometría,
   inferencia, selección, agregador, hallazgos, panel, informe, validación,
   familias, azar, unidades, pips e intención).
-- **No verificado en este entorno**: no se pudo ejecutar `tsc`, Vitest ni el
-  navegador. La regla y las etiquetas necesitan una comprobación visual real.
+- `npm run check` (build, `tsc`, typecheck de tests, coverage y fronteras) en
+  verde. Queda pendiente la comprobación visual en navegador de la regla de
+  pips, las etiquetas y la exportación.
+- Cuando el usuario declara un `riskReward`/`arrow` **y** además hay una regla
+  inferida, la inferencia conserva el foco y el plan declarado solo se pinta si
+  es la única regla. Darle prioridad es una decisión de producto pendiente.

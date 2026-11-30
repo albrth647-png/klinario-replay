@@ -16,6 +16,11 @@ import {
   type Hallazgo,
 } from './hallazgos';
 import { inferir, type Inferencia, type OperacionInferida } from './inferir';
+import {
+  validarIntencion,
+  type OperacionIntencion,
+  type ResultadoIntencion,
+} from './intencion';
 import { seleccionarParametros, type SeleccionParametros } from './seleccion';
 import type { DibujoEntrada, Geometria } from './tipos';
 import type { FichaUnidad } from './unidades';
@@ -29,6 +34,14 @@ import {
 } from './validar';
 
 export type MotivoAgregado = 'sin_dibujos' | 'sin_regla' | 'sin_parametros';
+
+/** Intención declarada por el usuario (`riskReward`/`arrow`) ya comprobada. */
+export type IntencionAnalizada = {
+  geometria: Geometria;
+  resultado: ResultadoIntencion;
+  /** Ratio riesgo:beneficio declarado; `null` en una flecha. */
+  ratio: number | null;
+};
 
 export type AnalisisDibujos = {
   inferencia: Inferencia;
@@ -46,6 +59,11 @@ export type AnalisisDibujos = {
   hallazgos: Hallazgo[];
   /** El resto, para el desplegable «otros»; vacío si aparece H-11. */
   otros: Hallazgo[];
+  /**
+   * Plan declarado con `riskReward`/`arrow`. Se calcula aunque no haya regla
+   * inferida: el usuario ya dijo qué quería hacer, no hay que adivinarlo.
+   */
+  intencion: IntencionAnalizada | null;
   /** `null` cuando el análisis se completó. */
   motivo: MotivoAgregado | null;
 };
@@ -65,6 +83,33 @@ export type OpcionesAgregado = {
   remuestreosBootstrap?: number;
 };
 
+/**
+ * Valida el plan declarado. Si hay varios dibujos de intención se elige el de
+ * id menor, para que el resultado no dependa del orden en que llegan.
+ */
+function analizarIntencion(opciones: OpcionesAgregado): IntencionAnalizada | null {
+  if (opciones.bars.length < 3) return null;
+  const ultima = Math.max(0, opciones.bars.length - 2);
+  const geometria = opciones.dibujos
+    .filter((dibujo) => dibujo.type === 'riskReward' || dibujo.type === 'arrow')
+    .map((dibujo) => calcularGeometria(dibujo, opciones.bars, { ultimaCerrada: ultima }))
+    .filter((geo) => geo.valida && geo.intencion !== null)
+    .sort((a, b) => (a.id === b.id ? 0 : a.id < b.id ? -1 : 1))[0];
+  if (!geometria || !geometria.intencion) return null;
+
+  const operaciones: OperacionIntencion[] = opciones.operaciones.map((operacion) => ({
+    entrada: operacion.entrada,
+    precioEntrada: operacion.entradaPrecio ?? Number.NaN,
+    direccion: operacion.direccion,
+    stop: operacion.stop,
+    pnl: operacion.pnl,
+  }));
+  const resultado = validarIntencion(operaciones, geometria, opciones.bars);
+  const ratio =
+    geometria.intencion.clase === 'riesgoBeneficio' ? geometria.intencion.ratio : null;
+  return { geometria, resultado, ratio };
+}
+
 function fichaDe(opciones: OpcionesAgregado): FichaUnidad {
   return (
     opciones.ficha ?? {
@@ -82,6 +127,7 @@ function fichaDe(opciones: OpcionesAgregado): FichaUnidad {
 export function analizarDibujos(opciones: OpcionesAgregado): AnalisisDibujos {
   const inferencia = inferir(opciones.operaciones, opciones.dibujos, opciones.bars);
   const reglaInferida = inferencia.regla;
+  const intencion = analizarIntencion(opciones);
 
   if (!reglaInferida) {
     return {
@@ -95,6 +141,7 @@ export function analizarDibujos(opciones: OpcionesAgregado): AnalisisDibujos {
       alternativas: {},
       hallazgos: [],
       otros: [],
+      intencion,
       motivo: opciones.dibujos.length === 0 ? 'sin_dibujos' : 'sin_regla',
     };
   }
@@ -112,6 +159,7 @@ export function analizarDibujos(opciones: OpcionesAgregado): AnalisisDibujos {
       alternativas: {},
       hallazgos: [],
       otros: [],
+      intencion,
       motivo: 'sin_regla',
     };
   }
@@ -139,6 +187,7 @@ export function analizarDibujos(opciones: OpcionesAgregado): AnalisisDibujos {
       alternativas: {},
       hallazgos: [],
       otros: [],
+      intencion,
       motivo: 'sin_parametros',
     };
   }
@@ -212,6 +261,7 @@ export function analizarDibujos(opciones: OpcionesAgregado): AnalisisDibujos {
     alternativas,
     hallazgos,
     otros,
+    intencion,
     motivo: null,
   };
 }

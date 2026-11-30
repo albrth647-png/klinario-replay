@@ -245,6 +245,21 @@ export const es = {
   'coach.feedbackUtil': 'Útil',
   'coach.feedbackNoUtil': 'No útil',
   'coach.feedbackYaSabia': 'Ya lo sabía',
+  'coach.intencionEstado': 'Plan declarado: riesgo {r}:1 · {n} operaciones.',
+  'coach.intencionEstadoFlecha':
+    'Plan declarado: zona y dirección de la flecha · {n} operaciones.',
+  'coach.intencionValida':
+    'Tu plan declarado aguantó: el objetivo llegó antes que el stop en {ok} de {n} operaciones.',
+  'coach.intencionDescartada':
+    'Tu plan declarado no aguantó: el stop llegó antes en {stop} de {n} operaciones; el objetivo, en {ok}.',
+  'coach.intencionCorta':
+    'Aún no puedo comprobar tu plan declarado: {n} operaciones coinciden con la entrada (mínimo 5).',
+  'coach.intencionFlecha':
+    'Tus {n} operaciones caen en la zona y la dirección de la flecha.',
+  'coach.intencionStop': 'En {n} operaciones el stop real quedó más cerca que el dibujado.',
+  'coach.intencionAccion': 'Mantén el stop declarado y registra la próxima.',
+  'coach.intencionAccionRevisar':
+    'Revisa las operaciones que no respetaron el stop declarado.',
   'coach.exportar': 'Exportar informe',
   'coach.velas': '{n} velas',
   'coach.velasUno': '{n} vela',

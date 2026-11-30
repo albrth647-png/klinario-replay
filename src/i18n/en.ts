@@ -240,6 +240,18 @@ export const en: Record<Clave, string> = {
   'coach.feedbackUtil': 'Useful',
   'coach.feedbackNoUtil': 'Not useful',
   'coach.feedbackYaSabia': 'Already knew',
+  'coach.intencionEstado': 'Declared plan: {r}:1 risk · {n} trades.',
+  'coach.intencionEstadoFlecha': 'Declared plan: arrow zone and direction · {n} trades.',
+  'coach.intencionValida':
+    'Your declared plan held: the target came before the stop in {ok} of {n} trades.',
+  'coach.intencionDescartada':
+    'Your declared plan did not hold: the stop came first in {stop} of {n} trades; the target, in {ok}.',
+  'coach.intencionCorta':
+    'I cannot check your declared plan yet: {n} trades match the entry (minimum 5).',
+  'coach.intencionFlecha': 'Your {n} trades fall in the arrow zone and direction.',
+  'coach.intencionStop': 'In {n} trades the real stop was tighter than the drawn one.',
+  'coach.intencionAccion': 'Keep the declared stop and log the next trade.',
+  'coach.intencionAccionRevisar': 'Review the trades that did not respect the declared stop.',
   'coach.exportar': 'Export report',
   'coach.velas': '{n} bars',
   'coach.velasUno': '{n} bar',
