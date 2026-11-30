@@ -144,6 +144,26 @@ describe('coach · exportar', () => {
     expect(sinImagen.ctx2d.drawImage).not.toHaveBeenCalled();
   });
 
+  test('anota los toques del dibujo en el PNG y en el PDF', async () => {
+    const linea = 'Toques del dibujo: 3 · barras #2, #8, #9.';
+    const { ctx2d } = prepararDom();
+
+    await descargarInformePng(reporte({ toques: linea }), 'data:image/png;base64,AAA');
+    expect(ctx2d.fillText.mock.calls.some(([texto]) => texto === linea)).toBe(true);
+
+    const ventana = {
+      opener: {},
+      document: { open: vi.fn(), write: vi.fn(), close: vi.fn() },
+      focus: vi.fn(),
+      print: vi.fn(),
+    };
+    vi.stubGlobal('window', { open: vi.fn(() => ventana) });
+
+    abrirInformePdf(reporte({ toques: linea }), null);
+    const html = ventana.document.write.mock.calls[0]?.[0] as string;
+    expect(html).toContain(linea);
+  });
+
   test('un subtítulo sin letras usa el nombre de archivo por defecto', async () => {
     const { enlaces } = prepararDom();
     await descargarInformePng(reporte({ subtitulo: '!!!' }), null);

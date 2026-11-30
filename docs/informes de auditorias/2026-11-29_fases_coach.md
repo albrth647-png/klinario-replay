@@ -2,8 +2,9 @@
 
 > Fecha: 29 de noviembre de 2026.
 > Base: `docs/plan_coach_determinista.md` y auditoría contra el código real.
-> Estado de verificación: **no ejecutada**. No se ejecutaron tests ni
-> typecheck. No se afirma que el código esté en verde.
+> Estado de verificación: **ejecutada** el 30 de noviembre de 2026. `npm run check`
+> (build, `tsc`, typecheck de tests, coverage y fronteras) en verde. Queda
+> pendiente la comprobación visual en navegador de C4a/C5.
 
 ## 1. Qué se corrigió en la Fase 1
 
@@ -174,37 +175,37 @@ Modificados:
 6. **El coach se carga después del gate.** Los tipos se importan con `import
    type`; el código, con `import()`.
 
-## 6. Verificación pendiente
+## 6. Verificación ejecutada
 
-Comandos pendientes de ejecución:
+Comando único de cierre:
 
 ```bash
-npm install
-npx vitest run \
-  tests/coach-validar.test.ts tests/coach-inferir.test.ts \
-  tests/coach-geometria.test.ts tests/coach-intencion.test.ts \
-  tests/coach-seleccion.test.ts tests/coach-agregador.test.ts \
-  tests/coach-panel.test.ts tests/coach-informe.test.ts \
-  tests/instruments.test.ts tests/orquestador-diario.test.ts \
-  tests/orquestador-chart.test.ts tests/i18n.test.ts
-
-npm run typecheck:tests
-npm run check
+npm run check   # build + typecheck:tests + test:coverage + fronteras
 ```
 
-Puntos de riesgo estático a revisar primero:
+Resultado:
 
-- Mapeo de `OHLCBar` y `DrawingState` en `renderCoach`.
-- Tipos de los imports dinámicos en journal/chart.
-- Que Vitest resuelva los `vi.mock` de `coach/captura` con `import()`.
-- Cobertura global tras añadir `seleccion.ts`, `agregador.ts`, `panel.ts` e
-  `informe.ts`.
-- Que el build separe de verdad el chunk del coach para prueba/lectura.
+- `tsc --noEmit` y build de Vite: **OK**.
+- `tsc -p tsconfig.test.json --noEmit`: **OK**.
+- Vitest con coverage: **927/927 tests en 82 archivos**, sin errores no gestionados.
+- `depcruise`: **0 violaciones** (117 módulos).
+- Suites del coach: `tests/coach*.test.ts` + `tests/orquestador-diario-coach.test.ts`.
+
+Riesgos estáticos que se revisaron: mapeo de velas y dibujos en `renderCoach`,
+imports dinámicos de journal/chart, `vi.mock` con `import()` en `captura`,
+cobertura de `seleccion.ts`/`agregador.ts`/`panel.ts`/`informe.ts` y separación
+del chunk del coach del bundle inicial.
+
+Sigue pendiente la comprobación visual real (regla de pips, etiquetas, barra de
+estado y exportación PNG/PDF con los toques marcados).
 
 ## 7. Lo que sigue
 
-1. **C4a visual** — `pipRuler`, etiqueta en `trendLine`/`horizontalLine` e item
-   opcional de barra de estado. Requiere el contrato real de `@tradecanvas`.
-2. **C5 UI** — exportación a imagen/PDF de una página; el hueco de referido y el
-   `motor` opcional ya están en el modelo.
-3. Ejecutar la verificación completa y corregir lo que salga.
+1. **C4a/C5 visual en navegador** — regla de pips, etiquetas, barra de estado y
+   exportación con los toques marcados sobre la captura.
+2. ~~**Presupuesto de análisis**~~ — medido: `analizarDibujos` con 199
+   operaciones y 2.000 velas tarda ~0,51 s en frío y ~0,23–0,28 s en caliente
+   (Node 22, este equipo). Falta repetirlo en un móvil de gama baja.
+3. **Prioridad del plan declarado** — decidir si `riskReward`/`arrow` debe mandar
+   sobre la regla inferida cuando el usuario tiene ambos. Hoy la inferencia
+   conserva el foco y el plan solo se pinta si es la única regla.

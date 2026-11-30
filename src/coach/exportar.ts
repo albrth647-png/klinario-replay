@@ -21,6 +21,8 @@ export type ReporteVisible = {
   subtitulo: string;
   estado: string;
   frase: string;
+  /** Toques del dibujo, en barras; la librería no expone coordenadas para pintarlos. */
+  toques?: string;
   metricas: readonly string[];
   hallazgos: readonly HallazgoVisible[];
   pie: string;
@@ -127,7 +129,12 @@ async function componer(
       const disponible = ANCHO - MARGEN * 2;
       const alto = Math.min(560, Math.round((imagen.height / imagen.width) * disponible));
       ctx.drawImage(imagen, MARGEN, y, disponible, alto);
-      y += alto + 28;
+      y += alto + 12;
+      if (reporte.toques) {
+        y = escribir(ctx, reporte.toques, MARGEN, y, ANCHO - MARGEN * 2, 13, ACENTO);
+        y += 10;
+      }
+      y += 6;
     }
   }
 
@@ -227,6 +234,7 @@ function htmlInforme(reporte: ReporteVisible, captura: string | null): string {
   h2 { color: #f2a93b; font-size: 18px; margin: 18px 0 6px; }
   p { margin: 0 0 10px; }
   .metricas { color: #8b97a8; font-size: 13px; }
+  .toques { color: #f2a93b; font-size: 12px; }
   article { border-top: 1px solid #1e242e; padding-top: 12px; margin-top: 12px; break-inside: avoid; }
   article strong { display: block; margin-bottom: 4px; }
   article p { white-space: pre-line; color: #8b97a8; }
@@ -237,6 +245,7 @@ function htmlInforme(reporte: ReporteVisible, captura: string | null): string {
   <h1>${esc(reporte.titulo)}</h1>
   <p class="sub">${esc(reporte.subtitulo)}</p>
   ${captura ? `<img src="${captura}" alt="" />` : ''}
+  ${reporte.toques ? `<p class="toques">${esc(reporte.toques)}</p>` : ''}
   <h2>${esc(reporte.estado)}</h2>
   <p>${esc(reporte.frase)}</p>
   <p class="metricas">${reporte.metricas.map(esc).join('<br />')}</p>

@@ -274,6 +274,8 @@ export const es = {
   'coach.informe.operaciones': '{n} operaciones',
   'coach.informe.operacionesUno': '{n} operación',
   'coach.informe.media': 'Resultado medio: {r}R por operación',
+  'coach.informe.toquesUno': 'Toque del dibujo: barra {barras}.',
+  'coach.informe.toques': 'Toques del dibujo: {n} · barras {barras}.',
   'coach.informe.ganancia': 'Por cada 100 que pierdes, ganas {n}',
   'hallazgo.H-01.titulo': 'Tu línea no pasa donde pasó el precio',
   'hallazgo.H-01.texto':
@@ -312,6 +314,8 @@ export const es = {
   'hallazgo.H-11.titulo': 'No hay nada que arreglar',
   'hallazgo.H-11.texto':
     'Vi que ganas {ganancia} por cada 100 que pierdes en {n} operaciones.\nMedí el histórico completo.\nPropongo no tocar la regla: el hallazgo es dejarla como está.',
+  'hallazgo.H-11.textoSinPerdidas':
+    'Vi que no hay ninguna operación perdedora en el histórico.\nMedí el resultado completo.\nPropongo no tocar la regla: el hallazgo es dejarla como está.',
   'hallazgo.H-11.textoUno':
     'Vi que ganas {ganancia} por cada 100 que pierdes en {n} operación.\nMedí el histórico completo.\nPropongo no tocar la regla: el hallazgo es dejarla como está.',
   'hallazgo.H-12.titulo': 'Esto es lo que parece que haces',

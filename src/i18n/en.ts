@@ -265,6 +265,8 @@ export const en: Record<Clave, string> = {
     'This is not a prediction: it is what your rule did across {n} trade of history.',
   'coach.informe.operaciones': '{n} trades',
   'coach.informe.operacionesUno': '{n} trade',
+  'coach.informe.toquesUno': 'Drawing touch: bar {barras}.',
+  'coach.informe.toques': 'Drawing touches: {n} · bars {barras}.',
   'coach.informe.media': 'Average result: {r}R per trade',
   'coach.informe.ganancia': 'For every 100 you lose, you gain {n}',
   'hallazgo.H-01.titulo': 'Your line does not pass where price did',
@@ -304,6 +306,8 @@ export const en: Record<Clave, string> = {
   'hallazgo.H-11.titulo': 'There is nothing to fix',
   'hallazgo.H-11.texto':
     'I saw {ganancia} gained for every 100 lost across {n} trades.\nI measured the full history.\nI suggest leaving the rule alone: that is the finding.',
+  'hallazgo.H-11.textoSinPerdidas':
+    'I saw no losing trade in the history.\nI measured the full result.\nI suggest leaving the rule alone: that is the finding.',
   'hallazgo.H-11.textoUno':
     'I saw {ganancia} gained for every 100 lost across {n} trade.\nI measured the full history.\nI suggest leaving the rule alone: that is the finding.',
   'hallazgo.H-12.titulo': 'This is what you seem to be doing',

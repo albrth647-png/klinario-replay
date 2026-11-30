@@ -233,6 +233,30 @@ describe('crearHallazgos', () => {
     ).toEqual(['H-11']);
   });
 
+  test('H-11 aparece cuando no hay pérdidas y el profit factor es nulo', () => {
+    expect(
+      ids(
+        contexto({
+          veredicto: veredictoCon({
+            total: met(0.5, null),
+            is: met(0.6),
+            oos: met(0.4),
+          }),
+        }),
+      ),
+    ).toEqual(['H-11']);
+  });
+
+  test('H-11 no aparece si la expectancy total no es positiva', () => {
+    expect(
+      ids(
+        contexto({
+          veredicto: veredictoCon({ total: met(0, null), is: met(0), oos: met(0) }),
+        }),
+      ),
+    ).not.toContain('H-11');
+  });
+
   test('H-12 avisa de una muestra corta', () => {
     const inferencia: Inferencia = { ...INFERENCIA, operaciones: 6, explicadas: 6 };
     expect(ids(contexto({ inferencia }))).toContain('H-12');

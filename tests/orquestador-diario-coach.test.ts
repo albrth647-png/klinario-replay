@@ -458,6 +458,21 @@ describe('diario · coach', () => {
     await vi.waitFor(() => expect(store.setMeta.mock.calls.length).toBeGreaterThan(antes));
   });
 
+  test('H-11 sin pérdidas usa una frase que no inventa un profit factor', async () => {
+    const { ctx, diario } = preparar();
+    (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);
+    h.resumen = resumen({
+      hallazgos: [{ id: 'H-11', impacto: 5, muestra: 5, params: { sinPerdidas: 1, n: 5 } }],
+      otros: [],
+    });
+
+    await diario.renderCoach([trade()]);
+
+    const html = nodo('coachHallazgos').innerHTML;
+    expect(html).toContain('ninguna operación perdedora');
+    expect(html).not.toContain('por cada 100');
+  });
+
   test('pinta el plan declarado cuando es la única regla', async () => {
     const { ctx, diario } = preparar();
     (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);

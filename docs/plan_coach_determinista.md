@@ -23,8 +23,8 @@
 > 4. Vocabulario inicial de **6 herramientas** de dibujo, ampliable (§3.2).
 > 5. La inferencia usa **dibujo + diario**; sin diario suficiente el coach da un veredicto más pobre,
 >    nunca uno inventado (§8, §16).
-> 6. El coach **se activa con 5 operaciones cerradas**, y la confianza del veredicto **sube con el
->    número de operaciones**: a más muestra, más se afirma (§8.2, §9.4, §10.1).
+> 6. El coach **infiere desde la primera operación cerrada**; la **validación estadística** exige 5 y la
+>    confianza del veredicto **sube con la muestra**: a más operaciones, más se afirma (§8.2, §9.4, §10.1).
 > 7. El coach está en **todos los planes de pago**, sin distinción entre ellos (§14.4).
 > 8. **Versión 1 del motor, todo dentro de la v1**: no hay 0.9 ni 1.1 con partes. La versión solo sube si
 >    un cambio altera veredictos ya emitidos (§12).
@@ -204,15 +204,16 @@ src/coach/
   hallazgos.ts    métricas → 3 hallazgos con plantilla                           [puro]
   informe.ts      veredicto → JSON canónico + hash reproducible                  [puro]
   coach.ts        v1 actual: analiza el diario y devuelve 1 insight + 1 acción   [puro]
-  panel.ts        orquestador pendiente: lee chart, db y velas; monta el panel   [con DOM]
+  panel.ts        resumen puro del análisis para que el diario lo pinte         [puro]
 ```
 
 Reglas de diseño:
 
 - **Todo lo demás es puro**: recibe datos, devuelve datos, no toca el DOM ni IndexedDB. Se puede probar
   con `node` sin navegador.
-- **`panel.ts` es el único que habla con el widget.** Recibe el evento, llama a los módulos puros y
-  pinta. `coach.ts` (v1) no toca DOM: recibe operaciones cerradas y devuelve texto.
+- **El orquestador del diario (`src/features/journal/orchestrator.ts`) es el único que habla con el
+  widget.** Recibe el evento, llama a los módulos puros y pinta. `panel.ts` y `coach.ts` no tocan DOM:
+  reciben datos y devuelven datos.
 - **Nada de red.** Ni `fetch`, ni telemetría, ni comprobación remota de licencia.
 - **Reutiliza, no copies**: `atrSerie`, `pivotes` y `validarTramo` vienen de `../rayas-v2/motor.mjs`
   (repo hermano, fuera de este árbol; ya probado con 16 series reales). Se portan a TypeScript
@@ -401,12 +402,14 @@ El usuario no escribe su regla. La aplica. Hay dos fuentes de verdad:
 
 ### 8.2 Cuándo se puede inferir
 
-El coach **se activa con 5 operaciones cerradas**. No hay un mínimo oculto más alto: a partir de 5 hay
-análisis, y lo que crece con la muestra es la **confianza**, no el permiso.
+El coach **se activa con la primera operación cerrada**: en cuanto hay una, infiere qué dibujo explica
+las entradas y lo dice. Lo que exige 5 operaciones es la **validación estadística** (P1 de §9.1), no la
+inferencia: por debajo de 5 no hay veredicto de las puertas y la confianza es `null`.
 
-| Operaciones cerradas | Inferencia | Confianza |
+| Operaciones cerradas | Inferencia | Validación y confianza |
 |---|---|---|
-| 0–4 | **sin inferencia ni veredicto**: solo se comprueba que el dibujo es geométricamente válido (§16); no se emite hallazgo | — |
+| 0 | **sin inferencia ni veredicto**: solo se comprueba que el dibujo es geométricamente válido (§16) | — |
+| 1–4 | sí, **preliminar**: qué dibujo explica las entradas | P1 no aplicable; sin veredicto |
 | 5–9 | sí, completa (§8.3) | **orientativa**: se dice y se muestra en cada hallazgo |
 | 10–29 | sí, completa | **provisional** |
 | 30–99 | sí, completa | **razonable** |
@@ -415,7 +418,7 @@ análisis, y lo que crece con la muestra es la **confianza**, no el permiso.
 Regla de honestidad: con 5 operaciones el coach **habla**, pero dice cuánto pesa lo que dice. La etiqueta
 de confianza va delante del primer hallazgo, no escondida en un pie.
 
-### 8.2.1 Por qué 5 y no 30
+### 8.2.1 Por qué la validación empieza en 5 y no en 30
 
 Porque el cliente que acaba de empezar necesita saber **si va por el camino correcto**, y a las 30
 operaciones ya ha tomado 25 decisiones sin información. Con 5 el mensaje es distinto y es verdad: *"esto
@@ -596,11 +599,11 @@ El texto **no se genera**: se elige de una tabla y se rellenan huecos numéricos
 | H-04 | la regla gana en IS y pierde en OOS | se apoya en un tramo concreto de la historia |
 | H-05 | expectancy bruta > 0 y neta ≤ 0 | los costes se comen la ventaja |
 | H-06 | `toques = 2` y `cobertura < 0,6` | con dos puntos cualquier recta pasa: añade un tercer toque |
-| H-07 | entradas `toque` baten a `cierre_tras_ruptura` con margen > 0,3 ATR | entras demasiado pronto/tarde según el caso |
+| H-07 | entradas `toque` baten a `cierre_tras_ruptura` con margen > 0,3 R de expectancy | entras demasiado pronto/tarde según el caso |
 | H-08 | > 20 % de operaciones sin dibujo detrás | parte de tus operaciones no sigue tu propio sistema |
 | H-09 | la salida `R 1.0` supera a `R 2.0` en expectancy | tu objetivo declarado no se alcanza con esa entrada |
 | H-10 | falla el control de retraso | el resultado depende del instante exacto |
-| H-11 | `profit factor ≥ 1,3` en todo el histórico | no hay nada que arreglar: el hallazgo es "no toques esto" |
+| H-11 | `profit factor ≥ 1,3` en todo el histórico, o sin pérdidas (`profit factor` nulo) con expectancy positiva | no hay nada que arreglar: el hallazgo es "no toques esto" |
 | H-12 | muestra en el tramo 5–9 | "esto es lo que parece que haces; con 6 operaciones no es una conclusión" |
 
 ### 11.1 Forma fija de cada hallazgo
@@ -1028,7 +1031,7 @@ Cerradas en esta especificación:
 1. Coach **solo para clientes de pago**; gratis y prueba no lo tienen (§14.1).
 2. **Determinista de punta a punta**; sin LLM; azar con semilla y prohibición de `Math.random()` (§10).
 3. Vocabulario inicial de **6 tipos** de dibujo (§3.2).
-4. Inferencia con **dibujo + diario**, activa **desde 5 operaciones** y con confianza creciente (§8.2).
+4. Inferencia con **dibujo + diario**, activa **desde la primera operación**, validación desde 5 y confianza creciente (§8.2).
 5. **Tres puertas + dos controles**, con umbrales exactos (§9).
 6. Texto por **plantillas** (12 reglas), máximo 3 hallazgos, menos según la muestra (§9.4, §11).
 7. Informe con **hash y versión de motor**; gate derivado del `plan` firmado y `motor` opcional en el
@@ -1044,7 +1047,7 @@ Cerradas en esta especificación:
 Pendientes antes de escribir código:
 
 1. ~~¿Todos los planes de pago o solo los superiores?~~ **Cerrado: todos** (§14.4).
-2. ~~¿Desde cuántas operaciones se activa?~~ **Cerrado: 5**, con confianza creciente (§8.2, §10.1).
+2. ~~¿Desde cuántas operaciones se activa?~~ **Cerrado: infiere desde 1; valida desde 5**, con confianza creciente (§8.2, §10.1).
 3. ~~Versión del motor y política de subida.~~ **Cerrado: v1, todo dentro de la v1**; la versión sube
    solo si un cambio altera veredictos ya emitidos (§12).
 4. Decidir si el diario se puede **importar** (CSV) para que un cliente nuevo tenga muestra desde el día uno.

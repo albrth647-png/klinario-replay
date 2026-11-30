@@ -151,8 +151,16 @@ progreso en lugar de reiniciar la conversación.
   inferencia, selección, agregador, hallazgos, panel, informe, validación,
   familias, azar, unidades, pips e intención).
 - `npm run check` (build, `tsc`, typecheck de tests, coverage y fronteras) en
-  verde. Queda pendiente la comprobación visual en navegador de la regla de
-  pips, las etiquetas y la exportación.
+  verde.
+- Presupuesto de análisis medido en local (Node 22, Vitest): `analizarDibujos`
+  con 199 operaciones y 2.000 velas tarda **~0,51 s en frío** y **~0,23–0,28 s
+  en caliente**. El objetivo del plan era ≤ 3 s. No se midió en un móvil de
+  gama baja.
+- La exportación anota los toques como barras concretas («Toques del dibujo: 3
+  · barras #2, #8, #9»). **No se pintan marcadores sobre la captura**: la
+  librería del gráfico no expone la conversión de tiempo/precio a píxeles.
+- Queda pendiente la comprobación visual en navegador de la regla de pips, las
+  etiquetas, la barra de estado y la exportación.
 - Cuando el usuario declara un `riskReward`/`arrow` **y** además hay una regla
   inferida, la inferencia conserva el foco y el plan declarado solo se pinta si
   es la única regla. Darle prioridad es una decisión de producto pendiente.

@@ -194,6 +194,8 @@ export function evaluarHallazgos(contexto: ContextoHallazgos): Hallazgo[] {
 
   // H-07 · el toque supera a la ruptura por más de 0.3R.
   if (alternativas.toque && alternativas.ruptura) {
+    // 0,3 R de expectancy, no 0,3 ATR: la expectancy ya está normalizada por
+    // el riesgo de cada operación y es comparable entre instrumentos.
     const diferencia = alternativas.toque.expectancy - alternativas.ruptura.expectancy;
     if (
       alternativas.toque.operaciones > 0 &&
@@ -252,14 +254,18 @@ export function evaluarHallazgos(contexto: ContextoHallazgos): Hallazgo[] {
     });
   }
 
-  // H-11 · no hay nada que arreglar. Si aparece, manda solo.
-  if (total.profitFactor !== null && total.profitFactor >= 1.3) {
+  // H-11 · no hay nada que arreglar. Si aparece, manda solo. Sin pérdidas no
+  // existe profit factor, pero la conclusión es la misma: no toques la regla.
+  const pf = total.profitFactor;
+  if (muestra > 0 && total.expectancy > 0 && (pf === null || pf >= 1.3)) {
     salida.push({
       id: 'H-11',
       impacto: total.expectancy * muestra,
       muestra,
       params: {
-        ganancia: Math.round(total.profitFactor * 100),
+        ...(pf === null
+          ? { sinPerdidas: 1 }
+          : { ganancia: Math.round(pf * 100) }),
         n: muestra,
       },
     });

@@ -56,6 +56,10 @@ const TEXTO_HALLAZGO_UNO: Partial<Record<HallazgoId, Clave>> = {
 };
 
 function textoHallazgo(hallazgo: Hallazgo): string {
+  // Sin pérdidas no hay profit factor: la frase de «por cada 100» mentiría.
+  if (hallazgo.id === 'H-11' && hallazgo.params.sinPerdidas === 1) {
+    return t('hallazgo.H-11.textoSinPerdidas');
+  }
   const claves = TEXTO_HALLAZGO[hallazgo.id];
   const singular =
     hallazgo.id === 'H-08' ? hallazgo.params.total === 1 : hallazgo.params.n === 1;
@@ -844,6 +848,13 @@ export function crearDiario(ctx: Dep): JournalApi {
         t('coach.informe.ganancia', { n: Math.round(total.profitFactor * 100) }),
       );
     }
+    const barrasToque = analisis.geometria?.barrasToque ?? [];
+    const toques = barrasToque.length
+      ? tn('coach.informe.toquesUno', 'coach.informe.toques', barrasToque.length, {
+          n: barrasToque.length,
+          barras: barrasToque.map((bar) => `#${bar + 1}`).join(', '),
+        })
+      : undefined;
     const reporte: ReporteVisible = {
       titulo: `${t('coach.kicker')} · ${ultimoSimboloCoach}`,
       subtitulo: `${ultimoSimboloCoach} · ${ultimaTemporalidadCoach} · ${fechaCorta(
@@ -852,7 +863,10 @@ export function crearDiario(ctx: Dep): JournalApi {
       estado: t(TEXTO_ESTADO_COACH[resumen.estado ?? 'no_concluyente']),
       frase: resumen.fraseDatos
         ? fraseInferencia(resumen.fraseDatos)
-        : t('coach.sinVeredicto'),
+        : resumen.intencion
+          ? textoIntencion(resumen.intencion)
+          : t('coach.sinVeredicto'),
+      ...(toques ? { toques } : {}),
       metricas,
       hallazgos: resumen.hallazgos.map((hallazgo) => {
         const claves = TEXTO_HALLAZGO[hallazgo.id];
