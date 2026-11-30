@@ -34,6 +34,88 @@ calibración; el tramo OOS se reserva para P2.
   diario (una sola lectura de IndexedDB) y se vuelve a evaluar al cambiar el
   derecho.
 
+## Capa de coaching v2: estado, foco y bucle
+
+El motor actual responde **«¿qué pasó?»**. Esta capa responde **«¿qué te digo
+ahora, qué espero de ti y cuándo vuelvo?»**. No sustituye al motor: lo consume.
+
+### Bucle cerrado y acotado
+
+La política **no es un `while (true)`**. Se evalúa una vez por evento (operación
+cerrada, dataset cargado, feedback del usuario) y termina siempre. Si en el
+futuro se encadena más de un paso, el bucle tiene guardas explícitas:
+
+- **Máximo de pasos por evento** (`MAX_PASOS_POLITICA = 3`).
+- **Sin progreso**: si el hash del análisis y la clave del foco no cambian, no
+  se vuelve a escribir ni a pintar; se devuelve silencio.
+- **Cooldown**: un foco reevaluado con el mismo hash no genera un aviso nuevo.
+- **Cortacircuitos**: tras 3 fallos consecutivos, el coach se bloquea 60 s y
+  deja de intentarlo; el estado persiste `fallosConsecutivos` y `bloqueadoHasta`.
+- **Timeout/cancelación**: cualquier trabajo asíncrono futuro (LLM, red) debe
+  llevar `AbortSignal` y un plazo; el análisis determinista actual no lo necesita.
+- **Salida segura**: si no hay foco, el resultado es `null` y el panel no inventa
+  una tarjeta. El silencio es una salida válida.
+
+### `CoachEstado`
+
+Se guarda por símbolo en IndexedDB, en `meta['coach-estado:<símbolo>']`:
+
+```ts
+type CoachEstado = {
+  version: 1;
+  simbolo: string;
+  ultimoHash: string;
+  actualizado: number;
+  foco: FocoCoach | null;
+  ocultos: Record<string, number>;   // clave de variante -> hasta (epoch ms)
+  feedback: Record<'util' | 'no_util' | 'ya_sabia', number>;
+  fallosConsecutivos: number;
+  bloqueadoHasta: number;
+};
+```
+
+`FocoCoach` guarda `clave`, `tipo`, `hallazgoId`, `muestra`, `params`, `desde` y
+`criterio` (`datos`, `riesgo`, `ejecucion`, `regla`, `refuerzo`). No guarda
+frases: el texto se compone con `t()`/`tn()` al pintar.
+
+### Política de foco
+
+Una sola decisión por evaluación, en este orden:
+
+| Prioridad | Situación | Foco |
+|---|---|---|
+| 1 | Sin dibujos | `sin_dibujos` |
+| 2 | Sin regla inferida | `sin_regla` |
+| 3 | Sin parámetros suficientes | `sin_parametros` |
+| 4 | Riesgo/costes/stop | Hallazgo de riesgo (H-05, H-02, H-04…) |
+| 5 | Patrón de ejecución | Hallazgo de mayor impacto no oculto |
+| 6 | Regla válida sin problemas | `refuerzo` |
+| 7 | Nada nuevo | `null` (silencio) |
+
+Los hallazgos ocultos por feedback se saltan hasta su fecha de reaparición. Un
+foco conserva su `desde` mientras la clave no cambie, para poder mostrar
+progreso en lugar de reiniciar la conversación.
+
+### Feedback y reaparición
+
+- **Útil**: sube el contador y elimina la ocultación de esa variante.
+- **No útil** y **ya lo sabía**: ocultan **esa variante concreta** durante 30 días.
+  No silencian el detector entero.
+- Pasados los 30 días, la variante puede volver a aparecer si el patrón sigue vivo.
+
+### Referencias que justifican esta capa
+
+- **TradesViz AI Coach Trading Review (2026)**: checks deterministas, ranking por
+  impacto, evidencia por tarjeta, feedback por variante y reaparición a 30 días.
+- **`philippe-ths/ai-running-coach`**: sustrato determinista + memoria dividida +
+  learning loop que mide qué consejo aplicó el usuario.
+- **MiPP (2026)**: proactividad conservadora, breve, reversible, con procedencia,
+  cooldowns y no iniciar si faltan inputs.
+- **OpenAI Cookbook, personalización (2026)**: notas de sesión que se consolidan
+  en memoria durable, separando usuario y sesión.
+- **Annals of Behavioral Medicine (2026)**: goal setting, tracking, feedback y
+  personalización; autonomía y tono positivo.
+
 ## Módulos
 
 | Archivo | Responsabilidad |
@@ -47,6 +129,7 @@ calibración; el tramo OOS se reserva para P2.
 | `agregador.ts` | Encadena inferencia → selección → validación → hallazgos |
 | `hallazgos.ts` | 12 reglas deterministas; devuelve id, impacto y parámetros |
 | `panel.ts` | Resume el análisis para que el diario lo pinte |
+| `estado.ts` | Estado por símbolo, hash, foco, feedback y guardas de bucle |
 | `informe.ts` | JSON canónico del §13.2 y hash reproducible (C5) |
 | `familias.ts` | Familias F1–F5 y sus rejillas |
 | `intencion.ts` | Comprueba `riskReward` y `arrow` declarados |

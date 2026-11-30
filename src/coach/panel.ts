@@ -20,7 +20,14 @@ export type ResumenPanel = {
   operaciones: number;
   confianza: ConfianzaCoach | null;
   estado: EstadoVeredicto | null;
-  frase: string | null;
+  /** Datos para componer la frase en el idioma activo; null si no hay regla. */
+  fraseDatos: {
+    explicadas: number;
+    total: number;
+    dibujoId: string;
+    firma: string;
+    resto: number;
+  } | null;
   parametros: ParametrosEstrategia | null;
   hallazgos: Hallazgo[];
   otros: Hallazgo[];
@@ -42,7 +49,7 @@ export function resumirPanel(analisis: AnalisisDibujos): ResumenPanel {
     operaciones: analisis.inferencia.operaciones,
     confianza: analisis.inferencia.confianza,
     estado: analisis.veredicto?.estado ?? null,
-    frase: analisis.inferencia.regla?.frase ?? null,
+    fraseDatos: analisis.inferencia.regla?.fraseDatos ?? null,
     parametros: analisis.seleccion?.parametros ?? null,
     hallazgos: analisis.hallazgos,
     otros: analisis.otros,

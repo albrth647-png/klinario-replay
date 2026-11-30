@@ -62,7 +62,7 @@ describe('resumen del panel', () => {
     expect(resumen.operaciones).toBe(5);
     expect(resumen.confianza).toBe('orientativa');
     expect(resumen.estado).toBe('orientativo');
-    expect(resumen.frase).toContain('5 de 5');
+    expect(resumen.fraseDatos).toMatchObject({ explicadas: 5, total: 5, resto: 0 });
     expect(resumen.parametros).toEqual(analisis.seleccion!.parametros);
     expect(resumen.veredicto).toEqual(analisis.veredicto);
   });
@@ -79,14 +79,14 @@ describe('resumen del panel', () => {
 
     expect(resumen.clase).toBe('sin_dibujos');
     expect(resumen.estado).toBeNull();
-    expect(resumen.frase).toBeNull();
+    expect(resumen.fraseDatos).toBeNull();
     expect(resumen.parametros).toBeNull();
   });
 
-  test('sin muestra suficiente distingue el motivo', () => {
+  test('sin operaciones distingue el motivo', () => {
     const bars = ciclo();
     const analisis = analizarDibujos({
-      operaciones: operaciones(bars).slice(0, 4),
+      operaciones: [],
       dibujos: [soporte(bars)],
       bars,
       costes: 0,

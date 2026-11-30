@@ -42,6 +42,7 @@ vi.mock('@tradecanvas/chart/widget', () => {
     chart: Record<string, unknown>;
     manejadores = new Map<string, Manejador[]>();
     setData = vi.fn();
+    setTimeframe = vi.fn(async () => undefined);
     replayFrom = vi.fn();
     destroy = vi.fn();
     getTimeframe = vi.fn(() => '1m');
@@ -89,6 +90,8 @@ vi.mock('../src/data/csv', () => ({ toBars: () => h.barras }));
 vi.mock('../src/data/db', () => ({
   loadInstrument: vi.fn(async () => null),
   saveInstrument: vi.fn(async () => undefined),
+  getMeta: vi.fn(async () => undefined),
+  setMeta: vi.fn(async () => undefined),
 }));
 
 vi.mock('../src/data/sources', () => {
@@ -161,6 +164,8 @@ describe('gráfico', () => {
     });
     vi.mocked(db.loadInstrument).mockResolvedValue(undefined);
     vi.mocked(db.saveInstrument).mockResolvedValue();
+    vi.mocked(db.getMeta).mockResolvedValue(undefined);
+    vi.mocked(db.setMeta).mockResolvedValue();
   });
 
   afterEach(() => {
@@ -364,6 +369,8 @@ describe('gráfico', () => {
     h.fuente = {};
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
+    // La conexión de captura es asíncrona: hay que esperarla antes de desmontar.
+    await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
     const widget = h.widgets[0] as { chart: Record<string, ReturnType<typeof vi.fn>> };
 
     chart.limpiar();
@@ -468,6 +475,48 @@ describe('gráfico', () => {
 
     liberar({ desconectar: vieja });
     await vi.waitFor(() => expect(vieja).toHaveBeenCalled());
+  });
+
+  test('cargar restaura la temporalidad y el rango guardados', async () => {
+    const ctx = ctxFalso();
+    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    vi.mocked(db.getMeta).mockResolvedValue({ timeframe: '5m', from: 1_500, to: 2_500 });
+    const chart = crearChart(() => ctx);
+
+    await chart.cargar(dataset());
+
+    const widget = h.widgets[0] as {
+      setTimeframe: ReturnType<typeof vi.fn>;
+      chart: { setVisibleRange: ReturnType<typeof vi.fn> };
+    };
+    expect(widget.setTimeframe).toHaveBeenCalledWith('5m');
+    expect(widget.chart.setVisibleRange).toHaveBeenCalledWith(1_500, 2_500);
+  });
+
+  test('guarda la temporalidad y el rango al mover la vista', async () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = ctxFalso();
+      (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+      const chart = crearChart(() => ctx);
+      await chart.cargar(dataset());
+      // El rAF inicial marca la vista como restaurada antes de aceptar eventos.
+      vi.runAllTimers();
+      vi.mocked(db.setMeta).mockClear();
+
+      const widget = h.widgets[0] as { disparar(tipo: string, dato: unknown): void };
+      widget.disparar('timeframeChange', { timeframe: '15m', previous: '1m' });
+      widget.disparar('visibleRangeChange', { from: 1_500, to: 2_500 });
+      vi.advanceTimersByTime(400);
+
+      expect(db.setMeta).toHaveBeenCalledWith('chart:EURUSD', {
+        timeframe: '15m',
+        from: 1_500,
+        to: 2_500,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('los accesores leen el estado vivo del widget y del adaptador', async () => {

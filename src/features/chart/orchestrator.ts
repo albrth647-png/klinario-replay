@@ -33,8 +33,19 @@ import { toBars } from '../../data/csv';
 import { DataFeed, getCatalog, IndexedDbM1Store } from '../../data/sources';
 import { inferInstrument, type InstrumentSpec } from '../../data/instruments';
 import { CHART_CODIGO, type Idioma } from '../../i18n/claves.ts';
-import { fechaCorta, idioma, num, t } from '../../i18n/t.ts';
+import { fechaCorta, idioma, num, t, tn } from '../../i18n/t.ts';
 import { ALL_TIMEFRAMES, TF_MINUTES, tfLabel } from '../../shared/timeframe';
+
+/** Estado de vista que sobrevive a recargar: temporalidad y rango visible. */
+type EstadoGrafico = {
+  timeframe?: string;
+  from?: number;
+  to?: number;
+};
+
+function claveEstadoGrafico(symbol: string): string {
+  return `chart:${symbol}`;
+}
 
 /** Locale del gráfico: los 8 publicados, elegidos por idioma activo. */
 const LOCALES_GRAFICO: Record<Idioma, typeof locEs> = {
@@ -59,6 +70,8 @@ export function crearChart(ctx: Dep): ChartApi {
   let capturaChart: unknown = null;
   let barraPips: { remove(): void } | null = null;
   let etiquetasPips: { refresh(): void; remove(): void } | null = null;
+  /** El chart se rehizo sin pips al caer el derecho: hay que rehacerlo al volver. */
+  let rehacerPorLicencia = false;
 
   /** Instala la regla, sus etiquetas y la barra solo si hay derecho y chart. */
   async function instalarPips(actual: ChartWidget, spec: InstrumentSpec): Promise<void> {
@@ -76,7 +89,7 @@ export function crearChart(ctx: Dep): ChartApi {
       ) {
         return;
       }
-      const etiquetaVelas = (n: number): string => t('coach.velas', { n });
+      const etiquetaVelas = (n: number): string => tn('coach.velasUno', 'coach.velas', n);
       const nombre = t('coach.reglaPips');
       registrarReglaPips(chart, spec, etiquetaVelas, nombre);
       barraPips = crearBarraPips(actual, chart, spec, nombre);
@@ -144,6 +157,8 @@ export function crearChart(ctx: Dep): ChartApi {
     const saved = await store.loadInstrument(record.symbol);
     const spec = saved ?? inferred;
     if (!saved) await store.saveInstrument(inferred);
+    // Vista anterior del mismo símbolo: temporalidad y zoom/scroll.
+    const vistaGuardada = await store.getMeta<EstadoGrafico>(claveEstadoGrafico(record.symbol));
 
     // A partir de aquí ya no hay nada falible: desmontar y crear es síncrono.
     desmontar();
@@ -193,6 +208,18 @@ export function crearChart(ctx: Dep): ChartApi {
     widget.setData(bars);
     widget.getChart().setSymbolInfo(info);
 
+    // La temporalidad elegida por el usuario se restaura si sigue siendo válida.
+    const tfGuardada = vistaGuardada?.timeframe;
+    // Se restaura cualquier temporalidad conocida, aunque la barra de
+    // herramientas no la ofrezca: el widget decide si puede remuestrearla.
+    if (tfGuardada && tfGuardada !== baseTf && tfGuardada in TF_MINUTES) {
+      try {
+        await widget.setTimeframe(tfGuardada as TimeFrame);
+      } catch {
+        // Si el widget no puede cambiarla, se queda en la base del archivo.
+      }
+    }
+
     // C4a: la regla de pips, sus etiquetas y la barra de estado comparten
     // `formatearUnidad()` con el coach. El módulo se carga solo con derecho.
     if (license.permisos().coachVisible && widget) {
@@ -216,12 +243,25 @@ export function crearChart(ctx: Dep): ChartApi {
     }
 
     const last = bars[bars.length - 1];
-    const from = bars[Math.max(0, bars.length - 460)].time;
     const stepMs = baseMinutes * 60_000;
+    const rangoGuardado =
+      vistaGuardada &&
+      Number.isFinite(vistaGuardada.from) &&
+      Number.isFinite(vistaGuardada.to) &&
+      vistaGuardada.from! >= bars[0].time &&
+      vistaGuardada.to! > vistaGuardada.from! &&
+      vistaGuardada.to! <= last.time + stepMs * 2
+        ? { from: vistaGuardada.from!, to: vistaGuardada.to! }
+        : null;
+    const from = rangoGuardado?.from ?? bars[Math.max(0, bars.length - 460)].time;
+    const to = rangoGuardado?.to ?? last.time + stepMs;
+    let listoParaGuardar = false;
     requestAnimationFrame(() => {
       const chart = widget?.getChart();
       if (!chart) return;
-      chart.setVisibleRange(from, last.time + stepMs);
+      chart.setVisibleRange(from, to);
+      // Hasta aquí los eventos son de la restauración, no del usuario.
+      listoParaGuardar = true;
     });
 
     markPrice = last.close;
@@ -238,10 +278,44 @@ export function crearChart(ctx: Dep): ChartApi {
     });
 
     const chart = widget.getChart();
+    // La vista se guarda por símbolo con un pequeño retardo: panear y hacer zoom
+    // dispara muchos eventos y no hace falta escribir en IndexedDB en cada uno.
+    let estadoVista: EstadoGrafico = { ...(vistaGuardada ?? {}) };
+    let guardadoPendiente: ReturnType<typeof setTimeout> | null = null;
+    const guardarVista = (cambios: EstadoGrafico): void => {
+      estadoVista = { ...estadoVista, ...cambios };
+      if (guardadoPendiente) clearTimeout(guardadoPendiente);
+      guardadoPendiente = setTimeout(() => {
+        void store.setMeta(claveEstadoGrafico(record.symbol), estadoVista);
+      }, 350);
+    };
+    chart.on('timeframeChange', (payload: unknown) => {
+      if (!listoParaGuardar) return;
+      const sobre = (payload as { payload?: { timeframe?: unknown }; timeframe?: unknown });
+      const tf = sobre.payload?.timeframe ?? sobre.timeframe;
+      if (typeof tf === 'string' && tf) guardarVista({ timeframe: tf });
+    });
     chart.on('visibleRangeChange', (payload: unknown) => {
-      const p = payload as { from?: number; to?: number; fromTime?: number };
-      const value = p?.from ?? p?.fromTime;
-      if (typeof value === 'number' && Number.isFinite(value)) visibleFrom = value;
+      const sobre = (payload as {
+        payload?: { from?: number; to?: number; fromTime?: number };
+        from?: number;
+        to?: number;
+        fromTime?: number;
+      });
+      const p = sobre.payload ?? sobre;
+      // El evento entrega índices de barra de la serie visible; se guardan como tiempo.
+      const serie = chart.getData();
+      const tiempo = (valor: number | undefined): number | undefined => {
+        if (typeof valor !== 'number' || !Number.isFinite(valor)) return undefined;
+        if (valor >= 0 && valor < serie.length) return serie[Math.floor(valor)]?.time;
+        return valor;
+      };
+      const desde = tiempo(p.from ?? p.fromTime);
+      const hasta = tiempo(p.to);
+      if (desde !== undefined) visibleFrom = desde;
+      if (listoParaGuardar && desde !== undefined && hasta !== undefined && hasta > desde) {
+        guardarVista({ from: desde, to: hasta });
+      }
     });
 
     // El precio que marca el replay: lo usan la P&L de las abiertas y el equity del diario.
@@ -256,8 +330,11 @@ export function crearChart(ctx: Dep): ChartApi {
     });
 
     // C0: los dibujos del chart se guardan y se restauran por símbolo. Al
-    // terminar, C4a repinta las etiquetas de los dibujos restaurados.
-    void conectarCaptura().then(() => etiquetasPips?.refresh());
+    // terminar, C4a repinta las etiquetas de los dibujos restaurados. La
+    // conexión no bloquea la carga: si el chart cambia, se descarta sola.
+    void conectarCaptura()
+      .then(() => etiquetasPips?.refresh())
+      .catch(() => undefined);
     bus.emit('dataset:changed', { dataset: record, motivo: 'carga' });
     return true;
   }
@@ -370,18 +447,23 @@ export function crearChart(ctx: Dep): ChartApi {
     bus.on('license:changed', () => {
       dom.replay.disabled = !license.permisos().replay;
       if (!license.permisos().coachVisible) {
+        // Solo hay que rehacer el chart si de verdad había un plugin registrado
+        // que no se puede retirar; sin pips, basta con cortar la captura.
+        rehacerPorLicencia = Boolean(barraPips || etiquetasPips);
         barraPips?.remove();
         etiquetasPips?.remove();
         barraPips = null;
         etiquetasPips = null;
         desconectarCaptura();
-        // El plugin ya registrado no se puede retirar del chart: se rehace sin él.
-        void recargar();
+        if (rehacerPorLicencia) void recargar();
         return;
       }
       void conectarCaptura();
       // Un desbloqueo en caliente entra por aquí: se rehace el chart con C4a.
-      if (!barraPips && !etiquetasPips) void recargar();
+      if (rehacerPorLicencia) {
+        rehacerPorLicencia = false;
+        void recargar();
+      }
     });
     // La ficha cambió (sesión, zona horaria): se rehace el widget con el spec
     // nuevo. El diario solo emite el hecho; no conoce al gráfico.

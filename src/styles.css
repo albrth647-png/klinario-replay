@@ -24,6 +24,18 @@
   white-space: pre-line;
 }
 
+.coach-foco-acciones {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.coach-foco-acciones button {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+
 .coach-otros {
   margin-top: 4px;
   color: var(--muted);

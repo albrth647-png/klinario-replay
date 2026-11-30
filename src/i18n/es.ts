@@ -199,8 +199,28 @@ export const es = {
   'mt5.descargarSel': 'Descargar seleccionados',
 
   // -------------------------------------------------------------- coach
-  'coach.muestraCorta': 'Muestra insuficiente: {n}/5 operaciones cerradas.',
+  'coach.muestraCorta': 'Sin operaciones cerradas todavía: el coach analizará la primera.',
   'coach.resumen': '{n} operaciones cerradas · confianza {confianza}.',
+  'coach.resumenUno': '{n} operación cerrada · confianza {confianza}.',
+  'coach.confianzaOrientativa': 'orientativa',
+  'coach.confianzaProvisional': 'provisional',
+  'coach.confianzaRazonable': 'razonable',
+  'coach.confianzaConsolidada': 'consolidada',
+  'coach.fraseInferidaTodas':
+    'Explica {explicadas} de {total} operaciones con el primer toque a la línea del dibujo «{dibujo}» ({firma}). No queda ninguna operación sin explicar.',
+  'coach.fraseInferidaResto':
+    'Explica {explicadas} de {total} operaciones con el primer toque a la línea del dibujo «{dibujo}» ({firma}). Las otras {resto} no las explica ningún dibujo tuyo.',
+  'coach.lecturaGanadas': 'Ganaste {ganadas} de tus últimas {total} operaciones cerradas.',
+  'coach.lecturaGanadasUna': 'Ganaste {ganadas} de tu única operación cerrada.',
+  'coach.lecturaEmpatadas':
+    'Ganaste {ganadas} de tus últimas {total} operaciones cerradas: el resultado está empatado.',
+  'coach.accionMantener': 'Mantén la regla y sigue registrando para consolidar la muestra.',
+  'coach.accionRevisar':
+    'Revisa las pérdidas más grandes del diario y anota qué tenían en común.',
+  'coach.accionMasMuestra': 'Necesitas más muestra antes de cambiar la regla.',
+  'coach.accionPrimera': 'El coach analizará tu primera operación en cuanto la cierres.',
+  'coach.accionFaltan':
+    'Cierra {n} operación(es) más para que el coach pueda analizar tu regla.',
   'coach.sinVeredicto': 'Aún no hay muestra suficiente para un veredicto.',
   'coach.sinDibujos': 'Dibuja la línea que usas para entrar y vuelve.',
   'coach.sinDibujosEstado': 'Sin dibujos que analizar.',
@@ -212,20 +232,39 @@ export const es = {
   'coach.estadoNoConcluyente': 'No concluyente: falta muestra o confianza.',
   'coach.estadoDescartada': 'Descartada: no supera las puertas de validación.',
   'coach.otros': 'Otros hallazgos',
+  'coach.nuevo': 'Nuevo',
+  'coach.focoSinDibujosTitulo': 'Falta el dibujo que usas para entrar',
+  'coach.focoSinReglaTitulo': 'Aún no puedo deducir tu regla',
+  'coach.focoSinParametrosTitulo': 'La regla necesita más muestra',
+  'coach.focoRefuerzoTitulo': 'Esto está funcionando',
+  'coach.focoRefuerzoTexto': 'La regla aguanta con la muestra actual. Mantén el proceso y registra la próxima operación.',
+  'coach.focoAccionDatos': 'Completa este dato y vuelve: sin él no puedo analizar.',
+  'coach.focoAccionRiesgo': 'Revisa las operaciones de esta tarjeta antes de cambiar la regla.',
+  'coach.focoAccionRevisar': 'Abre las operaciones de esta tarjeta y compara lo que hiciste con lo que planeaste.',
+  'coach.focoAccionRefuerzo': 'Sigue igual y registra la próxima para confirmar.',
+  'coach.feedbackUtil': 'Útil',
+  'coach.feedbackNoUtil': 'No útil',
+  'coach.feedbackYaSabia': 'Ya lo sabía',
   'coach.exportar': 'Exportar informe',
   'coach.velas': '{n} velas',
+  'coach.velasUno': '{n} vela',
   'coach.reglaPips': 'Regla de pips',
   'coach.exportarSin': 'Necesitas un análisis con veredicto para exportar.',
   'coach.exportarListo': 'Informe exportado.',
   'coach.exportarPdf': 'Si el navegador bloqueó la pestaña, usa la imagen descargada.',
   'coach.informe.pie':
     'Esto no es una predicción: es lo que hizo tu regla en {n} operaciones de historia.',
+  'coach.informe.pieUno':
+    'Esto no es una predicción: es lo que hizo tu regla en {n} operación de historia.',
   'coach.informe.operaciones': '{n} operaciones',
+  'coach.informe.operacionesUno': '{n} operación',
   'coach.informe.media': 'Resultado medio: {r}R por operación',
   'coach.informe.ganancia': 'Por cada 100 que pierdes, ganas {n}',
   'hallazgo.H-01.titulo': 'Tu línea no pasa donde pasó el precio',
   'hallazgo.H-01.texto':
     'Vi que el trazo se separa {distancia} de los puntos que dice tocar.\nMedí esa desviación sobre {n} operaciones.\nPropongo mover la línea a los extremos reales y volver a probar.',
+  'hallazgo.H-01.textoUno':
+    'Vi que el trazo se separa {distancia} de los puntos que dice tocar.\nMedí esa desviación sobre {n} operación.\nPropongo mover la línea a los extremos reales y volver a probar.',
   'hallazgo.H-02.titulo': 'Tu stop te saca antes de tiempo',
   'hallazgo.H-02.texto':
     'Vi que el stop queda a {distancia} de la entrada.\nMedí {n} operaciones ganadoras con ese margen.\nPropongo darle más aire, justo detrás del último pivote, y comparar.',
@@ -247,6 +286,8 @@ export const es = {
   'hallazgo.H-08.titulo': 'Hay operaciones sin dibujo detrás',
   'hallazgo.H-08.texto':
     'Vi {n} de {total} operaciones que tu dibujo no explica.\nMedí que quedan fuera del primer toque.\nPropongo revisar esas entradas: casi siempre son impulsos.',
+  'hallazgo.H-08.textoUno':
+    'Vi {n} de {total} operación que tu dibujo no explica.\nMedí que queda fuera del primer toque.\nPropongo revisar esa entrada: casi siempre son impulsos.',
   'hallazgo.H-09.titulo': 'Tu objetivo declarado no se alcanza',
   'hallazgo.H-09.texto':
     'Vi {r1}R con una salida de 1R frente a {r2}R con 2R.\nMedí ambas sobre la misma entrada y stop.\nPropongo bajar el objetivo o mejorar la entrada antes de exigir más.',
@@ -256,9 +297,13 @@ export const es = {
   'hallazgo.H-11.titulo': 'No hay nada que arreglar',
   'hallazgo.H-11.texto':
     'Vi que ganas {ganancia} por cada 100 que pierdes en {n} operaciones.\nMedí el histórico completo.\nPropongo no tocar la regla: el hallazgo es dejarla como está.',
+  'hallazgo.H-11.textoUno':
+    'Vi que ganas {ganancia} por cada 100 que pierdes en {n} operación.\nMedí el histórico completo.\nPropongo no tocar la regla: el hallazgo es dejarla como está.',
   'hallazgo.H-12.titulo': 'Esto es lo que parece que haces',
   'hallazgo.H-12.texto':
     'Vi {n} operaciones cerradas.\nMedí una muestra todavía corta.\nPropongo seguir registrando antes de convertir esto en una conclusión.',
+  'hallazgo.H-12.textoUno':
+    'Vi {n} operación cerrada.\nMedí una muestra todavía corta.\nPropongo seguir registrando antes de convertir esto en una conclusión.',
   'coach.detallePrueba': '{n} días restantes con todas las funciones.',
   'coach.detalleLicencia': 'Válida hasta {fecha}.',
   'coach.detalleLectura': 'Sin replay, descarga, exportación ni coach.',

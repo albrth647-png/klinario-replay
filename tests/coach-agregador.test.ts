@@ -81,10 +81,10 @@ describe('agregador del coach', () => {
     expect(analisis.veredicto).toBeNull();
   });
 
-  test('con menos de 5 operaciones no se infiere ni se valida', () => {
+  test('sin operaciones no se infiere ni se valida', () => {
     const bars = ciclo();
     const analisis = analizarDibujos({
-      operaciones: operaciones(bars).slice(0, 4),
+      operaciones: [],
       dibujos: [soporte(bars)],
       bars,
       costes: 0,

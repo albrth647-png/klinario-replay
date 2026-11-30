@@ -24,9 +24,10 @@ import type { ReporteVisible } from '../../coach/exportar';
 import type { Hallazgo, HallazgoId } from '../../coach/hallazgos';
 import type { OperacionInferida } from '../../coach/inferir';
 import type { ResumenPanel } from '../../coach/panel';
+import type { FocoCoach } from '../../coach/estado';
 import type { DibujoEntrada } from '../../coach/tipos';
 import type { Bar } from '../../data/csv';
-import { fechaCorta, num, t, type Clave } from '../../i18n/t.ts';
+import { fechaCorta, num, t, tn, type Clave } from '../../i18n/t.ts';
 import { escapeHtml } from '../../shared/html';
 import { computeTradePnl } from '../../shared/pnl';
 import { renderDiario, SESSION_PRESETS } from './view';
@@ -46,11 +47,26 @@ const TEXTO_HALLAZGO: Record<HallazgoId, { titulo: Clave; texto: Clave }> = {
   'H-12': { titulo: 'hallazgo.H-12.titulo', texto: 'hallazgo.H-12.texto' },
 };
 
+/** Hallazgos con variante singular; H-08 la elige por el total, no por las huérfanas. */
+const TEXTO_HALLAZGO_UNO: Partial<Record<HallazgoId, Clave>> = {
+  'H-01': 'hallazgo.H-01.textoUno',
+  'H-08': 'hallazgo.H-08.textoUno',
+  'H-11': 'hallazgo.H-11.textoUno',
+  'H-12': 'hallazgo.H-12.textoUno',
+};
+
+function textoHallazgo(hallazgo: Hallazgo): string {
+  const claves = TEXTO_HALLAZGO[hallazgo.id];
+  const singular =
+    hallazgo.id === 'H-08' ? hallazgo.params.total === 1 : hallazgo.params.n === 1;
+  return t(singular ? (TEXTO_HALLAZGO_UNO[hallazgo.id] ?? claves.texto) : claves.texto, hallazgo.params);
+}
+
 function tarjetaHallazgo(hallazgo: Hallazgo): string {
   const claves = TEXTO_HALLAZGO[hallazgo.id];
   return `<article class="coach-hallazgo"><strong>${escapeHtml(
     t(claves.titulo),
-  )}</strong><p>${escapeHtml(t(claves.texto, hallazgo.params))}</p></article>`;
+  )}</strong><p>${escapeHtml(textoHallazgo(hallazgo))}</p></article>`;
 }
 
 const TEXTO_ESTADO_COACH = {
@@ -60,6 +76,67 @@ const TEXTO_ESTADO_COACH = {
   no_concluyente: 'coach.estadoNoConcluyente',
   descartada: 'coach.estadoDescartada',
 } as const;
+
+/** Etiquetas de confianza; el motor puro devuelve el código, no el idioma. */
+const TEXTO_CONFIANZA = {
+  orientativa: 'coach.confianzaOrientativa',
+  provisional: 'coach.confianzaProvisional',
+  razonable: 'coach.confianzaRazonable',
+  consolidada: 'coach.confianzaConsolidada',
+} as const satisfies Record<NonNullable<ResumenPanel['confianza']>, Clave>;
+
+function fraseInferencia(datos: NonNullable<ResumenPanel['fraseDatos']>): string {
+  const params = {
+    explicadas: datos.explicadas,
+    total: datos.total,
+    dibujo: datos.dibujoId,
+    firma: datos.firma,
+    resto: datos.resto,
+  };
+  return datos.resto > 0
+    ? t('coach.fraseInferidaResto', params)
+    : t('coach.fraseInferidaTodas', params);
+}
+
+function accionClaveFoco(foco: FocoCoach): Clave {
+  if (foco.criterio === 'datos') return 'coach.focoAccionDatos';
+  if (foco.criterio === 'riesgo') return 'coach.focoAccionRiesgo';
+  if (foco.criterio === 'refuerzo') return 'coach.focoAccionRefuerzo';
+  return 'coach.focoAccionRevisar';
+}
+
+function tarjetaFoco(foco: FocoCoach, _resumen: ResumenPanel): string {
+  const claves = foco.hallazgoId ? TEXTO_HALLAZGO[foco.hallazgoId] : null;
+  const titulo =
+    foco.tipo === 'sin_dibujos'
+      ? t('coach.focoSinDibujosTitulo')
+      : foco.tipo === 'sin_regla'
+        ? t('coach.focoSinReglaTitulo')
+        : foco.tipo === 'sin_parametros'
+          ? t('coach.focoSinParametrosTitulo')
+          : foco.tipo === 'refuerzo' && !foco.hallazgoId
+            ? t('coach.focoRefuerzoTitulo')
+            : claves
+              ? t(claves.titulo)
+              : t('coach.focoRefuerzoTitulo');
+  const hallazgo = foco.hallazgoId
+    ? ({ id: foco.hallazgoId, impacto: 0, muestra: foco.muestra, params: foco.params } as Hallazgo)
+    : null;
+  const texto =
+    foco.tipo === 'sin_dibujos'
+      ? t('coach.sinDibujos')
+      : foco.tipo === 'sin_regla'
+        ? t('coach.sinRegla')
+        : foco.tipo === 'sin_parametros'
+          ? t('coach.sinParametros')
+          : foco.tipo === 'refuerzo' && !foco.hallazgoId
+            ? t('coach.focoRefuerzoTexto')
+            : hallazgo
+              ? textoHallazgo(hallazgo)
+              : t('coach.sinVeredicto');
+  const accion = t(accionClaveFoco(foco));
+  return `<article class="coach-hallazgo coach-foco" data-foco="${escapeHtml(foco.clave)}"><strong>${escapeHtml(titulo)}</strong><p>${escapeHtml(texto)}</p><p class="empty-note">${escapeHtml(accion)}</p><div class="coach-foco-acciones"><button type="button" class="ghost" data-coach-feedback="util">${escapeHtml(t('coach.feedbackUtil'))}</button><button type="button" class="ghost" data-coach-feedback="no_util">${escapeHtml(t('coach.feedbackNoUtil'))}</button><button type="button" class="ghost" data-coach-feedback="ya_sabia">${escapeHtml(t('coach.feedbackYaSabia'))}</button></div></article>`;
+}
 
 type OpenPosition = {
   id: string;
@@ -87,6 +164,8 @@ export function crearDiario(ctx: Dep): JournalApi {
   let ultimoAnalisisCoach: AnalisisDibujos | null = null;
   let ultimasBarsCoach: Bar[] = [];
   let ultimoSimboloCoach = '';
+  let ultimoFocoCoach: FocoCoach | null = null;
+  let ultimoAnalisisNuevoCoach = false;
   let ultimaTemporalidadCoach = '';
   let ultimaClaveCoach = '';
 
@@ -280,21 +359,46 @@ export function crearDiario(ctx: Dep): JournalApi {
       const analisis = analizarCoach(operaciones);
 
       panel.hidden = false;
+      const confianza = analisis.confianza ? t(TEXTO_CONFIANZA[analisis.confianza]) : '';
       estadoEl.textContent =
         analisis.confianza === null
-          ? t('coach.muestraCorta', { n: analisis.operaciones })
-          : t('coach.resumen', {
-              n: analisis.operaciones,
-              confianza: analisis.confianza,
+          ? t('coach.muestraCorta')
+          : tn('coach.resumenUno', 'coach.resumen', analisis.operaciones, {
+              n: num(analisis.operaciones),
+              confianza,
             });
-      insightEl.textContent = analisis.insight ?? t('coach.sinVeredicto');
-      accionEl.textContent = analisis.accion ?? '';
+      insightEl.textContent =
+        analisis.lectura === 'sin_muestra'
+          ? t('coach.sinVeredicto')
+          : analisis.operaciones === 1
+            ? t('coach.lecturaGanadasUna', { ganadas: analisis.ganadas })
+            : analisis.lectura === 'empatadas'
+              ? t('coach.lecturaEmpatadas', {
+                  ganadas: analisis.ganadas,
+                  total: analisis.operaciones,
+                })
+              : t('coach.lecturaGanadas', {
+                  ganadas: analisis.ganadas,
+                  total: analisis.operaciones,
+                });
+      accionEl.textContent =
+        analisis.lectura === 'sin_muestra'
+          ? analisis.operaciones === 0
+            ? t('coach.accionPrimera')
+            : t('coach.accionFaltan', { n: analisis.minimo - analisis.operaciones })
+          : analisis.lectura === 'ganadas'
+            ? t('coach.accionMantener')
+            : analisis.lectura === 'perdidas'
+              ? t('coach.accionRevisar')
+              : t('coach.accionMasMuestra');
       if (hallazgosEl) hallazgosEl.innerHTML = '';
       if (exportBtn) exportBtn.disabled = true;
       ultimoAnalisisCoach = null;
       ultimoResumenCoach = null;
       ultimasBarsCoach = [];
       ultimaClaveCoach = '';
+      ultimoFocoCoach = null;
+      ultimoAnalisisNuevoCoach = false;
       return;
     }
 
@@ -367,10 +471,33 @@ export function crearDiario(ctx: Dep): JournalApi {
       ultimoSimboloCoach = dataset.symbol;
       ultimaTemporalidadCoach = dataset.timeframe;
       ultimaClaveCoach = clave;
+
+      // Estado del coach v2: se carga una vez por análisis y se reutiliza en
+      // las repeticiones del replay.
+      try {
+        const estadoModulo = await import('../../coach/estado');
+        const claveEstado = estadoModulo.claveEstadoCoach(dataset.symbol);
+        const guardado = await store.getMeta<unknown>(claveEstado);
+        let estado = estadoModulo.normalizarEstado(guardado, dataset.symbol);
+        const hash = estadoModulo.hashResumen(ultimoResumenCoach!);
+        ultimoAnalisisNuevoCoach = estadoModulo.esAnalisisNuevo(estado, hash);
+        const foco = estadoModulo.elegirFoco(ultimoResumenCoach!, estado, Date.now());
+        const registro = estadoModulo.registrarAnalisis(estado, hash, foco, Date.now());
+        if (registro.cambio) {
+          await store.setMeta(claveEstado, registro.estado);
+        }
+        ultimoFocoCoach = foco;
+      } catch (error) {
+        console.warn('No se pudo leer el estado del coach:', error);
+        ultimoFocoCoach = null;
+        ultimoAnalisisNuevoCoach = false;
+      }
     }
 
     const resumen = ultimoResumenCoach;
     if (!resumen) return;
+    const foco = ultimoFocoCoach;
+    const esNuevo = ultimoAnalisisNuevoCoach;
     panel.hidden = false;
     if (exportBtn) exportBtn.disabled = !resumen.veredicto;
     estadoEl.textContent =
@@ -381,24 +508,35 @@ export function crearDiario(ctx: Dep): JournalApi {
           : resumen.clase === 'sin_parametros'
             ? t('coach.sinParametros')
             : resumen.confianza
-              ? t('coach.resumen', {
-                  n: resumen.operaciones,
-                  confianza: resumen.confianza,
+              ? tn('coach.resumenUno', 'coach.resumen', resumen.operaciones, {
+                  n: num(resumen.operaciones),
+                  confianza: t(TEXTO_CONFIANZA[resumen.confianza]),
                 })
               : t('coach.muestraCorta', { n: resumen.operaciones });
-    insightEl.textContent = resumen.frase ?? t('coach.sinVeredicto');
-    accionEl.textContent = resumen.estado
-      ? t(TEXTO_ESTADO_COACH[resumen.estado])
-      : resumen.clase === 'sin_dibujos'
-        ? t('coach.sinDibujos')
-        : '';
+    if (esNuevo) {
+      estadoEl.textContent = `${t('coach.nuevo')} · ${estadoEl.textContent ?? ''}`;
+    }
+    insightEl.textContent = resumen.fraseDatos
+      ? fraseInferencia(resumen.fraseDatos)
+      : t('coach.sinVeredicto');
+    accionEl.textContent = foco
+      ? t(accionClaveFoco(foco))
+      : resumen.estado
+        ? t(TEXTO_ESTADO_COACH[resumen.estado])
+        : resumen.clase === 'sin_dibujos'
+          ? t('coach.sinDibujos')
+          : '';
     if (hallazgosEl) {
-      const otros = resumen.otros.length
-        ? `<details class="coach-otros"><summary>${escapeHtml(
-            t('coach.otros'),
-          )}</summary>${resumen.otros.map(tarjetaHallazgo).join('')}</details>`
-        : '';
-      hallazgosEl.innerHTML = `${resumen.hallazgos.map(tarjetaHallazgo).join('')}${otros}`;
+      if (foco) {
+        hallazgosEl.innerHTML = tarjetaFoco(foco, resumen);
+      } else {
+        const otros = resumen.otros.length
+          ? `<details class="coach-otros"><summary>${escapeHtml(
+              t('coach.otros'),
+            )}</summary>${resumen.otros.map(tarjetaHallazgo).join('')}</details>`
+          : '';
+        hallazgosEl.innerHTML = `${resumen.hallazgos.map(tarjetaHallazgo).join('')}${otros}`;
+      }
     }
   }
 
@@ -547,7 +685,9 @@ export function crearDiario(ctx: Dep): JournalApi {
 
     const total = veredicto.metricas.total;
     const metricas = [
-      t('coach.informe.operaciones', { n: num(total.operaciones) }),
+      tn('coach.informe.operacionesUno', 'coach.informe.operaciones', total.operaciones, {
+        n: num(total.operaciones),
+      }),
       t('coach.informe.media', { r: total.expectancy.toFixed(2) }),
     ];
     if (total.profitFactor !== null) {
@@ -561,16 +701,20 @@ export function crearDiario(ctx: Dep): JournalApi {
         ultimasBarsCoach[0]?.time ?? creado * 1000,
       )} — ${fechaCorta(ultimasBarsCoach.at(-1)?.time ?? creado * 1000)}`,
       estado: t(TEXTO_ESTADO_COACH[resumen.estado ?? 'no_concluyente']),
-      frase: resumen.frase ?? t('coach.sinVeredicto'),
+      frase: resumen.fraseDatos
+        ? fraseInferencia(resumen.fraseDatos)
+        : t('coach.sinVeredicto'),
       metricas,
       hallazgos: resumen.hallazgos.map((hallazgo) => {
         const claves = TEXTO_HALLAZGO[hallazgo.id];
         return {
           titulo: t(claves.titulo),
-          texto: t(claves.texto, hallazgo.params),
+          texto: textoHallazgo(hallazgo),
         };
       }),
-      pie: t('coach.informe.pie', { n: num(total.operaciones) }),
+      pie: tn('coach.informe.pieUno', 'coach.informe.pie', total.operaciones, {
+        n: num(total.operaciones),
+      }),
       hash: informe.hash,
       motor: informe.motor,
       fecha: fechaCorta(informe.creado * 1000),
@@ -607,6 +751,11 @@ export function crearDiario(ctx: Dep): JournalApi {
       dom.exportBtn.disabled = !license.permisos().exportar;
       void renderCoach();
     });
+    // El coach arranca con la gráfica: se recalcula al cargar o borrar la serie,
+    // sin esperar a que el usuario abra el diario.
+    bus.on('dataset:changed', () => {
+      void renderCoach();
+    });
     dom.ops.addEventListener('click', () => abrir());
     dom.btnOpenDiario?.addEventListener('click', () => abrir());
     dom.instrument.addEventListener('change', onSpecChange);
@@ -624,6 +773,26 @@ export function crearDiario(ctx: Dep): JournalApi {
     porId<HTMLButtonElement>('coachExportar')?.addEventListener('click', () => {
       void exportarCoach();
     });
+    porId('coachHallazgos')?.addEventListener('click', (event) => {
+      const btn = (event.target as HTMLElement | null)?.closest?.<HTMLButtonElement>('[data-coach-feedback]');
+      if (!btn) return;
+      const feedback = btn.dataset.coachFeedback as 'util' | 'no_util' | 'ya_sabia' | undefined;
+      if (!feedback) return;
+      void aplicarFeedbackCoach(feedback);
+    });
+  }
+
+  async function aplicarFeedbackCoach(feedback: 'util' | 'no_util' | 'ya_sabia'): Promise<void> {
+    const { store } = ctx();
+    const symbol = ctx().estado.get().dataset?.symbol;
+    if (!symbol || !ultimoFocoCoach) return;
+    const estadoModulo = await import('../../coach/estado');
+    const claveEstado = estadoModulo.claveEstadoCoach(symbol);
+    const guardado = await store.getMeta<unknown>(claveEstado);
+    const estado = estadoModulo.normalizarEstado(guardado, symbol);
+    const nuevo = estadoModulo.aplicarFeedback(estado, feedback, Date.now());
+    await store.setMeta(claveEstado, nuevo);
+    await renderCoach();
   }
 
   function abrir(): void {

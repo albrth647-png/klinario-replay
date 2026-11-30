@@ -94,13 +94,20 @@ function operaciones(
 const TOQUES = [10, 20, 30, 40, 50];
 
 describe('inferencia: puerta de muestra', () => {
-  test('con menos de 5 operaciones no infiere nada', () => {
+  test('sin operaciones no infiere nada', () => {
     const bars = serie({ pendiente: 0.1 });
-    const r = inferir(operaciones(bars, [10, 20, 30, 40]), [tendencia(bars)], bars);
+    const r = inferir([], [tendencia(bars)], bars);
     expect(r.estado).toBe('sin_muestra');
     expect(r.confianza).toBeNull();
     expect(r.regla).toBeNull();
     expect(r.motivos).toEqual(['pocas_operaciones']);
+  });
+
+  test('con la primera operación ya intenta inferir', () => {
+    const bars = serie({ pendiente: 0.1 });
+    const r = inferir(operaciones(bars, [10]), [tendencia(bars)], bars);
+    expect(r.estado).not.toBe('sin_muestra');
+    expect(r.operaciones).toBe(1);
   });
 });
 
@@ -122,7 +129,7 @@ describe('inferencia: la línea activa', () => {
     expect(r.regla?.firma.tipo).toBe('TEND');
     expect(r.regla?.firma.dir).toBe('alcista');
     expect(r.regla?.firma.toques).toBe(7);
-    expect(r.regla?.frase).toContain('5 de 5');
+    expect(r.regla?.fraseDatos).toMatchObject({ explicadas: 5, total: 5, resto: 0 });
   });
 
   test('también infiere sobre una línea horizontal', () => {
@@ -179,7 +186,7 @@ describe('inferencia: honestidad y motivos', () => {
     expect(r.explicadas).toBe(5);
     expect(r.operaciones).toBe(6);
     expect(r.cobertura).toBeCloseTo(5 / 6, 10);
-    expect(r.regla?.frase).toContain('Las otras 1');
+    expect(r.regla?.fraseDatos?.resto).toBe(1);
   });
 
   test('sin dibujos válidos no inventa una regla', () => {

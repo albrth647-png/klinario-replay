@@ -184,7 +184,7 @@ describe('crearHallazgos', () => {
         direccion: 'larga',
         parametros: [],
         explicadas: 5,
-        frase: '',
+        fraseDatos: { explicadas: 5, total: 5, dibujoId: 'd1', firma: '', resto: 0 },
       },
     };
     expect(ids(contexto({ inferencia }))).toContain('H-06');
@@ -260,7 +260,7 @@ describe('crearHallazgos', () => {
         direccion: 'larga',
         parametros: [],
         explicadas: 3,
-        frase: '',
+        fraseDatos: { explicadas: 5, total: 5, dibujoId: 'd1', firma: '', resto: 0 },
       },
     };
     const hallazgos = crearHallazgos(

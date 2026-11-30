@@ -227,7 +227,7 @@ describe('diario', () => {
     expect(guardada.mae).toBeCloseTo((1.1 - 1.08) * 2 * 2, 6);
   });
 
-  test('el coach se oculta sin derecho y avisa cuando la muestra es corta', async () => {
+  test('el coach se oculta sin derecho y arranca con la primera operación', async () => {
     const ctx = ctxFalso();
     const store = ctx.store as unknown as Espias;
     const diario = crearDiario(() => ctx);
@@ -241,12 +241,17 @@ describe('diario', () => {
       exportar: true,
       coachVisible: true,
     });
-    await diario.renderCoach([trade()]);
+    await diario.renderCoach([]);
 
     const panel = entorno.doc.getElementById('coachPanel') as unknown as NodoFalso;
     expect(panel.hidden).toBe(false);
     expect((entorno.doc.getElementById('coachEstado') as unknown as NodoFalso).textContent).toContain(
-      'Muestra insuficiente',
+      'Sin operaciones cerradas',
+    );
+
+    await diario.renderCoach([trade()]);
+    expect((entorno.doc.getElementById('coachEstado') as unknown as NodoFalso).textContent).toContain(
+      '1 operación cerrada',
     );
     expect(store.listTrades).not.toHaveBeenCalled();
   });

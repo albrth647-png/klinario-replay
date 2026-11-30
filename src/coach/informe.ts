@@ -91,7 +91,13 @@ export function construirInforme(opciones: OpcionesInforme): InformeCoach | null
     hasta,
     barras: bars.length,
   };
-  const hashDatos = hashCanonico(datosBase);
+  // El hash de datos cubre la serie completa, no solo sus metadatos: dos
+  // informes con el mismo símbolo y rango pero precios distintos no son el
+  // mismo informe reproducible.
+  const hashDatos = hashCanonico({
+    ...datosBase,
+    serie: bars.map((bar) => [bar.time, bar.open, bar.high, bar.low, bar.close]),
+  });
 
   const ultima = Math.max(0, bars.length - 2);
   const anclas = analisis.dibujo.anchors.map((ancla) => ({

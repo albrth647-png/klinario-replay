@@ -29,6 +29,11 @@ const VENTANA_PRIMER_TOQUE = 8;
 const COBERTURA_MINIMA = 0.5;
 const CASTIGO_POR_SENAL = 0.01;
 const CASTIGO_MAXIMO = 0.3;
+/**
+ * El coach arranca con la primera operación: la muestra corta la castiga la
+ * validación (`validar.ts` sigue exigiendo 5 para concluir), no la inferencia.
+ */
+const MINIMO_OPERACIONES = 1;
 
 export type OperacionInferida = {
   /** Instante de entrada (el `openedAt` del diario), en ms. */
@@ -64,8 +69,14 @@ export type ReglaInferida = {
   /** Rejilla corta de la familia; la validación de C3 elige dentro de ella. */
   parametros: ParametrosEstrategia[];
   explicadas: number;
-  /** Frase verificable del §8.5, con las huérfanas dichas sin redondear. */
-  frase: string;
+  /** Datos de la frase verificable del §8.5; el idioma la compone al pintar. */
+  fraseDatos: {
+    explicadas: number;
+    total: number;
+    dibujoId: string;
+    firma: string;
+    resto: number;
+  };
 };
 
 export type Inferencia = {
@@ -189,17 +200,19 @@ function sinRegla(motivos: MotivoInferencia[], total: number): Inferencia {
   };
 }
 
-function fraseDe(
+function fraseDatosDe(
   geo: Geometria,
   firma: Firma,
   explicadas: number,
   total: number,
-): string {
-  const resto = total - explicadas;
-  const base = `Explica ${explicadas} de ${total} operaciones con el primer toque a la línea del dibujo «${geo.id}» (${firma.texto}).`;
-  return resto > 0
-    ? `${base} Las otras ${resto} no las explica ningún dibujo tuyo.`
-    : `${base} No queda ninguna operación sin explicar.`;
+): ReglaInferida['fraseDatos'] {
+  return {
+    explicadas,
+    total,
+    dibujoId: geo.id,
+    firma: firma.texto,
+    resto: total - explicadas,
+  };
 }
 
 /**
@@ -218,7 +231,7 @@ export function inferir(
 ): Inferencia {
   const total = operaciones.length;
 
-  if (total < 5) {
+  if (total < MINIMO_OPERACIONES) {
     return {
       ...voto('sin_muestra', total),
       operaciones: total,
@@ -348,7 +361,7 @@ export function inferir(
       direccion: mejor.direccion,
       parametros: rejilla(mejor.familia),
       explicadas: mejor.explicadas,
-      frase: fraseDe(mejor.geo, mejor.firma, mejor.explicadas, total),
+      fraseDatos: fraseDatosDe(mejor.geo, mejor.firma, mejor.explicadas, total),
     },
     motivos,
   };
