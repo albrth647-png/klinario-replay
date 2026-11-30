@@ -159,8 +159,13 @@ progreso en lugar de reiniciar la conversación.
 - La exportación anota los toques como barras concretas («Toques del dibujo: 3
   · barras #2, #8, #9»). **No se pintan marcadores sobre la captura**: la
   librería del gráfico no expone la conversión de tiempo/precio a píxeles.
-- Queda pendiente la comprobación visual en navegador de la regla de pips, las
-  etiquetas, la barra de estado y la exportación.
+- Comprobado visualmente en Chromium (Playwright) con el marcado real: el panel
+  (tarjeta, frase, exportación y botones de feedback) y el PNG del informe. Ahí se
+  corrigieron la firma técnica que se colaba en la frase, el id interno del dibujo,
+  la acción duplicada y la concordancia del resto.
+- Queda pendiente la comprobación visual sobre la app con licencia y dataset: la
+  regla de pips, las etiquetas, la barra de estado y la persistencia del gráfico al
+  recargar.
 - Cuando el usuario declara un `riskReward`/`arrow` **y** además hay una regla
   inferida, la inferencia conserva el foco y el plan declarado solo se pinta si
   es la única regla. Darle prioridad es una decisión de producto pendiente.

@@ -207,9 +207,16 @@ export const es = {
   'coach.confianzaRazonable': 'razonable',
   'coach.confianzaConsolidada': 'consolidada',
   'coach.fraseInferidaTodas':
-    'Explica {explicadas} de {total} operaciones con el primer toque a la línea del dibujo «{dibujo}» ({firma}). No queda ninguna operación sin explicar.',
+    'Explica {explicadas} de {total} operaciones con el primer toque a tu {dibujo}. No queda ninguna operación sin explicar.',
   'coach.fraseInferidaResto':
-    'Explica {explicadas} de {total} operaciones con el primer toque a la línea del dibujo «{dibujo}» ({firma}). Las otras {resto} no las explica ningún dibujo tuyo.',
+    'Explica {explicadas} de {total} operaciones con el primer toque a tu {dibujo}. Las otras {resto} no las explica ningún dibujo tuyo.',
+  'coach.fraseInferidaRestoUno':
+    'Explica {explicadas} de {total} operaciones con el primer toque a tu {dibujo}. La otra operación no la explica ningún dibujo tuyo.',
+  'coach.dibujoTend': 'línea de tendencia',
+  'coach.dibujoCana': 'canal',
+  'coach.dibujoHori': 'soporte o resistencia',
+  'coach.dibujoRang': 'rango',
+  'coach.dibujoAban': 'abanico',
   'coach.lecturaGanadas': 'Ganaste {ganadas} de tus últimas {total} operaciones cerradas.',
   'coach.lecturaGanadasUna': 'Ganaste {ganadas} de tu única operación cerrada.',
   'coach.lecturaEmpatadas':

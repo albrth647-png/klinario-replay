@@ -72,7 +72,14 @@ function resumen(extra: Record<string, unknown> = {}) {
     operaciones: 10,
     confianza: 'orientativa',
     estado: 'valida',
-    fraseDatos: { explicadas: 10, total: 10, dibujoId: 'd1', firma: 'SOPORTE', resto: 0 },
+    fraseDatos: {
+      explicadas: 10,
+      total: 10,
+      dibujoId: 'd1',
+      tipo: 'HORI',
+      firma: 'SOPORTE',
+      resto: 0,
+    },
     parametros: null,
     hallazgos: [{ id: 'H-01', impacto: 2, params: {} }],
     otros: [],
@@ -144,8 +151,11 @@ describe('diario · coach', () => {
     expect(nodo('coachPanel').hidden).toBe(false);
     expect(nodo('coachEstado').textContent).toContain('10');
     expect(nodo('coachInsight').textContent).toContain('Explica 10 de 10');
-    expect(nodo('coachAccion').textContent).not.toBe('');
-    expect(nodo('coachHallazgos').innerHTML).toContain('coach-hallazgo');
+    expect(nodo('coachInsight').textContent).toContain('soporte o resistencia');
+    expect(nodo('coachInsight').textContent).not.toContain('HORI|');
+    // La acción vive en la tarjeta de foco, no duplicada arriba.
+    expect(nodo('coachAccion').textContent).toBe('');
+    expect(nodo('coachHallazgos').innerHTML).toContain('Abre las operaciones');
     expect(nodo('coachExportar').disabled).toBe(false);
   });
 
@@ -363,11 +373,36 @@ describe('diario · coach', () => {
     expect(nodo('coachPanel').hidden).toBe(true);
   });
 
+  test('con un solo resto usa el singular', async () => {
+    const { ctx, diario } = preparar();
+    (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);
+    h.resumen = resumen({
+      fraseDatos: {
+        explicadas: 9,
+        total: 10,
+        dibujoId: 'd1',
+        tipo: 'HORI',
+        firma: 'SOPORTE',
+        resto: 1,
+      },
+    });
+    await diario.renderCoach([trade()]);
+    expect(nodo('coachInsight').textContent).toContain('La otra operación');
+    expect(nodo('coachInsight').textContent).not.toContain('Las otras 1');
+  });
+
   test('con resto mayor que cero compone la frase con el resto', async () => {
     const { ctx, diario } = preparar();
     (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);
     h.resumen = resumen({
-      fraseDatos: { explicadas: 8, total: 10, dibujoId: 'd1', firma: 'SOPORTE', resto: 2 },
+      fraseDatos: {
+        explicadas: 8,
+        total: 10,
+        dibujoId: 'd1',
+        tipo: 'HORI',
+        firma: 'SOPORTE',
+        resto: 2,
+      },
     });
     await diario.renderCoach([trade()]);
     expect(nodo('coachInsight').textContent).toContain('8 de 10');

@@ -19,6 +19,7 @@ import type {
   Firma,
   Geometria,
   ParametrosEstrategia,
+  TipoFirma,
 } from './tipos';
 
 /** Distancia a la recta que cuenta como «cerca», en ATR (§8.3). */
@@ -74,6 +75,8 @@ export type ReglaInferida = {
     explicadas: number;
     total: number;
     dibujoId: string;
+    /** Tipo de dibujo, para nombrarlo en el idioma activo sin enseñar la firma. */
+    tipo: TipoFirma;
     firma: string;
     resto: number;
   };
@@ -210,6 +213,7 @@ function fraseDatosDe(
     explicadas,
     total,
     dibujoId: geo.id,
+    tipo: firma.tipo,
     firma: firma.texto,
     resto: total - explicadas,
   };

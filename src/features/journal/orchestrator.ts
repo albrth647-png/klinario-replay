@@ -25,7 +25,7 @@ import type { Hallazgo, HallazgoId } from '../../coach/hallazgos';
 import type { OperacionInferida } from '../../coach/inferir';
 import type { ResumenIntencion, ResumenPanel } from '../../coach/panel';
 import type { CoachEstado, FocoCoach } from '../../coach/estado';
-import type { DibujoEntrada } from '../../coach/tipos';
+import type { DibujoEntrada, TipoFirma } from '../../coach/tipos';
 import type { Bar } from '../../data/csv';
 import { fechaCorta, num, t, tn, type Clave } from '../../i18n/t.ts';
 import { escapeHtml } from '../../shared/html';
@@ -89,17 +89,26 @@ const TEXTO_CONFIANZA = {
   consolidada: 'coach.confianzaConsolidada',
 } as const satisfies Record<NonNullable<ResumenPanel['confianza']>, Clave>;
 
+/** Nombre visible del tipo de dibujo; la firma técnica no sale del anexo. */
+const TIPO_DIBUJO: Record<TipoFirma, Clave> = {
+  TEND: 'coach.dibujoTend',
+  CANA: 'coach.dibujoCana',
+  HORI: 'coach.dibujoHori',
+  RANG: 'coach.dibujoRang',
+  ABAN: 'coach.dibujoAban',
+};
+
 function fraseInferencia(datos: NonNullable<ResumenPanel['fraseDatos']>): string {
   const params = {
     explicadas: datos.explicadas,
     total: datos.total,
-    dibujo: datos.dibujoId,
-    firma: datos.firma,
+    dibujo: t(TIPO_DIBUJO[datos.tipo]),
     resto: datos.resto,
   };
-  return datos.resto > 0
-    ? t('coach.fraseInferidaResto', params)
-    : t('coach.fraseInferidaTodas', params);
+  if (datos.resto === 0) return t('coach.fraseInferidaTodas', params);
+  return datos.resto === 1
+    ? t('coach.fraseInferidaRestoUno', params)
+    : t('coach.fraseInferidaResto', params);
 }
 
 function accionClaveFoco(foco: FocoCoach): Clave {
@@ -666,8 +675,9 @@ export function crearDiario(ctx: Dep): JournalApi {
       : resumen.fraseDatos
         ? fraseInferencia(resumen.fraseDatos)
         : t('coach.sinVeredicto');
+    // La tarjeta de foco ya lleva la acción: repetirla arriba es ruido.
     accionEl.textContent = foco
-      ? t(accionClaveFoco(foco))
+      ? ''
       : declarada
         ? t(
             declarada.estado === 'valida'

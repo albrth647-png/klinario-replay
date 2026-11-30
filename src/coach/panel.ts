@@ -11,7 +11,7 @@ import type { AnalisisDibujos } from './agregador';
 import type { ConfianzaCoach } from './coach';
 import type { Hallazgo } from './hallazgos';
 import type { MotivoIntencion, ResultadoIntencion } from './intencion';
-import type { ParametrosEstrategia } from './tipos';
+import type { ParametrosEstrategia, TipoFirma } from './tipos';
 import type { EstadoVeredicto, Veredicto } from './validar';
 
 export type ClasePanel = 'sin_dibujos' | 'sin_regla' | 'sin_parametros' | 'analizada';
@@ -39,6 +39,7 @@ export type ResumenPanel = {
     explicadas: number;
     total: number;
     dibujoId: string;
+    tipo: TipoFirma;
     firma: string;
     resto: number;
   } | null;

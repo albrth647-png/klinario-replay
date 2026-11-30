@@ -204,9 +204,16 @@ export const en: Record<Clave, string> = {
   'coach.confianzaRazonable': 'reasonable',
   'coach.confianzaConsolidada': 'consolidated',
   'coach.fraseInferidaTodas':
-    'It explains {explicadas} of {total} trades with the first touch of the line «{dibujo}» ({firma}). No trade is left unexplained.',
+    'It explains {explicadas} of {total} trades with the first touch of your {dibujo}. No trade is left unexplained.',
   'coach.fraseInferidaResto':
-    'It explains {explicadas} of {total} trades with the first touch of the line «{dibujo}» ({firma}). The other {resto} are not explained by any of your drawings.',
+    'It explains {explicadas} of {total} trades with the first touch of your {dibujo}. The other {resto} are not explained by any of your drawings.',
+  'coach.fraseInferidaRestoUno':
+    'It explains {explicadas} of {total} trades with the first touch of your {dibujo}. The other trade is not explained by any of your drawings.',
+  'coach.dibujoTend': 'trend line',
+  'coach.dibujoCana': 'channel',
+  'coach.dibujoHori': 'support or resistance',
+  'coach.dibujoRang': 'range',
+  'coach.dibujoAban': 'fan',
   'coach.lecturaGanadas': 'You won {ganadas} of your last {total} closed trades.',
   'coach.lecturaGanadasUna': 'You won {ganadas} of your only closed trade.',
   'coach.lecturaEmpatadas':
