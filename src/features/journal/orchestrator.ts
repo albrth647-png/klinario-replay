@@ -24,7 +24,7 @@ import type { ReporteVisible } from '../../coach/exportar';
 import type { Hallazgo, HallazgoId } from '../../coach/hallazgos';
 import type { OperacionInferida } from '../../coach/inferir';
 import type { ResumenPanel } from '../../coach/panel';
-import type { FocoCoach } from '../../coach/estado';
+import type { CoachEstado, FocoCoach } from '../../coach/estado';
 import type { DibujoEntrada } from '../../coach/tipos';
 import type { Bar } from '../../data/csv';
 import { fechaCorta, num, t, tn, type Clave } from '../../i18n/t.ts';
@@ -168,6 +168,9 @@ export function crearDiario(ctx: Dep): JournalApi {
   let ultimoAnalisisNuevoCoach = false;
   let ultimaTemporalidadCoach = '';
   let ultimaClaveCoach = '';
+  /** Listas ya filtradas por lo que el usuario descartó. */
+  let hallazgosVisiblesCoach: Hallazgo[] = [];
+  let otrosVisiblesCoach: Hallazgo[] = [];
 
   /**
    * Tipo de cambio a la moneda de la cuenta. Devuelve `undefined` cuando falta: la
@@ -399,6 +402,8 @@ export function crearDiario(ctx: Dep): JournalApi {
       ultimaClaveCoach = '';
       ultimoFocoCoach = null;
       ultimoAnalisisNuevoCoach = false;
+      hallazgosVisiblesCoach = [];
+      otrosVisiblesCoach = [];
       return;
     }
 
@@ -487,12 +492,51 @@ export function crearDiario(ctx: Dep): JournalApi {
           await store.setMeta(claveEstado, registro.estado);
         }
         ultimoFocoCoach = foco;
+        actualizarVisiblesCoach(ultimoResumenCoach!, registro.estado, estadoModulo);
       } catch (error) {
         console.warn('No se pudo leer el estado del coach:', error);
         ultimoFocoCoach = null;
         ultimoAnalisisNuevoCoach = false;
+        // Sin estado no se puede filtrar: se muestra todo lo que hay.
+        hallazgosVisiblesCoach = [...(ultimoResumenCoach?.hallazgos ?? [])];
+        otrosVisiblesCoach = [...(ultimoResumenCoach?.otros ?? [])];
       }
     }
+
+    pintarPanelCoach();
+  }
+
+  /**
+   * Separa las variantes que el usuario descartó para que el pintado no las
+   * vuelva a mostrar mientras siga el ocultamiento de 30 días.
+   */
+  function actualizarVisiblesCoach(
+    resumen: ResumenPanel,
+    estado: CoachEstado,
+    modulo: Pick<typeof import('../../coach/estado'), 'estaOculto' | 'claveVariante'>,
+  ): void {
+    const ahora = Date.now();
+    const visibles = (lista: Hallazgo[]): Hallazgo[] =>
+      lista.filter(
+        (hallazgo) =>
+          !modulo.estaOculto(estado, modulo.claveVariante(estado.symbol, hallazgo), ahora),
+      );
+    hallazgosVisiblesCoach = visibles(resumen.hallazgos);
+    otrosVisiblesCoach = visibles(resumen.otros);
+  }
+
+  /**
+   * Pinta el panel con el estado en memoria. Es síncrono a propósito: el
+   * feedback del usuario no puede volver a ejecutar la rejilla de C3.
+   */
+  function pintarPanelCoach(): void {
+    const panel = porId('coachPanel');
+    const estadoEl = porId('coachEstado');
+    const insightEl = porId('coachInsight');
+    const accionEl = porId('coachAccion');
+    const hallazgosEl = porId('coachHallazgos');
+    const exportBtn = porId<HTMLButtonElement>('coachExportar');
+    if (!panel || !estadoEl || !insightEl || !accionEl) return;
 
     const resumen = ultimoResumenCoach;
     if (!resumen) return;
@@ -530,12 +574,12 @@ export function crearDiario(ctx: Dep): JournalApi {
       if (foco) {
         hallazgosEl.innerHTML = tarjetaFoco(foco, resumen);
       } else {
-        const otros = resumen.otros.length
+        const otros = otrosVisiblesCoach.length
           ? `<details class="coach-otros"><summary>${escapeHtml(
               t('coach.otros'),
-            )}</summary>${resumen.otros.map(tarjetaHallazgo).join('')}</details>`
+            )}</summary>${otrosVisiblesCoach.map(tarjetaHallazgo).join('')}</details>`
           : '';
-        hallazgosEl.innerHTML = `${resumen.hallazgos.map(tarjetaHallazgo).join('')}${otros}`;
+        hallazgosEl.innerHTML = `${hallazgosVisiblesCoach.map(tarjetaHallazgo).join('')}${otros}`;
       }
     }
   }
@@ -791,8 +835,22 @@ export function crearDiario(ctx: Dep): JournalApi {
     const guardado = await store.getMeta<unknown>(claveEstado);
     const estado = estadoModulo.normalizarEstado(guardado, symbol);
     const nuevo = estadoModulo.aplicarFeedback(estado, feedback, Date.now());
-    await store.setMeta(claveEstado, nuevo);
-    await renderCoach();
+    try {
+      await store.setMeta(claveEstado, nuevo);
+    } catch (error) {
+      // Sin persistencia el descarte volvería al recargar: no se finge.
+      console.warn('No se pudo guardar el feedback del coach:', error);
+      return;
+    }
+    // El análisis no cambia, solo el foco: reevaluar la rejilla aquí repetiría
+    // los remuestreos de C3 y volvería a pintar la tarjeta descartada.
+    ultimoFocoCoach = nuevo.foco;
+    if (!ultimoResumenCoach) {
+      await renderCoach();
+      return;
+    }
+    actualizarVisiblesCoach(ultimoResumenCoach, nuevo, estadoModulo);
+    pintarPanelCoach();
   }
 
   function abrir(): void {

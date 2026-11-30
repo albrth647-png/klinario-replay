@@ -127,7 +127,10 @@ describe('diario · coach', () => {
     entorno = instalarGlobales();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Deja terminar las cadenas asíncronas que arranca un clic antes de
+    // retirar `document`: si no, el repintado final revienta fuera del test.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     entorno.quitar();
     vi.restoreAllMocks();
   });
@@ -449,9 +452,91 @@ describe('diario · coach', () => {
     const objetivo = panel;
     objetivo.closest = () => objetivo;
     objetivo.dataset.coachFeedback = 'util';
+    const store = ctx.store as unknown as Espias;
+    const antes = store.setMeta.mock.calls.length;
     panel.dispatch('click', { target: objetivo });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(true).toBe(true);
+    await vi.waitFor(() => expect(store.setMeta.mock.calls.length).toBeGreaterThan(antes));
+  });
+
+  test('el feedback «no útil» oculta la tarjeta y persiste la variante', async () => {
+    const { ctx, diario } = preparar();
+    const store = ctx.store as unknown as Espias;
+    const memoria = new Map<string, unknown>();
+    store.getMeta.mockImplementation(async (clave: string) => memoria.get(clave));
+    store.setMeta.mockImplementation(async (clave: string, valor: unknown) => {
+      memoria.set(clave, valor);
+    });
+    store.listDrawings.mockResolvedValue([]);
+    h.resumen = resumen({
+      hallazgos: [{ id: 'H-05', impacto: -2, muestra: 10, params: { coste: '2' } }],
+      otros: [],
+      veredicto: null,
+      estado: null,
+    });
+    diario.montar();
+    await diario.renderCoach([trade()]);
+
+    const panel = nodo('coachHallazgos');
+    expect(panel.innerHTML).toContain('coach-foco');
+
+    const boton = {
+      dataset: { coachFeedback: 'no_util' },
+      closest: () => boton,
+    } as unknown as NodoFalso;
+    panel.dispatch('click', { target: boton });
+
+    await vi.waitFor(() => expect(panel.innerHTML).not.toContain('coach-foco'));
+    expect(panel.innerHTML).not.toContain('coach-hallazgo');
+
+    const estado = memoria.get('coach-estado:EURUSD') as {
+      foco: unknown;
+      ocultos: Record<string, number>;
+    };
+    expect(estado.foco).toBeNull();
+    expect(Object.keys(estado.ocultos)).toHaveLength(1);
+
+    // Un repintado posterior no resucita la variante que el usuario descartó.
+    await diario.renderCoach([trade()]);
+    expect(panel.innerHTML).not.toContain('coach-foco');
+    expect(panel.innerHTML).not.toContain('coach-hallazgo');
+  });
+
+  test('el feedback «útil» mantiene la tarjeta y no oculta la variante', async () => {
+    const { ctx, diario } = preparar();
+    const store = ctx.store as unknown as Espias;
+    const memoria = new Map<string, unknown>();
+    store.getMeta.mockImplementation(async (clave: string) => memoria.get(clave));
+    store.setMeta.mockImplementation(async (clave: string, valor: unknown) => {
+      memoria.set(clave, valor);
+    });
+    store.listDrawings.mockResolvedValue([]);
+    h.resumen = resumen({
+      hallazgos: [{ id: 'H-05', impacto: -2, muestra: 10, params: { coste: '2' } }],
+      otros: [],
+      veredicto: null,
+      estado: null,
+    });
+    diario.montar();
+    await diario.renderCoach([trade()]);
+
+    const panel = nodo('coachHallazgos');
+    const boton = {
+      dataset: { coachFeedback: 'util' },
+      closest: () => boton,
+    } as unknown as NodoFalso;
+    panel.dispatch('click', { target: boton });
+
+    await vi.waitFor(() => {
+      const estado = memoria.get('coach-estado:EURUSD') as
+        | { foco: unknown; ocultos: Record<string, number> }
+        | undefined;
+      expect(estado?.foco).not.toBeNull();
+    });
+    expect(panel.innerHTML).toContain('coach-foco');
+    const estado = memoria.get('coach-estado:EURUSD') as {
+      ocultos: Record<string, number>;
+    };
+    expect(estado.ocultos).toEqual({});
   });
 });
 

@@ -101,6 +101,9 @@ progreso en lugar de reiniciar la conversación.
 - **Útil**: sube el contador y elimina la ocultación de esa variante.
 - **No útil** y **ya lo sabía**: ocultan **esa variante concreta** durante 30 días.
   No silencian el detector entero.
+- Al descartar, la tarjeta desaparece **en ese análisis**: no se encadena otra
+  distinta como respuesta al clic. La variante oculta se salta en la siguiente
+  evaluación, sin reejecutar la rejilla de C3.
 - Pasados los 30 días, la variante puede volver a aparecer si el patrón sigue vivo.
 
 ### Referencias que justifican esta capa
