@@ -288,7 +288,6 @@ export function crearDiario(ctx: Dep): JournalApi {
     }
 
     if (loggedPositions.has(key)) return;
-    loggedPositions.add(key);
 
     const position: OpenPosition =
       known ?? {
@@ -335,7 +334,9 @@ export function crearDiario(ctx: Dep): JournalApi {
       fxRate: tipoCambio(spec?.currency),
     });
     const trade: TradeRecord = {
-      symbol: estado.get().dataset?.symbol ?? '',
+      // El símbolo de la ficha sirve de respaldo: una operación sin símbolo no
+      // la vuelve a ver ni el diario ni el coach, que filtran por dataset.
+      symbol: estado.get().dataset?.symbol ?? ficha?.symbol ?? '',
       side: position.side,
       entry: entryNet,
       exit: exitNet,
@@ -355,8 +356,17 @@ export function crearDiario(ctx: Dep): JournalApi {
       closedAt: event.time,
       reason: event.reason ?? 'close',
     };
+    try {
+      await store.addTrade(trade);
+    } catch (error) {
+      // Sin la escritura la operación se perdería en silencio. No se marca como
+      // anotada y la posición sigue viva: un segundo fill del mismo cierre puede
+      // reintentarlo y el usuario ve el aviso.
+      console.warn('No se pudo anotar la operación en el diario:', error);
+      return;
+    }
     openPositions.delete(key);
-    await store.addTrade(trade);
+    loggedPositions.add(key);
     await refreshBadge();
     if (dom.sheet.open) await render();
     bus.emit('journal:changed', { total: (await store.listTrades()).length });
@@ -703,7 +713,15 @@ export function crearDiario(ctx: Dep): JournalApi {
     }
   }
 
+  /**
+   * Cada carga de dataset estrena un `PaperExecutionAdapter` nuevo, y sus ids de
+   * posición vuelven a empezar en `pos1`. Lo que quedara abierto pertenecía al
+   * adaptador anterior, que se descarta: sin limpiar, el cierre del nuevo `pos1`
+   * se tomaría por el de la operación vieja y no se anotaría nada.
+   */
   function cambiarFicha(spec: InstrumentSpec | null): void {
+    openPositions.clear();
+    loggedPositions.clear();
     ficha = spec;
   }
 
