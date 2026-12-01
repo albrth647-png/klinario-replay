@@ -147,10 +147,16 @@ function asegurarDialogo(): HTMLDialogElement {
         <input id="licTxid" type="text" placeholder="0x… (BEP-20) o hash de 64 hex (TRC-20)"
           autocomplete="off" data-i18n-placeholder="lp.txidPlaceholder" />
       </label>
+      <label id="licVariosBloque" hidden>
+        <span data-i18n="lp.varios">Ya compré (varios TXID)</span>
+        <textarea id="licVariosTxids" rows="4" autocomplete="off" spellcheck="false"
+          data-i18n-placeholder="lp.variosPrompt"></textarea>
+      </label>
       <div class="capital-chips" role="group">
         <button id="licVerificar" class="primary" type="button" data-i18n="lp.verificar">Verificar pago</button>
         <button id="licRecuperar" class="ghost" type="button" hidden data-i18n="lp.recuperar">Recuperar compra</button>
         <button id="licVarios" class="ghost" type="button" data-i18n="lp.varios">Ya compré (varios TXID)</button>
+        <button id="licVariosProcesar" class="primary" type="button" hidden data-i18n="lp.verificar">Verificar pago</button>
         <button id="licComprobante" class="ghost" type="button" hidden data-i18n="lp.comprobante">Copiar comprobante</button>
         <button id="licImportar" class="ghost" type="button" data-i18n="lp.importar">Importar .lic</button>
         <button id="licCancelar" class="ghost" type="button" hidden data-i18n="lp.cancelar">Cancelar</button>
@@ -182,13 +188,29 @@ function asegurarDialogo(): HTMLDialogElement {
   const refInput = d.querySelector('#licRef') as HTMLInputElement;
   const refMsg = d.querySelector('#licRefMsg') as HTMLElement;
   const comprobanteBtn = d.querySelector('#licComprobante') as HTMLButtonElement;
+  const variosBtn = d.querySelector('#licVarios') as HTMLButtonElement;
+  const variosBloque = d.querySelector('#licVariosBloque') as HTMLElement;
+  const variosTxids = d.querySelector('#licVariosTxids') as HTMLTextAreaElement;
+  const variosProcesar = d.querySelector('#licVariosProcesar') as HTMLButtonElement;
   let abort: AbortController | null = null;
   let ultimoPago: { txid: string; plan: PlanId; net: Net; payer: string } | null = null;
+
+  /** Muestra u oculta el bloque del pago múltiple (textarea en el diálogo). */
+  function alternarVarios(visible: boolean): void {
+    variosBloque.hidden = !visible;
+    variosProcesar.hidden = !visible;
+    variosBtn.hidden = visible;
+    if (visible) {
+      variosTxids.value = '';
+      variosTxids.focus();
+    }
+  }
 
   const close = (ev?: Event) => {
     ev?.preventDefault();
     ev?.stopPropagation();
     abort?.abort();
+    alternarVarios(false);
     try { d.close(); } catch { /* ya cerrado */ }
     try { d.remove(); } catch { /* ignore */ }
     dialogo = null;
@@ -460,7 +482,10 @@ function asegurarDialogo(): HTMLDialogElement {
     void verificarYRegistrar(txid, planSel.value as PlanId, netSel.value as Net);
   });
 
-  d.querySelector('#licCancelar')?.addEventListener('click', () => abort?.abort());
+  d.querySelector('#licCancelar')?.addEventListener('click', () => {
+    abort?.abort();
+    alternarVarios(false);
+  });
 
   recuperar.addEventListener('click', async () => {
     const pendiente = await cargarPendiente();
@@ -472,15 +497,11 @@ function asegurarDialogo(): HTMLDialogElement {
     void verificarYRegistrar(pendiente.txid, pendiente.plan, pendiente.net);
   });
 
-  d.querySelector('#licVarios')?.addEventListener('click', async () => {
-    const texto = prompt(t('lp.variosPrompt')) ?? '';
-    const txids = texto
-      .split(/[\s,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (txids.length === 0) return;
-    const plan = planSel.value as PlanId;
-    const net = netSel.value as Net;
+  // Pago múltiple: en lugar de `prompt()` (que la WebView de Capacitor puede
+  // no mostrar), se despliega un textarea dentro del propio diálogo.
+  variosBtn.addEventListener('click', () => alternarVarios(true));
+
+  async function verificarVarios(txids: string[], plan: PlanId, net: Net): Promise<void> {
     const ahora = Math.floor(Date.now() / 1000);
 
     // Cancelable: el botón «Cancelar» aborta la tanda como en el flujo simple.
@@ -532,6 +553,19 @@ function asegurarDialogo(): HTMLDialogElement {
       abort = null;
     }
     await actualizarDatos();
+  }
+
+  variosProcesar.addEventListener('click', () => {
+    const txids = variosTxids.value
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (txids.length === 0) {
+      msg.textContent = t('lp.pegaTxid');
+      return;
+    }
+    alternarVarios(false);
+    void verificarVarios(txids, planSel.value as PlanId, netSel.value as Net);
   });
 
   d.querySelector('#licImportar')?.addEventListener('click', async () => {
