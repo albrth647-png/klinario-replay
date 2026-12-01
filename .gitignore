@@ -20,3 +20,8 @@ coverage/
 # Python
 __pycache__/
 *.pyc
+.aider*
+.cecli*
+
+# Temporales de capturas y datos de prueba
+.tmp-*

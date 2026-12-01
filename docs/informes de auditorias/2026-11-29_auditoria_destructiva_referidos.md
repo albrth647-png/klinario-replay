@@ -12,6 +12,8 @@ El flujo de atribución del frontend está bien: enlace válido, `?r=`, `lang`, 
 
 Pero el sistema **no está listo para operar con dinero real sin corregir cinco cosas**: `auditar --lics` no hace el cruce que el propio plan llama "el que de verdad importa"; `confirmar-pago` se salta el congelamiento de 30 días; `restaurar` acepta nombres de pieza arbitrarios y escribe fuera del `--dir`; el respaldo no incluye `pagos/`; y un usuario en prueba **no recibe código**, así que no puede referir. Además hay dos falsos positivos y dos puntos ciegos en `auditar` que hacen que el comando no sea fiable como puerta antes de firmar.
 
+> **Actualización (29-11-2026).** P1-2, P1-3, P2-4 y P2-5 están corregidos y verificados. El detalle de los cambios, los tests y lo que queda pendiente está en el §11.
+
 ## 2. Método y fuentes
 
 La auditoría siguió cuatro prácticas estándar, no una lista inventada:
@@ -418,4 +420,217 @@ node tools/referidos.mjs --dir <tmp> respaldar --clave <clave> --salida <archivo
 node tools/referidos.mjs --dir <tmp> restaurar <archivo.klr> --clave <clave>
 ```
 
-No se modificó `src/`, `tools/`, `tests/` ni `licencias/`.
+Durante la auditoría original no se modificó `src/`, `tools/`, `tests/` ni `licencias/`. Las correcciones posteriores se documentan en el §11.
+
+---
+
+## 11. Registro de correcciones aplicadas (29-11-2026)
+
+> Este anexo documenta el trabajo posterior al informe. El informe original se conserva como evidencia; aquí se registra qué se corrigió, con qué pruebas y qué queda pendiente. No se ha hecho commit.
+
+### 11.1 Alcance corregido
+
+| Hallazgo | Estado | Verificación |
+|---|---|---|
+| P1-3 — `confirmar-pago` se saltaba la congelación de 30 días | Corregido | Tests + repro + `npm run check` |
+| P2-4 — `pago` con `consume` duplicado pasaba la auditoría | Corregido | Tests + `npm run check` |
+| P2-5 — `auditar` se caía con un `pago` sin `consume` | Corregido | Tests + `npm run check` |
+| P1-2 — `restaurar` aceptaba rutas arbitrarias | Corregido | Tests + `npm run check` |
+| P2-1 — el respaldo no incluía `pagos/` | Corregido | Tests de respaldo/restore + traversal |
+| P2-2 — `tope_prueba` contaba días ya aplicados | Corregido | 28/28 tests de auditoría |
+| P2-3 — los topes contaban devengos anulados/expirados | Corregido | 28/28 tests de auditoría |
+| P2-6 — first-touch no atómico entre pestañas | Corregido | Test de dos pestañas |
+| P3-2 — texto español con UI inglesa en Compartir | Corregido | `t('lp.sinCodigo')` + E2E |
+| P3-3 — `atribuirManual` no conectado a la UI | Corregido | Vista + tests de atribución + E2E |
+| Resiliencia — reintentos y outbox local | Añadido | 11 tests nuevos (6 motor + 5 atribución) |
+
+P1-1 no se ha tocado todavía: el contrato actual de `dias_extra` limita el campo al 10 % del plan y no permite representar días aplicados, así que el cruce `.lic` ↔ `aplicado` necesita una decisión de producto antes de implementarlo. P1-4 y P3-1 también siguen bloqueados por decisiones de producto (código para usuario en prueba y compatibilidad de códigos ya emitidos).
+
+### 11.2 P1-3 — congelación en `confirmar-pago`
+
+**Causa.** `pagar` comprobaba `cambio_direccion`, pero `confirmarPago` solo filtraba por código, moneda, estado y umbral. El camino manual evitaba la protección.
+
+**Cambio.** Se centralizó la regla en `puedePagar(referidor, instante)` (`tools/referidos.mjs`) y la usan los dos caminos:
+
+- `direccion` ausente, `null`, no-string o en blanco → `sin_direccion`.
+- `cambio_direccion` no entero o negativo → `datos_invalidos`.
+- Cambio de dirección dentro de la ventana → `direccion_congelada`.
+- Los mensajes usan `DIAS_CONGELACION / 86400` en vez de un `30` hardcodeado.
+
+**Tests nuevos (`tests/referidos-cli.test.ts`).**
+
+- `confirmar-pago no paga mientras la dirección está congelada`
+- `confirmar-pago no paga sin dirección de cobro`
+- `confirmar-pago rechaza un referidor sin dirección`
+- `confirmar-pago rechaza una dirección en blanco`
+- `confirmar-pago rechaza un cambio_direccion inválido` (`null` y `-1`)
+
+**Evidencia.** Antes del cambio, `confirmar-pago` pagaba con la dirección congelada o sin dirección. Después, los cinco casos fallan con el código esperado y no escriben ningún evento `pago`.
+
+### 11.3 P2-4 y P2-5 — auditoría de pagos corruptos
+
+**Causa.** `auditoria.ts` hacía `evento.consume.reduce(...)` sin comprobar la forma. Además, un `consume` con el mismo devengo repetido sumaba dos veces y la comprobación de disponibilidad veía el devengo dos veces como `disponible`.
+
+**Cambio en `src/referidos/auditoria.ts`.**
+
+- Nuevos códigos: `pago_sin_consume`, `pago_consume_duplicado`, `pago_usdt_invalido`.
+- Validación de `pago`: primero `usdt` entero positivo, luego `consume` no vacío y array, luego duplicados.
+- `eventosReconstruibles`: copia saneada con `consume: []` solo para el segundo bucle y la reconstrucción final. El hallazgo se anota en el primer bucle; `estadosDevengos` sigue siendo estricto.
+- Guard para `referidor.direccion` no-string, que antes lanzaba `toLowerCase` sobre `undefined`.
+
+**Cambio en `tools/referidos.mjs`.**
+
+- `leerEventos()` valida que todo `pago` tenga `consume` array no vacío y falla con:
+  - `libro_invalido — <id>: pago sin consume; ejecuta auditar para ver el detalle`
+- Se usa en `recalcular`, `atribuir`, `vestir`, `pagar`, `confirmar-pago`, `aplicar` y `snapshot`.
+- `auditar` sigue leyendo crudo para poder reportar el problema.
+- Se eliminó el guard de `src/referidos/libro.ts` que ocultaba pagos corruptos: `estadosDevengos` vuelve a ser fail-closed.
+
+**Tests nuevos.**
+
+`tests/referidos-cli.test.ts`:
+
+- `un pago con consume corrupto no permite un segundo pago`
+
+`tests/referidos-auditoria.test.ts`:
+
+- `un pago sin consume se reporta y no rompe la auditoría`
+- `un consume que no es lista se reporta y no rompe la auditoría`
+- `detecta un pago que consume el mismo devengo dos veces`
+- `detecta un pago con consume vacío y usdt cero`
+- `detecta un pago con usdt fraccionario`
+- `un referidor sin dirección se reporta sin romper la auditoría`
+
+**Evidencia.** Antes del cambio, el libro con un `pago` sin `consume` producía `TypeError: Cannot read properties of undefined (reading 'reduce')` y el segundo pago quedaba permitido. Después, `saldos`, `pagar` y `confirmar-pago` fallan cerrado con `libro_invalido`, y el número de eventos `pago` sigue siendo 1.
+
+### 11.4 P1-2 — path traversal en `restaurar`
+
+**Causa.** `restaurar` usaba cada clave de `contenido.piezas` como nombre de archivo, sin lista blanca ni comprobación de contención.
+
+**Cambio.**
+
+- Lista blanca exacta `PIEZAS_RESPALDO`:
+  - `referidores.jsonl`
+  - `eventos.jsonl`
+  - `licencias.jsonl`
+  - `saldos.json`
+- Cualquier otra clave falla con `pieza_desconocida`.
+- Valores que no sean texto fallan con `pieza_invalida`.
+- Se rechazan arrays como `piezas`.
+- Además de la lista blanca, se resuelve el destino y se comprueba con `relative`/`isAbsolute` que no quede fuera de `--dir`.
+
+**Tests nuevos (`tests/referidos-cli.test.ts`).**
+
+- `restaurar rechaza una pieza fuera de la lista blanca` (`../escaped.txt`).
+- `restaurar rechaza una pieza que no es texto`.
+
+**Evidencia.** Antes, un `KLRB1` con `../escaped.txt` escribía fuera de `--dir`. Después, el comando falla con `pieza_desconocida` y no crea el archivo fuera del directorio.
+
+### 11.5 Verificación ejecutada
+
+| Comando | Resultado |
+|---|---|
+| `npx vitest run tests/referidos-cli.test.ts tests/referidos-auditoria.test.ts` | 47/47 (22 CLI + 25 auditoría), antes de P1-2 |
+| `npx vitest run tests/referidos` | 118/118, antes de P1-2 |
+| `npx vitest run tests/referidos-cli.test.ts` | 24/24, después de P1-2 |
+| `npm run typecheck:tests` | Verde |
+| `npm run build` | Verde |
+| `npm run check` | 79 archivos, **875 tests**, cobertura **92.05 % statements / 85.39 % branches / 92.36 % functions / 94.47 % lines** |
+| `npm run fronteras` | 115 módulos, 199 dependencias, sin violaciones |
+| `/tmp/opencode/verify-referidos-regressions.mjs` | A: segundo pago bloqueado, `libro_invalido`, `pagos=1`; B: `sin_direccion`, `pagos=0`; C: `datos_invalidos`, `pagos=0` |
+
+En total se añadieron **14 tests de regresión**: 8 en `tests/referidos-cli.test.ts` y 6 en `tests/referidos-auditoria.test.ts`.
+
+### 11.6 Revisión
+
+- `code-reviewer` encontró dos problemas reales y ambos están corregidos:
+  1. Crítico: el guard de `estadosDevengos` omitía pagos corruptos y permitía un segundo pago.
+  2. Alto: `puedePagar` aceptaba `direccion` ausente y `cambio_direccion` no finito.
+- `security-reviewer` falló por un error interno de la base de datos de OpenCode, no por el código. No se reintentó porque se indicó no usar más subagentes; la revisión manual del diff queda pendiente.
+- No se ha hecho commit.
+
+### 11.7 Archivos tocados
+
+| Archivo | Cambio |
+|---|---|
+| `tools/referidos.mjs` | `puedePagar`, `leerEventos`, `PIEZAS_RESPALDO`, validación de `restaurar` |
+| `src/referidos/auditoria.ts` | Códigos de pago, validación de `consume`/`usdt`, copia saneada, guard de dirección |
+| `tests/referidos-cli.test.ts` | 8 tests nuevos de congelación, dirección, doble pago y restauración |
+| `tests/referidos-auditoria.test.ts` | 6 tests nuevos de pagos corruptos y dirección ausente |
+| `src/referidos/libro.ts` | Sin diff final: se revirtió el guard que ocultaba pagos corruptos |
+
+### 11.8 Pendiente
+
+1. P1-1: decidir si `dias_extra` debe seguir limitado al 10 % o pasar a representar `bonus + días aplicados`; después implementar el cruce `.lic` ↔ `aplicado`.
+2. P1-4: decidir el contrato del código para el usuario en prueba (generación local, caducidad y origen `app`).
+3. P3-1: decidir si se cambia el checksum y cómo se mantiene compatibilidad con códigos ya emitidos.
+4. Respaldo de `licencias/privada.jwk`: decidir si se incluye en el `.klr` o se documenta como secreto fuera del respaldo.
+
+### 11.9 P2-1 — respaldo de `pagos/`
+
+**Causa.** El respaldo solo serializaba las cuatro piezas históricas; los lotes de pago quedaban fuera y un restore no los devolvía.
+
+**Cambio.** `PIEZAS_RESPALDO` incluye los lotes de `pagos/` con nombre simple. `restaurar` rechaza `/`, `\`, `.` y `..` en el nombre, crea la subcarpeta `pagos/` y, además de la lista blanca, comprueba con `resolve`/`relative` que el destino no salga de `--dir`.
+
+**Tests.** `respaldar y restaurar devuelven las piezas intactas` compara el lote byte a byte; `restaurar rechaza un lote de pago con traversal` intenta `pagos/../escaped.jsonl` y exige `pieza_desconocida` sin crear nada fuera.
+
+### 11.10 P2-2 y P2-3 — topes de la auditoría
+
+**Causa.** `tope_prueba` sumaba todos los devengos históricos, incluidos los que ya se habían aplicado. `cupo_anual` no excluía devengos anulados o expirados.
+
+**Cambio.** `tope_prueba` mide el máximo de días pendientes en cualquier prefijo del libro, no la suma histórica. `cupo_anual` reutiliza `diasDevengadosEnAnio` y excluye `anulado` y `expiracion`. `estadosDevengos` sigue siendo estricto: no oculta pagos corruptos.
+
+**Tests.** `el tope de prueba no cuenta días ya aplicados`, `el cupo anual no cuenta devengos anulados` y `el tope de prueba no cuenta devengos anulados ni expirados`. La suite de auditoría queda en 28/28.
+
+### 11.11 P2-6 — first-touch atómico
+
+**Causa.** `leerAtribucion` y `setMeta` eran dos transacciones separadas. Dos pestañas podían leer “vacío” a la vez y la última en escribir pisaba a la primera.
+
+**Cambio.** `src/data/db.ts` expone `actualizarMeta`, que hace lectura y escritura dentro de una sola transacción `readwrite`. La atribución decide y escribe ahí, comparando `ts` para conservar el first-touch real. La intención pendiente se reconcilia con la misma regla.
+
+**Test.** `dos pestañas que llegan a la vez no se pisan` fallaba antes con `KL-BXV1YM-N` y ahora conserva `KL-7F3A2C-D`.
+
+### 11.12 P3-2 y P3-3 — i18n y alta manual
+
+**P3-2.** El aviso de “Compartir” sin código usa `t('lp.sinCodigo')`; ya no queda texto español duro en la UI inglesa.
+
+**P3-3.** `atribuirManual` se conecta al campo “Tengo un código” en tres puntos: al cambiar el campo, al copiar el comprobante y al verificar el pago. La precarga se separó del `try` de `cargarYAsegurar`: si IndexedDB falla, todavía se rellena desde `location.href` con `leerEnlace`. El alta manual respeta el first-touch del enlace, tal como exige el test existente; el comprobante sigue usando el código escrito por el comprador.
+
+### 11.13 Resiliencia — retry, idempotencia y outbox local
+
+**Qué se aplicó.** El patrón correcto para este caso es **Retry + idempotencia + intención persistida (outbox local) + recuperación**. No se aplicó Saga: aquí no hay una transacción distribuida entre servicios, sino una escritura local que puede fallar; una saga añadiría compensaciones y estados que no resuelven el problema real.
+
+**Motor (`src/referidos/reintentos.ts`).**
+
+- Solo reintenta fallos transitorios. `DataCloneError`, `DataError`, `ConstraintError`, `VersionError`, `NotAllowedError`, `SecurityError` y `QuotaExceededError` fallan cerrado.
+- Backoff exponencial con **full jitter** y tope: 4 intentos por defecto, base 100 ms, máximo 2 s.
+- Opciones inyectables (`intentos`, `baseMs`, `maxMs`, `dormir`, `aleatorio`, `esReintentable`) para tests deterministas.
+
+**Atribución (`src/referidos/atribucion.ts`).**
+
+- Antes de IndexedDB escribe una intención en `localStorage` (`klinario.referidoPendiente`).
+- Cada reintento relee dentro de `actualizarMeta`; si el primer intento ya había confirmado, el segundo ve el valor y no duplica.
+- Si se agotan los intentos, la intención queda y se recupera en la siguiente lectura o arranque. Si IndexedDB sigue caído, `leerAtribucion` devuelve la intención para que la UI no pierda el código.
+- Si una intención anterior tiene menos `ts` que una escritura posterior, gana la anterior: conserva el first-touch aunque el primer intento haya fallado.
+- Sin `localStorage` la app sigue funcionando; el comprobante y el campo editable son el respaldo final.
+
+**Tests.** 6 del motor (`tests/referidos-reintentos.test.ts`) y 5 de atribución (`tests/referidos-atribucion-reintentos.test.ts`): éxito al primer intento, reintento transitorio, error permanente sin reintento, agotamiento, tope del backoff, recuperación desde outbox, first-touch anterior y ausencia de `localStorage`.
+
+**Fuentes consultadas.** Azure Architecture Center *Retry pattern*; AWS Builders’ Library *Timeouts, retries, and backoff with jitter*; microservices.io *Transactional outbox*; Azure Architecture Center *Saga pattern*.
+
+### 11.14 Verificación final
+
+| Comando | Resultado |
+|---|---|
+| `npm run build` | Verde |
+| `npm run typecheck:tests` | Verde |
+| `npm run test:coverage` | **81 archivos, 891 tests**, todos en verde |
+| Cobertura | **92,03 % statements / 85,75 % branches / 91,91 % functions / 94,42 % lines** |
+| `npm run fronteras` | **116 módulos, 200 dependencias**, sin violaciones |
+| `npx vitest run tests/referidos-reintentos.test.ts` | 6/6 |
+| `npx vitest run tests/referidos-atribucion-reintentos.test.ts` | 5/5 |
+| `npx vitest run tests/referidos-enlace.test.ts` | 24/24 |
+| `npx vitest run tests/referidos-auditoria.test.ts` | 28/28 |
+| `npx vitest run tests/referidos-cli.test.ts` | 25/25 |
+
+El árbol sigue sin commit. Los cambios ajenos de coach/i18n/chart/journal no se tocaron.

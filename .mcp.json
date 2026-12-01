@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "longhand": {
+      "command": "longhand",
+      "args": ["mcp-server"],
+      "description": "Memoria local de sesiones: search, recall, get_file_history, replay_file"
+    },
+    "chrome-devtools-mcp": {
+      "command": "chrome-devtools-mcp",
+      "args": ["-e", "/usr/bin/chromium", "--isolated"],
+      "description": "Navegador real: navigate_page, take_snapshot, list_console_messages, lighthouse_audit"
+    }
+  }
+}

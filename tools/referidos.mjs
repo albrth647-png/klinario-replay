@@ -41,7 +41,7 @@ import {
   verify,
 } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { fromBase64Url, toBase64Url } from '../src/license/base64url.ts';
@@ -68,6 +68,23 @@ const RAIZ = dirname(dirname(fileURLToPath(import.meta.url)));
 const CONTRATO_USDT = '0x55d398326f99059ff775485246999027b3197955';
 
 const DIAS_CONGELACION = 30 * 86400;
+
+/** Piezas fijas que un respaldo puede restaurar. Nunca se usa una clave del JSON como ruta. */
+const PIEZAS_RESPALDO = new Set(['referidores.jsonl', 'eventos.jsonl', 'licencias.jsonl', 'saldos.json']);
+
+/** Un lote de pago es `pagos/<archivo>.jsonl`, con un único nombre simple. */
+function esPiezaDePago(nombre) {
+  if (!nombre.startsWith('pagos/')) return false;
+  const archivo = nombre.slice('pagos/'.length);
+  if (archivo === '' || archivo === '.' || archivo === '..') return false;
+  if (archivo.includes('/') || archivo.includes('\\')) return false;
+  if (basename(archivo) !== archivo) return false;
+  return archivo.endsWith('.jsonl');
+}
+
+function esPiezaDeRespaldo(nombre) {
+  return PIEZAS_RESPALDO.has(nombre) || esPiezaDePago(nombre);
+}
 
 function parsear(argv) {
   const pos = [];
@@ -122,6 +139,22 @@ function leerJsonl(ruta) {
     .map((linea) => JSON.parse(linea));
 }
 
+/**
+ * Lee el libro y falla con un mensaje claro si un pago está corrupto. Las
+ * rutas que reconstruyen saldos no deben intentar mover dinero sobre un libro
+ * que la auditoría todavía no ha podido revisar.
+ */
+function leerEventos() {
+  const eventos = leerJsonl(F_EVENTOS);
+  for (const evento of eventos) {
+    if (evento.tipo !== 'pago') continue;
+    if (!Array.isArray(evento.consume) || evento.consume.length === 0) {
+      fallar('libro_invalido', `${evento.id}: pago sin consume; ejecuta auditar para ver el detalle`);
+    }
+  }
+  return eventos;
+}
+
 function escribirJsonl(ruta, objetos) {
   mkdirSync(dirname(ruta), { recursive: true });
   writeFileSync(ruta, objetos.map((objeto) => JSON.stringify(objeto)).join('\n') + (objetos.length > 0 ? '\n' : ''));
@@ -141,9 +174,31 @@ function aviso(codigo, detalle = undefined) {
   console.log(`aviso: ${codigo}${detalle ? ` — ${detalle}` : ''}`);
 }
 
+/**
+ * Un referidor solo puede cobrar si tiene dirección y no está en la ventana de
+ * congelación posterior a un cambio de dirección. Lo usan `pagar` y
+ * `confirmar-pago` para que el aviso y el pago real no puedan divergir.
+ */
+function puedePagar(referidor, instante) {
+  if (
+    referidor === undefined ||
+    referidor === null ||
+    typeof referidor.direccion !== 'string' ||
+    referidor.direccion.trim() === ''
+  ) {
+    return { ok: false, codigo: 'sin_direccion' };
+  }
+  if (!Number.isInteger(referidor.cambio_direccion) || referidor.cambio_direccion < 0) {
+    return { ok: false, codigo: 'datos_invalidos' };
+  }
+  const congelado = referidor.cambio_direccion !== 0 && instante - referidor.cambio_direccion < DIAS_CONGELACION;
+  if (congelado) return { ok: false, codigo: 'direccion_congelada' };
+  return { ok: true };
+}
+
 /** Recalcula `saldos.json` desde los eventos y devuelve la vista. */
 function recalcular() {
-  const saldos = reconstruir(leerJsonl(F_EVENTOS));
+  const saldos = reconstruir(leerEventos());
   const total = totales(saldos);
   mkdirSync(DIR, { recursive: true });
   writeFileSync(
@@ -238,7 +293,7 @@ function registrarAtribucion(txid, crudo) {
     aviso('alta_automatica', `el código ${codigo} nació en el cliente; revisa a quién pertenece`);
   }
 
-  const eventos = leerJsonl(F_EVENTOS);
+  const eventos = leerEventos();
   if (eventos.some((evento) => evento.tipo === 'devengo' && evento.txid === txid)) {
     fallar('txid_repetido', 'esa venta ya devengó');
   }
@@ -324,7 +379,7 @@ function vestir() {
   const objetivo = pos[1];
   if (objetivo === undefined) fallar('uso', 'vestir <id|codigo>');
 
-  const eventos = leerJsonl(F_EVENTOS);
+  const eventos = leerEventos();
   const pendientes = [...estadosDevengos(eventos).values()].filter(
     (devengo) => devengo.estado === 'pendiente' && (devengo.id === objetivo || devengo.codigo === objetivo),
   );
@@ -404,7 +459,7 @@ function pagar() {
   const simular = opcion('simular', false) === true;
   const lote = String(opcion('lote', new Date().toISOString().slice(0, 10)));
 
-  const eventos = leerJsonl(F_EVENTOS);
+  const eventos = leerEventos();
   const estados = estadosDevengos(eventos);
   const referidores = leerJsonl(F_REFERIDORES);
   const lineas = [];
@@ -413,13 +468,18 @@ function pagar() {
     if (!alcanzaUmbral(saldo.disponible_usdt)) continue;
 
     const referidor = referidores.find((candidato) => candidato.codigo === saldo.codigo);
-    if (referidor === undefined || referidor.direccion === '') {
-      aviso('sin_direccion', `${saldo.codigo} no tiene dirección de cobro; no se paga`);
-      continue;
-    }
-    const congelado = referidor.cambio_direccion !== 0 && ahora() - referidor.cambio_direccion < DIAS_CONGELACION;
-    if (congelado) {
-      aviso('direccion_congelada', `${saldo.codigo}: espera 30 días desde el cambio de dirección`);
+    const permiso = puedePagar(referidor, ahora());
+    if (!permiso.ok) {
+      if (permiso.codigo === 'sin_direccion') {
+        aviso('sin_direccion', `${saldo.codigo} no tiene dirección de cobro; no se paga`);
+      } else if (permiso.codigo === 'datos_invalidos') {
+        aviso('datos_invalidos', `${saldo.codigo}: cambio_direccion inválido; no se paga hasta revisar el libro`);
+      } else {
+        aviso(
+          'direccion_congelada',
+          `${saldo.codigo}: espera ${DIAS_CONGELACION / 86400} días desde el cambio de dirección`,
+        );
+      }
       continue;
     }
 
@@ -463,7 +523,7 @@ function confirmarPago() {
     fallar('uso', 'confirmar-pago <codigo> --txid <txid_salida>');
   }
 
-  const eventos = leerJsonl(F_EVENTOS);
+  const eventos = leerEventos();
   const disponibles = [...estadosDevengos(eventos).values()].filter(
     (devengo) => devengo.codigo === codigo && devengo.moneda === 'usdt' && devengo.estado === 'disponible',
   );
@@ -471,6 +531,21 @@ function confirmarPago() {
 
   const usdt = disponibles.reduce((suma, devengo) => suma + devengo.cantidad, 0);
   if (!alcanzaUmbral(usdt)) fallar('bajo_umbral', `solo ${usdt} USDT disponibles`);
+
+  const referidor = leerJsonl(F_REFERIDORES).find((candidato) => candidato.codigo === codigo);
+  const permiso = puedePagar(referidor, ahora());
+  if (!permiso.ok) {
+    if (permiso.codigo === 'sin_direccion') {
+      fallar('sin_direccion', `${codigo} no tiene dirección de cobro; no se paga`);
+    }
+    if (permiso.codigo === 'datos_invalidos') {
+      fallar('datos_invalidos', `${codigo}: cambio_direccion inválido; no se paga hasta revisar el libro`);
+    }
+    fallar(
+      'direccion_congelada',
+      `${codigo}: espera ${DIAS_CONGELACION / 86400} días desde el cambio de dirección`,
+    );
+  }
 
   anexar(F_EVENTOS, {
     id: idDe(String(txid), codigo),
@@ -502,7 +577,7 @@ function aplicar() {
   const dias = Number(diasTexto);
   if (!Number.isInteger(dias) || dias <= 0) fallar('dias_invalidos', 'los días deben ser un entero positivo');
 
-  const eventos = leerJsonl(F_EVENTOS);
+  const eventos = leerEventos();
   if (eventos.some((evento) => evento.tipo === 'aplicado' && evento.pid === pid)) {
     fallar('pid_repetido', `el pedido ${pid} ya consumió días`);
   }
@@ -571,7 +646,7 @@ function snapshot() {
   const codigo = pos[1];
   if (codigo === undefined) fallar('uso', 'snapshot <codigo> [--salida x.klrsnap]');
 
-  const contenido = snapshotDe(codigo, leerJsonl(F_EVENTOS), ahora());
+  const contenido = snapshotDe(codigo, leerEventos(), ahora());
   const ruta = String(opcion('clave', join(RAIZ, 'licencias', 'privada.jwk')));
   if (!existsSync(ruta)) fallar('sin_clave', `no existe ${ruta}`);
 
@@ -628,9 +703,16 @@ function respaldar() {
   if (clave.length < 12) fallar('clave_corta', 'usa --clave o KLR_CLAVE con al menos 12 caracteres');
 
   const piezas = {};
-  for (const nombre of ['referidores.jsonl', 'eventos.jsonl', 'licencias.jsonl', 'saldos.json']) {
+  for (const nombre of PIEZAS_RESPALDO) {
     const ruta = join(DIR, nombre);
     piezas[nombre] = existsSync(ruta) ? readFileSync(ruta, 'utf8') : '';
+  }
+  if (existsSync(D_PAGOS)) {
+    for (const archivo of readdirSync(D_PAGOS).filter((nombre) => nombre.endsWith('.jsonl')).sort()) {
+      const nombre = `pagos/${archivo}`;
+      if (!esPiezaDePago(nombre)) continue;
+      piezas[nombre] = readFileSync(join(D_PAGOS, archivo), 'utf8');
+    }
   }
 
   const claro = JSON.stringify({ v: 1, creado: ahora(), piezas });
@@ -673,18 +755,32 @@ function restaurar() {
     fallar('clave_incorrecta', 'el respaldo no se pudo abrir con esa clave');
   }
 
-  if (contenido?.v !== 1 || typeof contenido.piezas !== 'object') fallar('formato', 'respaldo incompleto');
+  if (contenido?.v !== 1 || typeof contenido.piezas !== 'object' || Array.isArray(contenido.piezas)) {
+    fallar('formato', 'respaldo incompleto');
+  }
+
+  const nombres = Object.keys(contenido.piezas);
+  for (const nombre of nombres) {
+    if (!esPiezaDeRespaldo(nombre)) fallar('pieza_desconocida', `${nombre} no es una pieza del libro`);
+    if (typeof contenido.piezas[nombre] !== 'string') fallar('pieza_invalida', `${nombre} no contiene texto`);
+  }
 
   const forzar = opcion('forzar', false) === true;
   const escribir = (nombre) => {
-    const destino = join(DIR, nombre);
+    const raiz = resolve(DIR);
+    const destino = resolve(raiz, nombre);
+    const relativo = relative(raiz, destino);
+    if (relativo.startsWith('..') || isAbsolute(relativo)) {
+      fallar('pieza_desconocida', `${nombre} queda fuera de ${DIR}`);
+    }
     if (existsSync(destino) && !forzar) fallar('ya_existe', `${destino}; usa --forzar para sobrescribir`);
-    writeFileSync(destino, contenido.piezas[nombre] ?? '');
+    mkdirSync(dirname(destino), { recursive: true });
+    writeFileSync(destino, contenido.piezas[nombre]);
   };
 
   mkdirSync(DIR, { recursive: true });
-  for (const nombre of Object.keys(contenido.piezas)) escribir(nombre);
-  console.log(`restaurado: ${Object.keys(contenido.piezas).join(', ')}`);
+  for (const nombre of nombres) escribir(nombre);
+  console.log(`restaurado: ${nombres.join(', ')}`);
 }
 
 function ayuda() {

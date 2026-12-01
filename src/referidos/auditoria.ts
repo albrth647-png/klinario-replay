@@ -16,6 +16,7 @@ import {
   TOPE_ANIO,
   TOPE_PRUEBA,
   anioUtc,
+  diasDevengadosEnAnio,
   estadosDevengos,
   reconstruir,
   type Evento,
@@ -43,6 +44,9 @@ export type ProblemaCodigo =
   | 'pid_repetido'
   | 'pago_mal_cuadrado'
   | 'pago_no_disponible'
+  | 'pago_sin_consume'
+  | 'pago_consume_duplicado'
+  | 'pago_usdt_invalido'
   | 'tope_prueba'
   | 'cupo_anual'
   | 'saldo_negativo';
@@ -59,6 +63,29 @@ export function auditarLibro(args: {
     problemas.push({ codigo, detalle });
   };
 
+  // La reconstrucción es estricta y falla ante un pago corrupto. La auditoría
+  // necesita poder recorrer el mismo libro para reportarlo, así que sustituye
+  // solo esos pagos por un consumo vacío: el hallazgo ya se anota arriba.
+  const eventosReconstruibles: Evento[] = args.eventos.map((evento) =>
+    evento.tipo === 'pago' && (!Array.isArray(evento.consume) || evento.consume.length === 0)
+      ? { ...evento, consume: [] as string[] }
+      : evento,
+  );
+
+  // El tope de prueba es de días pendientes, no de días históricos. Se mira el
+  // máximo que llegó a haber en el libro, igual que hace el runtime al devengar.
+  const pendienteMaximo = new Map<string, number>();
+  for (let i = 0; i < eventosReconstruibles.length; i += 1) {
+    const pendiente = new Map<string, number>();
+    for (const devengo of estadosDevengos(eventosReconstruibles.slice(0, i + 1)).values()) {
+      if (devengo.moneda !== 'dias' || devengo.estado !== 'pendiente') continue;
+      pendiente.set(devengo.codigo, (pendiente.get(devengo.codigo) ?? 0) + devengo.cantidad);
+    }
+    for (const [codigo, dias] of pendiente) {
+      pendienteMaximo.set(codigo, Math.max(pendienteMaximo.get(codigo) ?? 0, dias));
+    }
+  }
+
   const codigos = new Set<string>();
   for (const referidor of args.referidores) {
     const revision = validar(referidor.codigo);
@@ -66,8 +93,10 @@ export function auditarLibro(args: {
     if (codigos.has(referidor.codigo)) anotar('codigo_duplicado', referidor.codigo);
     codigos.add(referidor.codigo);
 
-    const direccion = referidor.direccion.toLowerCase();
-    if (referidor.direccion.trim() !== '') {
+    if (typeof referidor.direccion !== 'string') {
+      anotar('direccion_invalida', `${referidor.codigo}: dirección ausente`);
+    } else if (referidor.direccion.trim() !== '') {
+      const direccion = referidor.direccion.toLowerCase();
       if (!/^0x[0-9a-fA-F]{40}$/.test(referidor.direccion.trim())) {
         anotar('direccion_invalida', `${referidor.codigo}: ${referidor.direccion}`);
       } else if (!esChecksumValido(referidor.direccion)) {
@@ -134,6 +163,16 @@ export function auditarLibro(args: {
       pids.add(evento.pid);
     }
     if (evento.tipo === 'pago') {
+      if (!Number.isInteger(evento.usdt) || evento.usdt <= 0) {
+        anotar('pago_usdt_invalido', `${evento.id}: ${String(evento.usdt)}`);
+      }
+      if (!Array.isArray(evento.consume) || evento.consume.length === 0) {
+        anotar('pago_sin_consume', evento.id);
+        continue;
+      }
+      if (new Set(evento.consume).size !== evento.consume.length) {
+        anotar('pago_consume_duplicado', evento.id);
+      }
       const suma = evento.consume.reduce((total, id) => total + (cantidadDe.get(id) ?? 0), 0);
       if (suma !== evento.usdt) anotar('pago_mal_cuadrado', `${evento.id}: ${evento.usdt} != ${suma}`);
       for (const id of evento.consume) {
@@ -151,7 +190,8 @@ export function auditarLibro(args: {
   for (let i = 0; i < args.eventos.length; i += 1) {
     const evento = args.eventos[i];
     if (evento?.tipo !== 'pago') continue;
-    const antes = estadosDevengos(args.eventos.slice(0, i));
+    if (!Array.isArray(evento.consume) || evento.consume.length === 0) continue;
+    const antes = estadosDevengos(eventosReconstruibles.slice(0, i));
     for (const id of evento.consume) {
       if (antes.get(id)?.estado !== 'disponible') {
         anotar('pago_no_disponible', `${evento.id}: ${id} no estaba disponible`);
@@ -159,7 +199,7 @@ export function auditarLibro(args: {
     }
   }
 
-  for (const saldo of reconstruir(args.eventos).values()) {
+  for (const saldo of reconstruir(eventosReconstruibles).values()) {
     if (saldo.pendiente_dias < 0 || saldo.disponible_dias < 0 || saldo.disponible_usdt < 0) {
       anotar('saldo_negativo', saldo.codigo);
     }
@@ -170,19 +210,16 @@ export function auditarLibro(args: {
       (evento) => evento.tipo === 'devengo' && evento.codigo === referidor.codigo,
     );
     if (referidor.estado === 'prueba') {
-      const pendiente = propios
-        .filter((evento) => evento.tipo === 'devengo' && evento.moneda === 'dias')
-        .reduce((total, evento) => total + (evento.tipo === 'devengo' && evento.moneda === 'dias' ? evento.dias : 0), 0);
+      const pendiente = pendienteMaximo.get(referidor.codigo) ?? 0;
       if (pendiente > TOPE_PRUEBA) anotar('tope_prueba', `${referidor.codigo}: ${pendiente} > ${TOPE_PRUEBA}`);
       continue;
     }
-    const porAnio = new Map<number, number>();
+    const anios = new Set<number>();
     for (const evento of propios) {
-      if (evento.tipo !== 'devengo' || evento.moneda !== 'dias') continue;
-      const anio = anioUtc(evento.ts);
-      porAnio.set(anio, (porAnio.get(anio) ?? 0) + evento.dias);
+      if (evento.tipo === 'devengo' && evento.moneda === 'dias') anios.add(anioUtc(evento.ts));
     }
-    for (const [anio, dias] of porAnio) {
+    for (const anio of anios) {
+      const dias = diasDevengadosEnAnio(eventosReconstruibles, referidor.codigo, anio);
       if (dias > TOPE_ANIO) anotar('cupo_anual', `${referidor.codigo}: ${dias} días en ${anio}`);
     }
   }

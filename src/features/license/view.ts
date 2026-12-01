@@ -5,11 +5,15 @@
  */
 
 import { getMeta, setMeta } from '../../data/db';
-import { leerAtribucion } from '../../referidos/atribucion';
+import {
+  atribuirDesdeEnlace,
+  atribuirManual,
+  leerAtribucion,
+} from '../../referidos/atribucion';
 import { validar as validarCodigo } from '../../referidos/codigo';
 import { comprobantePago } from '../../referidos/comprobante';
 import { compartir } from '../../referidos/compartir';
-import { construirEnlace, mensajeCompartir } from '../../referidos/enlace';
+import { construirEnlace, leerEnlace, mensajeCompartir } from '../../referidos/enlace';
 import { verificarPago } from '../../license/chain';
 import { DIRECCIONES } from '../../license/config';
 import {
@@ -230,7 +234,26 @@ function asegurarDialogo(): HTMLDialogElement {
     refMsg.textContent = t('lp.codigoAnotado', { codigo: revision.codigo });
     return revision.codigo;
   }
-  refInput.addEventListener('change', () => void revisarCodigoAjeno());
+  /**
+   * Persiste el código que el comprador escribe. No otorga días: solo deja la
+   * atribución local preparada para que el vendedor pueda aplicarla. Si
+   * IndexedDB falla, `atribuirManual` ya reintenta y deja la intención en
+   * localStorage; el comprobante sigue siendo el respaldo final.
+   */
+  function guardarAtribucionManual(codigo: string): void {
+    const ahora = Math.floor(Date.now() / 1000);
+    void atribuirManual(codigo, ahora).catch((error: unknown) => {
+      console.warn(
+        'No se pudo guardar la atribución manual del referido; se reintentará al abrir la licencia.',
+        error,
+      );
+    });
+  }
+
+  refInput.addEventListener('change', () => {
+    const codigo = revisarCodigoAjeno();
+    if (codigo !== null) guardarAtribucionManual(codigo);
+  });
 
   copiarCodigo.addEventListener('click', async () => {
     const valor = codigoEl.textContent?.trim() ?? '';
@@ -255,7 +278,7 @@ function asegurarDialogo(): HTMLDialogElement {
   compartirBtn.addEventListener('click', async () => {
     const codigo = codigoEl.textContent?.trim() ?? '';
     if (codigo === '' || codigo === '—') {
-      refMsg.textContent = 'Todavía no tienes código: se asigna al comprar con un referido.';
+      refMsg.textContent = t('lp.sinCodigo');
       return;
     }
 
@@ -280,6 +303,7 @@ function asegurarDialogo(): HTMLDialogElement {
       return;
     }
     const codigo = revisarCodigoAjeno() ?? '';
+    if (codigo !== '') guardarAtribucionManual(codigo);
     const texto = comprobantePago({ ...ultimoPago, codigo, hwid: obtenerHwid() });
     try {
       await navigator.clipboard.writeText(texto);
@@ -299,18 +323,31 @@ function asegurarDialogo(): HTMLDialogElement {
     comision.textContent = t(net === 'bep20' ? 'lp.comisionBep20' : 'lp.comisionTrc20');
 
     const ahora = Math.floor(Date.now() / 1000);
+
+    // La atribución se resuelve aparte de la licencia: si IndexedDB falla,
+    // todavía podemos rellenar el campo desde la URL para que el comprador no
+    // pierda el código del enlace.
+    if (refInput.value.trim() === '') {
+      let atribucion = await leerAtribucion(ahora).catch(() => null);
+      if (atribucion === null) {
+        atribucion = await atribuirDesdeEnlace(location.href, ahora).catch(() => null);
+      }
+
+      if (atribucion !== null) {
+        refInput.value = atribucion.codigo;
+        refMsg.textContent = t('lp.atribuido', { codigo: atribucion.codigo });
+      } else {
+        const enlace = leerEnlace(location.href);
+        if (enlace.codigo !== undefined) {
+          refInput.value = enlace.codigo;
+          refMsg.textContent = t('lp.atribuido', { codigo: enlace.codigo });
+        }
+      }
+    }
+
     try {
       const { registro } = await cargarYAsegurar(ahora);
       codigoEl.textContent = registro.codigoPropio ?? '—';
-
-      // Si el comprador llegó por un enlace, el campo ya viene relleno.
-      if (refInput.value.trim() === '') {
-        const atribucion = await leerAtribucion(ahora);
-        if (atribucion !== null) {
-          refInput.value = atribucion.codigo;
-          refMsg.textContent = t('lp.atribuido', { codigo: atribucion.codigo });
-        }
-      }
 
       const base = Math.max(registro.derecho?.expiresAt ?? 0, ahora);
       const fin = base + PLANES[plan].dias * 86_400;
@@ -372,7 +409,9 @@ function asegurarDialogo(): HTMLDialogElement {
       // Los días del referido los suma el vendedor, no la app: si los sumara
       // aquí, un código inventado con checksum válido daría 10 % gratis.
       ultimoPago = { txid: pago.txid, plan, net, payer: pago.from };
-      if (revisarCodigoAjeno() !== null) {
+      const codigoAjeno = revisarCodigoAjeno();
+      if (codigoAjeno !== null) {
+        guardarAtribucionManual(codigoAjeno);
         comprobanteBtn.hidden = false;
         msg.textContent += t('lp.enviaComprobante');
       } else {

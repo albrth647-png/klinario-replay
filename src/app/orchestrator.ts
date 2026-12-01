@@ -31,8 +31,13 @@ export async function createApp(): Promise<void> {
 
   // Atribución del referido al arrancar, no al abrir la licencia: si el comprador
   // llega por un enlace y no abre el modal hoy, el código no se pierde.
-  void atribuirDesdeEnlace(location.href, Math.floor(Date.now() / 1000)).catch(() => {
-    // Sin IndexedDB no hay atribución; la app funciona igual y no se avisa.
+  void atribuirDesdeEnlace(location.href, Math.floor(Date.now() / 1000)).catch((error: unknown) => {
+    // La intención queda en localStorage y se reintenta al abrir la licencia.
+    // Se avisa para que el fallo no sea invisible.
+    console.warn(
+      'No se pudo guardar la atribución del referido; se reintentará al abrir la licencia.',
+      error,
+    );
   });
 
   const dom = crearNodos();

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Lanzador de Aider con Agent Skills para Klinario Replay.
+#
+#   ./bin/aiderk                 → todas las skills (solo índice)
+#   ./bin/aiderk verificar       → + skill de verificación/tests
+#   ./bin/aiderk csv             → + skill de importación de históricos
+#   ./bin/aiderk i18n            → + skill de idiomas
+#   ./bin/aiderk arq             → + skill de fronteras/arquitectura
+#   ./bin/aiderk -- <flags>      → pasa flags extra a aider
+#
+# El modelo recibe el índice (nombre + descripción + ruta). Al cargar lo que
+# necesita, el SKILL.md completo entra con:
+#     /read .agents/skills/klinario-verificacion/SKILL.md
+
+set -euo pipefail
+
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SKILLS="$RAIZ/.agents/skills"
+export PATH="$HOME/.local/bin:$PATH"
+
+if ! command -v aider-skills >/dev/null 2>&1; then
+  echo "Falta aider-skills. Instálalo con: uv tool install aider-skills" >&2
+  exit 1
+fi
+
+perfil="${1:-}"
+indice="$SKILLS"
+EXTRA=()
+
+case "$perfil" in
+  -h|--help|ayuda|help)
+    sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  todo|all|"")
+    ;;
+  verificar|check|tests)
+    seleccion=(klinario-verificacion)
+    shift
+    ;;
+  csv|datos|importar)
+    seleccion=(klinario-csv-importacion)
+    shift
+    ;;
+  i18n|idioma|idiomas|textos)
+    seleccion=(klinario-i18n)
+    shift
+    ;;
+  arq|fronteras|arquitectura|refactor)
+    seleccion=(klinario-fronteras)
+    shift
+    ;;
+  dificil|dificiles|arquitecto|plan)
+    # Kimi K3.1 Pro planea (lento pero el mejor open-weight), DeepSeek aplica.
+    seleccion=(klinario-fronteras klinario-verificacion)
+    EXTRA=(
+      --architect
+      --model "openai/moonshotai/kimi-k3.1-pro:free"
+      --editor-model "openai/deepseek/deepseek-v4.1-flash:free"
+      --weak-model "openai/deepseek/deepseek-v4.1-flash:free"
+    )
+    shift
+    ;;
+  *)
+    # El primer argumento es un archivo o un flag de aider: no se consume.
+    seleccion=()
+    ;;
+esac
+
+if [ "${#seleccion[@]}" -gt 0 ] && [ "$perfil" != "todo" ] && [ "$perfil" != "all" ] && [ -n "$perfil" ]; then
+  # aider-skills descubre solo los hijos de un directorio raíz, así que el
+  # perfil se arma con symlinks a las skills elegidas.
+  bolsa="$(mktemp -d)"
+  for nombre in "${seleccion[@]}"; do
+    ln -s "$SKILLS/$nombre" "$bolsa/$nombre"
+  done
+  indice="$bolsa"
+fi
+
+contexto="$(mktemp -t aider-skills-XXXXXX.md)"
+aider-skills to-prompt "$indice" >"$contexto"
+
+cd "$RAIZ"
+# --read por línea de comandos sustituye al read: del .aider.conf.yml, así que
+# el README se pasa explícitamente para no perderlo.
+exec aider --read "$RAIZ/README.md" --read "$contexto" "${EXTRA[@]}" "$@"

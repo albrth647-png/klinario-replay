@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# bucle — un solo comando que trabaja hasta cumplir un criterio, para CUALQUIER tarea.
+#
+# Patrón Ralph loop: cada pasada es un proceso nuevo de Aider (contexto limpio),
+# la memoria vive en git y en el log, y el bucle está FUERA de Aider porque:
+#   - Aider sale con código 0 aunque la API falle (issue #5552);
+#   - `-m` + `--auto-test` no reintenta en headless (issue #4923).
+#
+# Uso:
+#   ./bin/bucle "arregla el P&L del diario"
+#   ./bin/bucle "añade validación de IBAN" --criterio "npx vitest run tests/iban.test.ts"
+#   ./bin/bucle --tareas .bucle/tareas.md          # cola de tareas (- [ ] texto)
+#   ./bin/bucle "documenta el parser" --criterio "test -s docs/parser.md"
+#
+# Opciones:
+#   --criterio "CMD"     comando que debe salir con 0 para dar la tarea por hecha
+#   --test "CMD"         alias de --criterio
+#   --archivos "A B"     archivos/globs editables (si falta, se autoseleccionan)
+#   --max N              iteraciones máximas por tarea (por defecto 6)
+#   --minutos N          presupuesto de tiempo por tarea (por defecto 25)
+#   --modelo M           modelo de Aider (por defecto, el de tu config)
+#   --extra "ARGS"       argumentos extra para aider (ej: --architect)
+#   --rama NOMBRE        rama de trabajo (por defecto aider/bucle-<fecha>)
+#   --sin-rama           trabaja donde estás
+#   --permitir-sucio     no aborta con cambios sin commitear
+#   --seco               muestra lo que haría, sin llamar al modelo
+#   --tareas ARCHIVO     ejecuta varias tareas en secuencia
+#   -h, --help           esta ayuda
+
+set -uo pipefail
+
+MAX=6
+MINUTOS=25
+CRITERIO=""
+ARCHIVOS=""
+MODELO=""
+EXTRA=""
+RAMA="aider/bucle-$(date +%Y%m%d-%H%M%S)"
+USAR_RAMA=1
+PERMITIR_SUCIO=0
+SECO=0
+TAREAS_FILE=""
+TAREA=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --criterio|--test) CRITERIO="$2"; shift 2 ;;
+    --archivos) ARCHIVOS="$2"; shift 2 ;;
+    --max) MAX="$2"; shift 2 ;;
+    --minutos) MINUTOS="$2"; shift 2 ;;
+    --modelo) MODELO="$2"; shift 2 ;;
+    --extra) EXTRA="$2"; shift 2 ;;
+    --rama) RAMA="$2"; shift 2 ;;
+    --sin-rama) USAR_RAMA=0; shift ;;
+    --permitir-sucio) PERMITIR_SUCIO=1; shift ;;
+    --seco) SECO=1; shift ;;
+    --tareas) TAREAS_FILE="$2"; shift 2 ;;
+    -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --) shift; TAREA="$*"; break ;;
+    *) TAREA="$TAREA $1"; shift ;;
+  esac
+done
+
+RAIZ="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "No estás en un repo git." >&2; exit 64; }
+cd "$RAIZ"
+AIDER="${AIDER_BIN:-aider}"
+
+# ---------- criterio de verificación ----------
+detectar_criterio() {
+  if [ -f package.json ]; then
+    if grep -q '"check"' package.json; then echo "npm run check"; return 0; fi
+    if grep -q '"test"' package.json; then echo "npm test"; return 0; fi
+    if grep -q '"build"' package.json; then echo "npm run build"; return 0; fi
+  fi
+  if [ -f Cargo.toml ]; then echo "cargo test -q"; return 0; fi
+  if [ -f go.mod ]; then echo "go test ./..."; return 0; fi
+  if [ -f pyproject.toml ] || [ -f pytest.ini ] || [ -d tests ]; then
+    if command -v pytest >/dev/null 2>&1; then echo "pytest -q"; return 0; fi
+  fi
+  if [ -f Makefile ] && grep -qE '^test:' Makefile; then echo "make test"; return 0; fi
+  return 1
+}
+
+if [ -z "$CRITERIO" ]; then
+  CRITERIO="$(detectar_criterio)" || CRITERIO=""
+fi
+
+# ---------- autoselección de archivos ----------
+PALABRAS_VACIAS=" de del la el los las un una unos unas que con para por pero sin sobre entre desde hasta cuando donde como todo toda todos todas este esta estos estas ese esa eso su sus al se es son sea fue ser estar está están hay hace hacer puede pueden debe deben más menos muy ya también solo sólo asi así"
+
+descubrir_archivos() {
+  local tarea="$1" p
+  local palabras
+  palabras="$(echo "$tarea" | tr -cs '[:alnum:]_áéíóúñÁÉÍÓÚÑ' '\n' | tr '[:upper:]' '[:lower:]' | awk 'length($0)>3' | grep -vwF "$PALABRAS_VACIAS" | head -6)"
+  [ -z "$palabras" ] && return 0
+
+  # Cuenta coincidencias por archivo, suma los pesos de todas las palabras y
+  # prioriza código (src/, tests/) frente a documentación y utilidades.
+  while IFS= read -r p; do
+    [ -z "$p" ] && continue
+    rg -c -i -F "$p" \
+      --glob '!node_modules' --glob '!dist' --glob '!coverage' --glob '!.git' \
+      --glob '!.bucle' --glob '!.aider*' --glob '!.cecli*' --glob '!*.lock' \
+      . 2>/dev/null
+  done <<<"$palabras" |
+  sed 's|^\./||' |
+  awk -F: '{
+    f=$1; c=$2+0;
+    peso=1;
+    if (f ~ /^(src|tests)\//) peso=4;
+    else if (f ~ /(^|\/)(docs|README)/) peso=0.4;
+    else if (f ~ /^(bin|tools|scripts)\//) peso=0.6;
+    s[f]+=c*peso
+  } END { for (f in s) printf "%d\t%s\n", s[f]*100, f }' |
+  sort -rn | cut -f2 | head -8
+}
+
+if [ "$PERMITIR_SUCIO" -eq 0 ] && [ -n "$(git status --porcelain)" ]; then
+  echo "Árbol sucio: commitea o usa --permitir-sucio." >&2
+  git status --short | head -10 >&2
+  exit 65
+fi
+
+if [ "$USAR_RAMA" -eq 1 ]; then
+  git rev-parse --verify "$RAMA" >/dev/null 2>&1 && git switch "$RAMA" >/dev/null 2>&1 \
+    || git switch -c "$RAMA" >/dev/null 2>&1 || true
+fi
+
+# Los logs viven FUERA del repo: si no, ensucian el árbol y rompen la guarda.
+ESTADO="${XDG_STATE_HOME:-$HOME/.local/state}/bucle"
+mkdir -p "$ESTADO"
+LOG="$ESTADO/$(basename "$RAIZ")-$(date +%Y%m%d-%H%M%S).log"
+: >"$LOG"
+
+leer_tareas() {
+  local f="$1"
+  [ -f "$f" ] || { echo "No existe $f" >&2; return 1; }
+  grep -E '^- \[ \] ' "$f" | sed -E 's/^- \[ \] //'
+}
+
+ejecutar_tarea() {
+  local tarea="$1" criterio="$2"
+  local fallo="" inicio ahora transcurrido i antes despues test_out test_code archivos cmd
+  inicio=$(date +%s)
+
+  echo "== tarea: $tarea"
+  echo "   criterio: ${criterio:-'(ninguno: se considera hecha si hay commits)'}"
+
+  archivos="$ARCHIVOS"
+  if [ -z "$archivos" ]; then
+    archivos="$(descubrir_archivos "$tarea" | tr '\n' ' ')"
+    echo "   archivos autodetectados: ${archivos:-(ninguno)}"
+  fi
+
+  for i in $(seq 1 "$MAX"); do
+    ahora=$(date +%s); transcurrido=$(( (ahora - inicio) / 60 ))
+    if [ "$transcurrido" -ge "$MINUTOS" ]; then
+      echo "   presupuesto de $MINUTOS min agotado en la iteración $i."
+      return 1
+    fi
+
+    local prompt="$tarea"
+    if [ -n "$fallo" ]; then
+      prompt="$prompt
+
+La iteración anterior NO cumplió el criterio. Esta es la salida real:
+$fallo
+
+Corrige la causa raíz. No comentes ni desactives comprobaciones para que pasen."
+    fi
+
+    antes="$(git rev-parse HEAD)"
+    cmd=("$AIDER" --yes-always --no-suggest-shell-commands --no-stream -m "$prompt")
+    [ -n "$MODELO" ] && cmd+=(--model "$MODELO")
+    [ -n "$archivos" ] && read -r -a _a <<<"$archivos" && cmd+=("${_a[@]}")
+    [ -n "$EXTRA" ] && read -r -a _e <<<"$EXTRA" && cmd+=("${_e[@]}")
+
+    echo "   [$i/$MAX] aider..."
+    if [ "$SECO" -eq 1 ]; then
+      printf '        [seco] %q ' "${cmd[@]}"; echo
+    else
+      "${cmd[@]}" >>"$LOG" 2>&1
+    fi
+
+    despues="$(git rev-parse HEAD)"
+    if [ "$antes" = "$despues" ] && [ "$SECO" -eq 0 ]; then
+      echo "        sin commits: el modelo no aportó cambios. Corto."
+      return 2
+    fi
+
+    if [ -z "$criterio" ]; then
+      [ "$SECO" -eq 0 ] && { echo "        hecha (sin criterio definido)."; return 0; }
+    else
+      test_out="$(bash -c "$criterio" 2>&1)"; test_code=$?
+      echo "$test_out" >>"$LOG"
+      if [ "$test_code" -eq 0 ]; then
+        echo "        criterio cumplido en la iteración $i."
+        return 0
+      fi
+      fallo="$(echo "$test_out" | tail -60)"
+      echo "        criterio falla (exit $test_code)."
+    fi
+  done
+  return 1
+}
+
+if [ -n "$TAREAS_FILE" ]; then
+  mapfile -t COLA < <(leer_tareas "$TAREAS_FILE") || exit 64
+  [ "${#COLA[@]}" -eq 0 ] && { echo "Sin tareas '- [ ]' en $TAREAS_FILE" >&2; exit 64; }
+else
+  TAREA="$(echo "$TAREA" | sed 's/^ *//; s/ *$//')"
+  [ -z "$TAREA" ] && { echo "Falta la tarea. Usa -h." >&2; exit 64; }
+  COLA=("$TAREA")
+fi
+
+echo "== bucle ==  rama: $(git rev-parse --abbrev-ref HEAD)  max: $MAX  presupuesto: ${MINUTOS}m/tarea"
+echo "log: $LOG"
+echo
+
+FALLOS=0; HECHAS=0; N=0
+for t in "${COLA[@]}"; do
+  N=$((N+1))
+  echo "--- $N/${#COLA[@]} ---"
+  if ejecutar_tarea "$t" "$CRITERIO"; then HECHAS=$((HECHAS+1)); else FALLOS=$((FALLOS+1)); fi
+  echo
+done
+
+echo "== resumen =="
+echo "hechas: $HECHAS   fallidas: $FALLOS"
+git log --oneline -n 12 | sed 's/^/  /'
+echo "log: $LOG"
+[ "$FALLOS" -eq 0 ] && exit 0 || exit 1

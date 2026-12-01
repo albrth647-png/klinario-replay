@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Puente mínimo entre Aider (que no habla MCP) y los servidores MCP ya instalados.
+
+Aider no tiene cliente MCP, pero sí tiene /run: este script abre el servidor
+MCP por stdio (JSON-RPC delimitado por líneas), ejecuta la llamada y devuelve
+el resultado en stdout. Sin dependencias: solo la biblioteca estándar.
+
+Uso:
+    ./bin/mcp list
+    ./bin/mcp tools <servidor>
+    ./bin/mcp call <servidor> <herramienta> ['{"arg": "valor"}']
+
+Dentro de Aider:
+    /run ./bin/mcp list
+    /run ./bin/mcp call longhand get_stats
+    /run ./bin/mcp call chrome-devtools-mcp take_snapshot
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import select
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+# Orden de búsqueda: gana el último que declare el mismo nombre.
+CONFIGS = [
+    Path.home() / ".mcp.json",
+    RAIZ / ".mcp.json",
+    RAIZ.parent / ".mcp.json",
+    Path("/root/.ecc/mcp-configs/mcp-servers.json"),
+]
+
+# Lanzadores que descargan paquetes en el primer uso. Este puente no los usa
+# salvo que se pida explícitamente: la regla del proyecto es no instalar nada.
+LANZADORES_DE_DESCARGA = {"npx", "uvx", "bunx", "pnpx", "dlx"}
+
+
+def es_local(spec: dict) -> bool:
+    comando = spec.get("command", "")
+    if Path(comando).name in LANZADORES_DE_DESCARGA:
+        return False
+    return shutil.which(comando) is not None
+
+
+def cargar_servidores() -> dict[str, dict]:
+    servidores: dict[str, dict] = {}
+    for cfg in CONFIGS:
+        try:
+            data = json.loads(cfg.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for nombre, spec in (data.get("mcpServers") or {}).items():
+            if "command" in spec:
+                servidores[nombre] = spec
+    return servidores
+
+
+class Servidor:
+    def __init__(self, spec: dict, timeout: float = 90.0):
+        env = dict(os.environ)
+        env.update({k: str(v) for k, v in (spec.get("env") or {}).items()})
+        self.timeout = timeout
+        self.proc = subprocess.Popen(
+            [spec["command"], *spec.get("args", [])],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=str(spec.get("cwd") or RAIZ),
+            env=env,
+            text=True,
+            bufsize=1,
+        )
+        self._id = 0
+
+    def _enviar(self, payload: dict) -> None:
+        assert self.proc.stdin
+        self.proc.stdin.write(json.dumps(payload) + "\n")
+        self.proc.stdin.flush()
+
+    def _leer(self) -> dict:
+        assert self.proc.stdout
+        deadline = time.time() + self.timeout
+        while True:
+            restante = deadline - time.time()
+            if restante <= 0:
+                raise TimeoutError("el servidor MCP no respondió a tiempo")
+            listo, _, _ = select.select([self.proc.stdout], [], [], restante)
+            if not listo:
+                continue
+            linea = self.proc.stdout.readline()
+            if not linea:
+                raise RuntimeError("el servidor MCP cerró la conexión")
+            linea = linea.strip()
+            if not linea:
+                continue
+            try:
+                return json.loads(linea)
+            except json.JSONDecodeError:
+                continue  # logs sueltos del servidor
+
+    def pedir(self, metodo: str, params: dict | None = None) -> dict:
+        self._id += 1
+        self._enviar({"jsonrpc": "2.0", "id": self._id, "method": metodo, "params": params or {}})
+        while True:
+            msg = self._leer()
+            if msg.get("id") == self._id:
+                if "error" in msg:
+                    raise RuntimeError(json.dumps(msg["error"], ensure_ascii=False))
+                return msg.get("result", {})
+
+    def iniciar(self) -> None:
+        self.pedir(
+            "initialize",
+            {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "klinario-mcp-bridge", "version": "1"},
+            },
+        )
+        self._enviar({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def cerrar(self) -> None:
+        try:
+            if self.proc.stdin:
+                self.proc.stdin.close()
+            self.proc.terminate()
+            self.proc.wait(timeout=3)
+        except Exception:
+            self.proc.kill()
+
+
+def salida(obj) -> None:
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+def main(argv: list[str]) -> int:
+    servidores = cargar_servidores()
+
+    if len(argv) < 2 or argv[1] in {"-h", "--help", "help"}:
+        print(__doc__.strip())
+        print("\nServidores ya instalados:")
+        for nombre, spec in servidores.items():
+            if es_local(spec):
+                print(f"  {nombre}: {spec['command']} {' '.join(spec.get('args', []))}")
+        return 0 if servidores else 1
+
+    orden = argv[1]
+    timeout = float(os.environ.get("MCP_TIMEOUT", "90"))
+
+    if orden == "list":
+        mostrar_todo = "--all" in argv
+        salida(
+            {
+                nombre: {
+                    "command": spec["command"],
+                    "args": spec.get("args", []),
+                    "instalado": es_local(spec),
+                    "description": spec.get("description", ""),
+                }
+                for nombre, spec in servidores.items()
+                if mostrar_todo or es_local(spec)
+            }
+        )
+        return 0
+
+    if len(argv) < 3:
+        print("Falta el nombre del servidor. Usa: ./bin/mcp list", file=sys.stderr)
+        return 2
+
+    nombre = argv[2]
+    if nombre not in servidores:
+        print(f"No hay servidor MCP '{nombre}'. Disponibles: {', '.join(servidores)}", file=sys.stderr)
+        return 2
+
+    spec = servidores[nombre]
+    if not es_local(spec) and os.environ.get("MCP_PERMITIR_DESCARGAS") != "1":
+        print(
+            f"'{nombre}' usa {spec['command']}, que descarga paquetes al arrancar.\n"
+            "No se ejecuta para no instalar nada. Si de verdad lo quieres:\n"
+            f"  MCP_PERMITIR_DESCARGAS=1 ./bin/mcp {orden} {nombre} ...",
+            file=sys.stderr,
+        )
+        return 3
+
+    srv = Servidor(spec, timeout=timeout)
+    try:
+        srv.iniciar()
+
+        if orden == "tools":
+            resultado = srv.pedir("tools/list")
+            salida(
+                [
+                    {"name": t["name"], "description": (t.get("description") or "")[:200]}
+                    for t in resultado.get("tools", [])
+                ]
+            )
+            return 0
+
+        if orden == "call":
+            if len(argv) < 4:
+                print("Falta la herramienta. Usa: ./bin/mcp tools <servidor>", file=sys.stderr)
+                return 2
+            herramienta = argv[3]
+            argumentos = json.loads(argv[4]) if len(argv) > 4 else {}
+            salida(srv.pedir("tools/call", {"name": herramienta, "arguments": argumentos}))
+            return 0
+
+        print(f"Orden desconocida: {orden}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"Error MCP: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        srv.cerrar()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

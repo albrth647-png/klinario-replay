@@ -388,3 +388,38 @@ export async function getMeta<T>(key: string): Promise<T | undefined> {
 export async function setMeta(key: string, value: unknown): Promise<void> {
   await tx('meta', 'readwrite', (s) => s.put(value, key));
 }
+
+/**
+ * Lee y, si procede, escribe una clave de `meta` en una sola transacción.
+ *
+ * IndexedDB serializa las transacciones `readwrite` del mismo store: dos
+ * pestañas no pueden leer el valor viejo y pisarse la una a la otra. Se
+ * resuelve al completar la transacción, no solo al responder el `get`.
+ */
+export async function actualizarMeta<T>(
+  key: string,
+  decidir: (actual: T | undefined) => { valor: T; escribir: boolean },
+): Promise<T> {
+  const database = await db();
+  return new Promise<T>((resolve, reject) => {
+    const transaction = database.transaction('meta', 'readwrite');
+    const store = transaction.objectStore('meta');
+    const request = store.get(key);
+    let resultado!: T;
+
+    request.onsuccess = () => {
+      try {
+        const decision = decidir(request.result as T | undefined);
+        resultado = decision.valor;
+        if (decision.escribir) store.put(decision.valor, key);
+      } catch (error) {
+        transaction.abort();
+        reject(error);
+      }
+    };
+    request.onerror = () => reject(request.error);
+    transaction.oncomplete = () => resolve(resultado);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}

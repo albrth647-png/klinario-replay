@@ -46,6 +46,29 @@ function devengoUsdt(id: string, txid: string, payer: string, usdt = 6): Evento 
   } as Evento;
 }
 
+function devengoDias(id: string, txid: string, payer: string, dias = 5): Evento {
+  return {
+    id,
+    ts: AHORA,
+    tipo: 'devengo',
+    codigo: CODIGO,
+    txid,
+    payer,
+    red: 'bep20',
+    plan: '3m',
+    moneda: 'dias',
+    dias,
+  } as Evento;
+}
+
+function txidDe(n: number): string {
+  return `0x${n.toString(16).padStart(64, '0')}`;
+}
+
+function payerDe(n: number): string {
+  return `0x${n.toString(16).padStart(40, '0')}`;
+}
+
 function libroLimpio(): { referidores: Referidor[]; ventas: Venta[]; eventos: Evento[] } {
   return {
     referidores: [referidor()],
@@ -167,6 +190,117 @@ describe('auditarLibro', () => {
     const encontrados = codigos(auditarLibro(libro));
     expect(encontrados).toContain('codigo_duplicado');
     expect(encontrados).toContain('codigo_invalido');
+  });
+
+  test('un pago sin consume se reporta y no rompe la auditoría', () => {
+    const libro = libroLimpio();
+    const pago = { ...(libro.eventos[2] as Evento) } as Record<string, unknown>;
+    delete pago.consume;
+    libro.eventos[2] = pago as unknown as Evento;
+
+    expect(() => auditarLibro(libro)).not.toThrow();
+    expect(codigos(auditarLibro(libro))).toEqual(['pago_sin_consume']);
+  });
+
+  test('un consume que no es lista se reporta y no rompe la auditoría', () => {
+    const libro = libroLimpio();
+    libro.eventos[2] = { ...(libro.eventos[2] as Evento), consume: 'ev-1' } as unknown as Evento;
+
+    expect(() => auditarLibro(libro)).not.toThrow();
+    expect(codigos(auditarLibro(libro))).toEqual(['pago_sin_consume']);
+  });
+
+  test('detecta un pago que consume el mismo devengo dos veces', () => {
+    const libro = libroLimpio();
+    libro.eventos[2] = { ...(libro.eventos[2] as Evento), consume: ['ev-1', 'ev-1'], usdt: 12 } as Evento;
+
+    expect(codigos(auditarLibro(libro))).toEqual(['pago_consume_duplicado']);
+  });
+
+  test('detecta un pago con consume vacío y usdt cero', () => {
+    const libro = libroLimpio();
+    libro.eventos[2] = { ...(libro.eventos[2] as Evento), consume: [], usdt: 0 } as Evento;
+
+    expect(codigos(auditarLibro(libro))).toEqual(['pago_usdt_invalido', 'pago_sin_consume']);
+  });
+
+  test('detecta un pago con usdt fraccionario', () => {
+    const libro = libroLimpio();
+    libro.eventos[2] = { ...(libro.eventos[2] as Evento), usdt: 6.5 } as Evento;
+
+    expect(codigos(auditarLibro(libro))).toEqual(['pago_usdt_invalido', 'pago_mal_cuadrado']);
+  });
+
+  test('un referidor sin dirección se reporta sin romper la auditoría', () => {
+    const libro = libroLimpio();
+    libro.referidores = [{ ...referidor(), direccion: undefined as unknown as string }];
+
+    expect(() => auditarLibro(libro)).not.toThrow();
+    expect(codigos(auditarLibro(libro))).toEqual(['direccion_invalida']);
+  });
+
+  test('el tope de prueba no cuenta días ya aplicados', () => {
+    const libro = libroLimpio();
+    libro.referidores = [referidor({ estado: 'prueba', modo: 'dias' })];
+    libro.ventas = [];
+    libro.eventos = [];
+
+    for (let i = 0; i < 11; i += 1) {
+      const txid = txidDe(i + 1);
+      const payer = payerDe(i + 1);
+      libro.ventas.push(venta(txid, payer));
+      libro.eventos.push(devengoDias(`ev-d${i}`, txid, payer, 5));
+      libro.eventos.push({ id: `ev-v${i}`, ts: AHORA, tipo: 'vesting', ref: `ev-d${i}` });
+      libro.eventos.push({
+        id: `ev-a${i}`,
+        ts: AHORA,
+        tipo: 'aplicado',
+        codigo: CODIGO,
+        pid: `pid-${i}`,
+        dias: 5,
+        ref: `ev-d${i}`,
+      });
+    }
+
+    expect(codigos(auditarLibro(libro))).not.toContain('tope_prueba');
+  });
+
+  test('el cupo anual no cuenta devengos anulados', () => {
+    const libro = libroLimpio();
+    libro.referidores = [referidor({ modo: 'dias' })];
+    libro.ventas = [];
+    libro.eventos = [];
+
+    for (let i = 0; i < 10; i += 1) {
+      const txid = txidDe(i + 1);
+      const payer = payerDe(i + 1);
+      libro.ventas.push(venta(txid, payer));
+      libro.eventos.push(devengoDias(`ev-d${i}`, txid, payer, 30));
+      libro.eventos.push({ id: `ev-x${i}`, ts: AHORA, tipo: 'anulado', ref: `ev-d${i}`, motivo: 'fraude' });
+    }
+
+    expect(codigos(auditarLibro(libro))).not.toContain('cupo_anual');
+  });
+
+  test('el tope de prueba no cuenta devengos anulados ni expirados', () => {
+    const libro = libroLimpio();
+    libro.referidores = [referidor({ estado: 'prueba', modo: 'dias' })];
+    libro.ventas = [];
+    libro.eventos = [];
+
+    for (let i = 0; i < 10; i += 1) {
+      const txid = txidDe(i + 1);
+      const payer = payerDe(i + 1);
+      libro.ventas.push(venta(txid, payer));
+      libro.eventos.push(devengoDias(`ev-d${i}`, txid, payer, 30));
+      libro.eventos.push(
+        i % 2 === 0
+          ? ({ id: `ev-x${i}`, ts: AHORA, tipo: 'anulado', ref: `ev-d${i}`, motivo: 'fraude' } as Evento)
+          : ({ id: `ev-x${i}`, ts: AHORA, tipo: 'expiracion', ref: `ev-d${i}` } as Evento),
+      );
+    }
+
+    expect(codigos(auditarLibro(libro))).not.toContain('tope_prueba');
   });
 });
 

@@ -115,6 +115,20 @@ describe('atribucion first-touch', () => {
     expect(await atribuirManual(otro, AHORA)).toMatchObject({ codigo: codigoValido(), via: 'enlace' });
   });
 
+  test('dos pestañas que llegan a la vez no se pisan', async () => {
+    const primero = generarOtro();
+    const segundo = codigoValido();
+
+    const [a, b] = await Promise.all([
+      atribuirDesdeEnlace(`https://x.app/?ref=${primero}`, AHORA),
+      atribuirDesdeEnlace(`https://x.app/?ref=${segundo}`, AHORA),
+    ]);
+
+    expect(a?.codigo).toBe(primero);
+    expect(b?.codigo).toBe(primero);
+    expect((await leerAtribucion(AHORA))?.codigo).toBe(primero);
+  });
+
   test('una atribucion guardada con basura se ignora', async () => {
     await setMeta(CLAVE_ATRIBUCION, { codigo: 'KL-BXV1YM-N', ts: 'ayer' });
     expect(await leerAtribucion(AHORA)).toBeNull();

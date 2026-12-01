@@ -61,6 +61,8 @@ import { createApp } from '../src/app/orchestrator';
 describe('composition root', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    piezas.atribuir?.mockResolvedValue(undefined);
     vi.clearAllMocks();
     for (const clave of Object.keys(piezas.creadas)) delete piezas.creadas[clave];
   });
@@ -87,13 +89,18 @@ describe('composition root', () => {
     expect(piezas.iniciarIdioma).toHaveBeenCalledWith('http://localhost/?lang=en&e2e=1');
   });
 
-  test('la atribución del referido no bloquea el arranque', async () => {
+  test('la atribución del referido no bloquea el arranque y avisa si falla', async () => {
     vi.stubGlobal('location', { href: 'http://localhost/?ref=ABC' });
     piezas.atribuir!.mockRejectedValue(new Error('sin IndexedDB'));
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     await expect(createApp()).resolves.toBeUndefined();
 
     expect(piezas.atribuir).toHaveBeenCalledWith('http://localhost/?ref=ABC', expect.any(Number));
+    expect(aviso).toHaveBeenCalledWith(
+      expect.stringContaining('atribución del referido'),
+      expect.any(Error),
+    );
   });
 
   test('la API de prueba lee los objetos vivos del gráfico y del almacén', async () => {

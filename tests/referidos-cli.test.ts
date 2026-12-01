@@ -1,11 +1,12 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createCipheriv, generateKeyPairSync, randomBytes, scryptSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 
+import { toBase64Url } from '../src/license/base64url.ts';
 import { generar } from '../src/referidos/codigo.ts';
 
 const GUION = join(process.cwd(), 'tools', 'referidos.mjs');
@@ -44,6 +45,16 @@ function alta(modo: 'dias' | 'usdt' = 'usdt'): string {
   const m = r.salida.match(/KL-[0-9A-Z]{6}-[0-9A-Z]/);
   expect(m).not.toBeNull();
   return m?.[0] as string;
+}
+
+function respaldoCon(piezas: Record<string, unknown>): string {
+  const claro = JSON.stringify({ v: 1, creado: 1_800_000_000, piezas });
+  const sal = randomBytes(16);
+  const iv = randomBytes(12);
+  const llave = scryptSync('clave-de-prueba-larga', sal, 32);
+  const cifrador = createCipheriv('aes-256-gcm', llave, iv);
+  const cifrado = Buffer.concat([cifrador.update(claro, 'utf8'), cifrador.final()]);
+  return `KLRB1.${toBase64Url(sal)}.${toBase64Url(iv)}.${toBase64Url(Buffer.concat([cifrado, cifrador.getAuthTag()]))}\n`;
 }
 
 // Cada prueba arranca el CLI varias veces (~0,5 s por proceso): con la máquina
@@ -181,6 +192,9 @@ describe('CLI de referidos', { timeout: 60_000 }, () => {
     const codigo = alta();
     cli(['venta', TX1, '3m', PAYER1]);
     cli(['atribuir', TX1, codigo]);
+    mkdirSync(join(dir, 'pagos'), { recursive: true });
+    const lote = '{"codigo":"KL-BXV1YM-N","usdt":12}\n';
+    writeFileSync(join(dir, 'pagos', '2026-11-29.jsonl'), lote);
 
     const respaldo = join(dir, 'respaldo.klr');
     expect(cli(['respaldar', '--clave', 'clave-de-prueba-larga', '--salida', respaldo]).codigo).toBe(0);
@@ -196,12 +210,64 @@ describe('CLI de referidos', { timeout: 60_000 }, () => {
     expect(readFileSync(join(destino, 'eventos.jsonl'), 'utf8')).toBe(
       readFileSync(join(dir, 'eventos.jsonl'), 'utf8'),
     );
+    expect(readFileSync(join(destino, 'pagos', '2026-11-29.jsonl'), 'utf8')).toBe(lote);
 
     const mala = spawnSync(process.execPath, [GUION, 'restaurar', respaldo, '--clave', 'otra-clave-larga', '--dir', destino], {
       encoding: 'utf8',
     });
     expect(mala.status).not.toBe(0);
     expect(`${mala.stdout}${mala.stderr}`).toContain('clave_incorrecta');
+  });
+
+  test('restaurar rechaza una pieza fuera de la lista blanca', () => {
+    const destino = mkdtempSync(join(BASE, 'restaurado-'));
+    const sub = join(destino, 'sub');
+    mkdirSync(sub, { recursive: true });
+    const respaldo = join(destino, 'malicioso.klr');
+    writeFileSync(respaldo, respaldoCon({ '../escaped.txt': 'pwned' }));
+
+    const r = spawnSync(
+      process.execPath,
+      [GUION, 'restaurar', respaldo, '--clave', 'clave-de-prueba-larga', '--dir', sub],
+      { encoding: 'utf8' },
+    );
+
+    expect(r.status).not.toBe(0);
+    expect(`${r.stdout}${r.stderr}`).toContain('pieza_desconocida');
+    expect(existsSync(join(destino, 'escaped.txt'))).toBe(false);
+  });
+
+  test('restaurar rechaza un lote de pago con traversal', () => {
+    const destino = mkdtempSync(join(BASE, 'restaurado-'));
+    const sub = join(destino, 'sub');
+    mkdirSync(sub, { recursive: true });
+    const respaldo = join(destino, 'malicioso.klr');
+    writeFileSync(respaldo, respaldoCon({ 'pagos/../escaped.jsonl': 'pwned' }));
+
+    const r = spawnSync(
+      process.execPath,
+      [GUION, 'restaurar', respaldo, '--clave', 'clave-de-prueba-larga', '--dir', sub],
+      { encoding: 'utf8' },
+    );
+
+    expect(r.status).not.toBe(0);
+    expect(`${r.stdout}${r.stderr}`).toContain('pieza_desconocida');
+    expect(existsSync(join(destino, 'escaped.jsonl'))).toBe(false);
+  });
+
+  test('restaurar rechaza una pieza que no es texto', () => {
+    const destino = mkdtempSync(join(BASE, 'restaurado-'));
+    const respaldo = join(destino, 'malicioso.klr');
+    writeFileSync(respaldo, respaldoCon({ 'eventos.jsonl': { no: 'texto' } }));
+
+    const r = spawnSync(
+      process.execPath,
+      [GUION, 'restaurar', respaldo, '--clave', 'clave-de-prueba-larga', '--dir', destino],
+      { encoding: 'utf8' },
+    );
+
+    expect(r.status).not.toBe(0);
+    expect(`${r.stdout}${r.stderr}`).toContain('pieza_invalida');
   });
 
   test('el snapshot firmado verifica, y se rechaza si se toca', () => {
@@ -295,5 +361,127 @@ describe('CLI de referidos', { timeout: 60_000 }, () => {
     const r = cli(['pagar']);
     expect(r.codigo).toBe(0);
     expect(existsSync(join(dir, 'pagos')) ? readdirSync(join(dir, 'pagos')) : []).toHaveLength(0);
+  });
+
+  test('confirmar-pago no paga mientras la dirección está congelada', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['venta', TX2, '3m', PAYER2]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['atribuir', TX2, codigo]);
+    expect(cli(['direccion', codigo, DIRECCION]).codigo).toBe(0);
+    expect(cli(['vestir', codigo]).codigo).toBe(0);
+
+    const nueva = `0x${'e'.repeat(40)}`;
+    expect(cli(['direccion', codigo, nueva]).codigo).toBe(0);
+
+    const lote = cli(['pagar']);
+    expect(lote.salida).toContain('direccion_congelada');
+    expect(existsSync(join(dir, 'pagos')) ? readdirSync(join(dir, 'pagos')) : []).toHaveLength(0);
+
+    const pago = cli(['confirmar-pago', codigo, '--txid', TXPAGO]);
+    expect(pago.codigo).not.toBe(0);
+    expect(pago.salida).toContain('direccion_congelada');
+    expect(lineas('eventos.jsonl').filter((l) => JSON.parse(l).tipo === 'pago')).toHaveLength(0);
+
+    const refs = lineas('referidores.jsonl').map((l) => JSON.parse(l));
+    refs[0].cambio_direccion = Math.floor(Date.now() / 1000) - 31 * 86_400;
+    writeFileSync(join(dir, 'referidores.jsonl'), refs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+
+    expect(cli(['confirmar-pago', codigo, '--txid', TXPAGO]).codigo).toBe(0);
+    const final = JSON.parse(readFileSync(join(dir, 'saldos.json'), 'utf8'));
+    expect(final.saldos[codigo].pagado_usdt).toBe(12);
+  });
+
+  test('confirmar-pago no paga sin dirección de cobro', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['venta', TX2, '3m', PAYER2]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['atribuir', TX2, codigo]);
+    expect(cli(['vestir', codigo]).codigo).toBe(0);
+
+    const pago = cli(['confirmar-pago', codigo, '--txid', TXPAGO]);
+    expect(pago.codigo).not.toBe(0);
+    expect(pago.salida).toContain('sin_direccion');
+    expect(lineas('eventos.jsonl').filter((l) => JSON.parse(l).tipo === 'pago')).toHaveLength(0);
+  });
+
+  test('un pago con consume corrupto no permite un segundo pago', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '12m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['direccion', codigo, DIRECCION]);
+    cli(['vestir', codigo]);
+    expect(cli(['confirmar-pago', codigo, '--txid', TXPAGO]).codigo).toBe(0);
+
+    const eventos = lineas('eventos.jsonl').map((l) => JSON.parse(l));
+    const pago = eventos.find((e) => e.tipo === 'pago');
+    delete pago.consume;
+    writeFileSync(join(dir, 'eventos.jsonl'), eventos.map((e) => JSON.stringify(e)).join('\n') + '\n');
+
+    const saldos = cli(['saldos']);
+    expect(saldos.codigo).not.toBe(0);
+    expect(saldos.salida).toContain('libro_invalido');
+
+    const lote = cli(['pagar']);
+    expect(lote.codigo).not.toBe(0);
+    expect(lote.salida).toContain('libro_invalido');
+
+    const segundo = cli(['confirmar-pago', codigo, '--txid', TX2]);
+    expect(segundo.codigo).not.toBe(0);
+    expect(segundo.salida).toContain('libro_invalido');
+    expect(lineas('eventos.jsonl').filter((l) => JSON.parse(l).tipo === 'pago')).toHaveLength(1);
+  });
+
+  test('confirmar-pago rechaza un referidor sin dirección', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '12m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['vestir', codigo]);
+
+    const refs = lineas('referidores.jsonl').map((l) => JSON.parse(l));
+    delete refs[0].direccion;
+    writeFileSync(join(dir, 'referidores.jsonl'), refs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+
+    const pago = cli(['confirmar-pago', codigo, '--txid', TXPAGO]);
+    expect(pago.codigo).not.toBe(0);
+    expect(pago.salida).toContain('sin_direccion');
+    expect(lineas('eventos.jsonl').filter((l) => JSON.parse(l).tipo === 'pago')).toHaveLength(0);
+  });
+
+  test('confirmar-pago rechaza una dirección en blanco', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '12m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['vestir', codigo]);
+
+    const refs = lineas('referidores.jsonl').map((l) => JSON.parse(l));
+    refs[0].direccion = '   ';
+    writeFileSync(join(dir, 'referidores.jsonl'), refs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+
+    const pago = cli(['confirmar-pago', codigo, '--txid', TXPAGO]);
+    expect(pago.codigo).not.toBe(0);
+    expect(pago.salida).toContain('sin_direccion');
+    expect(lineas('eventos.jsonl').filter((l) => JSON.parse(l).tipo === 'pago')).toHaveLength(0);
+  });
+
+  test('confirmar-pago rechaza un cambio_direccion inválido', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '12m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['direccion', codigo, DIRECCION]);
+    cli(['vestir', codigo]);
+
+    for (const valor of [null, -1]) {
+      const refs = lineas('referidores.jsonl').map((l) => JSON.parse(l));
+      refs[0].cambio_direccion = valor;
+      writeFileSync(join(dir, 'referidores.jsonl'), refs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+
+      const pago = cli(['confirmar-pago', codigo, '--txid', TXPAGO]);
+      expect(pago.codigo).not.toBe(0);
+      expect(pago.salida).toContain('datos_invalidos');
+      expect(lineas('eventos.jsonl').filter((l) => JSON.parse(l).tipo === 'pago')).toHaveLength(0);
+    }
   });
 });
