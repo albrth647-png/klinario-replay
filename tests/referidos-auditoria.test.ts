@@ -98,6 +98,12 @@ describe('auditarLibro', () => {
     expect(auditarLibro(libroLimpio())).toEqual([]);
   });
 
+  test('detecta un devengo sin referidor aunque no haya referidores', () => {
+    const libro = libroLimpio();
+    libro.referidores = [];
+    expect(codigos(auditarLibro(libro))).toContain('devengo_sin_referidor');
+  });
+
   test('detecta un devengo sin venta registrada', () => {
     const libro = libroLimpio();
     libro.ventas = [];
@@ -348,6 +354,52 @@ describe('snapshot', () => {
   test('un vesting que apunta fuera del snapshot se rechaza', () => {
     const s = snapshotDe(CODIGO, libroConDosCodigos(), AHORA);
     s.eventos.push({ id: 'ev-y', ts: AHORA, tipo: 'vesting', ref: 'ev-inexistente' });
+    expect(verificarSnapshot(s)).toEqual({ ok: false, motivo: 'ref_ajena' });
+  });
+
+  test('un aplicado que apunta fuera del snapshot se rechaza', () => {
+    const s = snapshotDe(CODIGO, libroConDosCodigos(), AHORA);
+    s.eventos.push({
+      id: 'ev-z',
+      ts: AHORA,
+      tipo: 'aplicado',
+      codigo: CODIGO,
+      pid: 'klr-1',
+      dias: 1,
+      ref: 'ev-inexistente',
+    } as Evento);
+    expect(verificarSnapshot(s)).toEqual({ ok: false, motivo: 'ref_ajena' });
+  });
+
+  test('un pago que consume un devengo ajeno se rechaza', () => {
+    const s = snapshotDe(CODIGO, libroConDosCodigos(), AHORA);
+    s.eventos.push({
+      id: 'ev-w',
+      ts: AHORA,
+      tipo: 'pago',
+      codigo: CODIGO,
+      usdt: 6,
+      consume: ['ev-inexistente'],
+      txid_salida: `0x${'c'.repeat(64)}`,
+      lote: '2026-11',
+      red: 'bep20',
+    } as Evento);
+    expect(verificarSnapshot(s)).toEqual({ ok: false, motivo: 'ref_ajena' });
+  });
+
+  test('un pago con consume que no es lista se rechaza', () => {
+    const s = snapshotDe(CODIGO, libroConDosCodigos(), AHORA);
+    s.eventos.push({
+      id: 'ev-w2',
+      ts: AHORA,
+      tipo: 'pago',
+      codigo: CODIGO,
+      usdt: 6,
+      consume: 'ev-1' as unknown as string[],
+      txid_salida: `0x${'c'.repeat(64)}`,
+      lote: '2026-11',
+      red: 'bep20',
+    } as Evento);
     expect(verificarSnapshot(s)).toEqual({ ok: false, motivo: 'ref_ajena' });
   });
 });

@@ -64,8 +64,19 @@ export function verificarSnapshot(snapshot: Snapshot): RevisionSnapshot {
     if (evento.tipo === 'devengo') ids.add(evento.id);
   }
   for (const evento of snapshot.eventos) {
-    if (evento.tipo === 'vesting' || evento.tipo === 'anulado' || evento.tipo === 'expiracion') {
+    if (
+      evento.tipo === 'vesting' ||
+      evento.tipo === 'anulado' ||
+      evento.tipo === 'expiracion' ||
+      evento.tipo === 'aplicado'
+    ) {
       if (!ids.has(evento.ref)) return { ok: false, motivo: 'ref_ajena' };
+    }
+    if (evento.tipo === 'pago') {
+      if (!Array.isArray(evento.consume)) return { ok: false, motivo: 'ref_ajena' };
+      for (const id of evento.consume) {
+        if (!ids.has(id)) return { ok: false, motivo: 'ref_ajena' };
+      }
     }
   }
 

@@ -140,7 +140,7 @@ export function auditarLibro(args: {
     payers.add(evento.payer);
 
     if (!ventasPorTxid.has(evento.txid)) anotar('devengo_sin_venta', evento.txid);
-    if (codigos.size > 0 && !codigos.has(evento.codigo)) anotar('devengo_sin_referidor', evento.codigo);
+    if (!codigos.has(evento.codigo)) anotar('devengo_sin_referidor', evento.codigo);
 
     if (evento.moneda === 'usdt' && evento.usdt !== comisionUsdt(evento.plan)) {
       anotar('comision_incorrecta', `${evento.id}: ${evento.usdt} != ${comisionUsdt(evento.plan)}`);
