@@ -78,6 +78,7 @@ export async function compartir(args: {
       return 'compartido';
     } catch (error) {
       if (esCancelacion(error)) return 'cancelado';
+      console.warn('No se pudo usar @capacitor/share; se intenta el resto:', error);
       // Si el plugin falla, se intenta el resto: peor es no poder compartir.
     }
   }

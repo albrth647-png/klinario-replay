@@ -48,9 +48,13 @@ export function leerEnlace(entrada: string): Enlace {
   try {
     parametros = new URL(texto).searchParams;
   } catch {
-    // No es absoluta: sirve que venga solo `?ref=…`.
+    // No es absoluta: sirve que venga solo `?ref=…` o `ref=…`.
     const indice = texto.indexOf('?');
-    if (indice >= 0) parametros = new URLSearchParams(texto.slice(indice + 1));
+    if (indice >= 0) {
+      parametros = new URLSearchParams(texto.slice(indice + 1));
+    } else if (texto.includes('=')) {
+      parametros = new URLSearchParams(texto);
+    }
   }
   if (parametros === null) return {};
 
