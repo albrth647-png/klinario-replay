@@ -72,20 +72,6 @@ export function auditarLibro(args: {
       : evento,
   );
 
-  // El tope de prueba es de días pendientes, no de días históricos. Se mira el
-  // máximo que llegó a haber en el libro, igual que hace el runtime al devengar.
-  const pendienteMaximo = new Map<string, number>();
-  for (let i = 0; i < eventosReconstruibles.length; i += 1) {
-    const pendiente = new Map<string, number>();
-    for (const devengo of estadosDevengos(eventosReconstruibles.slice(0, i + 1)).values()) {
-      if (devengo.moneda !== 'dias' || devengo.estado !== 'pendiente') continue;
-      pendiente.set(devengo.codigo, (pendiente.get(devengo.codigo) ?? 0) + devengo.cantidad);
-    }
-    for (const [codigo, dias] of pendiente) {
-      pendienteMaximo.set(codigo, Math.max(pendienteMaximo.get(codigo) ?? 0, dias));
-    }
-  }
-
   const codigos = new Set<string>();
   for (const referidor of args.referidores) {
     const revision = validar(referidor.codigo);
@@ -209,18 +195,14 @@ export function auditarLibro(args: {
     const propios = args.eventos.filter(
       (evento) => evento.tipo === 'devengo' && evento.codigo === referidor.codigo,
     );
-    if (referidor.estado === 'prueba') {
-      const pendiente = pendienteMaximo.get(referidor.codigo) ?? 0;
-      if (pendiente > TOPE_PRUEBA) anotar('tope_prueba', `${referidor.codigo}: ${pendiente} > ${TOPE_PRUEBA}`);
-      continue;
-    }
+    const tope = referidor.estado === 'prueba' ? TOPE_PRUEBA : TOPE_ANIO;
     const anios = new Set<number>();
     for (const evento of propios) {
       if (evento.tipo === 'devengo' && evento.moneda === 'dias') anios.add(anioUtc(evento.ts));
     }
     for (const anio of anios) {
       const dias = diasDevengadosEnAnio(eventosReconstruibles, referidor.codigo, anio);
-      if (dias > TOPE_ANIO) anotar('cupo_anual', `${referidor.codigo}: ${dias} días en ${anio}`);
+      if (dias > tope) anotar(referidor.estado === 'prueba' ? 'tope_prueba' : 'cupo_anual', `${referidor.codigo}: ${dias} días en ${anio}`);
     }
   }
 

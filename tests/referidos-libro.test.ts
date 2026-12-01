@@ -165,16 +165,16 @@ describe('libro de referidos', () => {
       const primero = calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '1m', eventos: [], ts: AHORA });
       expect(primero).toEqual({ ok: true, moneda: 'dias', dias: 5 });
 
-      const lleno = { ...saldoVacio(ref.codigo), pendiente_dias: 45 };
-      expect(calcularDevengo({ referidor: ref, saldo: lleno, plan: '1m', eventos: [], ts: AHORA })).toEqual({
+      const llenos: Evento[] = [devengoDias('ev-1', 45)];
+      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '1m', eventos: llenos, ts: AHORA })).toEqual({
         ok: false,
         motivo: 'tope',
       });
 
-      // El tope es 45: con 42 pendientes solo caben 3, no se desperdician
+      // El tope es 45: con 42 devengados solo caben 3, no se desperdician
       // ni se supera el cupo. El rechazo solo ocurre cuando no cabe nada.
-      const casi = { ...saldoVacio(ref.codigo), pendiente_dias: 42 };
-      expect(calcularDevengo({ referidor: ref, saldo: casi, plan: '1m', eventos: [], ts: AHORA })).toEqual({
+      const casi: Evento[] = [devengoDias('ev-1', 42)];
+      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '1m', eventos: casi, ts: AHORA })).toEqual({
         ok: true,
         moneda: 'dias',
         dias: 3,

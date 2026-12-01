@@ -245,7 +245,7 @@ describe('auditarLibro', () => {
     expect(codigos(auditarLibro(libro))).toEqual(['direccion_invalida']);
   });
 
-  test('el tope de prueba no cuenta días ya aplicados', () => {
+  test('el tope de prueba cuenta días ya aplicados (tope anual)', () => {
     const libro = libroLimpio();
     libro.referidores = [referidor({ estado: 'prueba', modo: 'dias' })];
     libro.ventas = [];
@@ -268,7 +268,7 @@ describe('auditarLibro', () => {
       });
     }
 
-    expect(codigos(auditarLibro(libro))).not.toContain('tope_prueba');
+    expect(codigos(auditarLibro(libro))).toContain('tope_prueba');
   });
 
   test('el cupo anual no cuenta devengos anulados', () => {

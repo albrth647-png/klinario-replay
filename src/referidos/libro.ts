@@ -22,7 +22,7 @@ export type Moneda = 'dias' | 'usdt';
 export const DIAS_PRUEBA = 5;
 export const DIAS_PAGO = 30;
 
-/** Topes aprobados: 45 pendientes en prueba y 90 al año de pago. */
+/** Topes aprobados: 45 al año en prueba y 90 al año de pago. */
 export const TOPE_PRUEBA = 45;
 export const TOPE_ANIO = 90;
 
@@ -327,6 +327,7 @@ export function calcularDevengo(args: {
   ts: number;
 }): DecisionDevengo {
   const { referidor, saldo, plan, eventos, ts } = args;
+  void saldo;
 
   if (referidor.estado === 'suspendido') return { ok: false, motivo: 'suspendido' };
 
@@ -337,9 +338,8 @@ export function calcularDevengo(args: {
   }
 
   const dePago = referidor.estado === 'pago';
-  const cupo = dePago
-    ? TOPE_ANIO - diasDevengadosEnAnio(eventos, referidor.codigo, anioUtc(ts))
-    : TOPE_PRUEBA - (saldo?.pendiente_dias ?? 0);
+  const tope = dePago ? TOPE_ANIO : TOPE_PRUEBA;
+  const cupo = tope - diasDevengadosEnAnio(eventos, referidor.codigo, anioUtc(ts));
 
   if (cupo <= 0) return { ok: false, motivo: 'tope' };
 
