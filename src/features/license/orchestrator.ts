@@ -34,9 +34,8 @@ export function crearLicencia(ctx: Dep): LicenseApi {
   }
 
   function montar(): void {
-    // Tras pagar o importar un .lic, el diálogo avisa y se repinta el derecho
-    // sin recargar. La API de test solo se publica con ?e2e=1 o en desarrollo.
-    window.addEventListener('klinario:licencia', () => void refrescarDerecho(ctx));
+    // Sin listener global: el diálogo recibe `refrescarDerecho` como callback
+    // al abrirse (ver `abrir`). Un solo canal, tipado y sin `window`.
   }
 
   return {
@@ -45,7 +44,7 @@ export function crearLicencia(ctx: Dep): LicenseApi {
     derecho: () => derechoVigente(ctx),
     estado: (): Promise<Entitlement> => leerEstado(),
     refrescar: () => refrescarDerecho(ctx),
-    abrir: () => abrirLicencia(),
+    abrir: () => abrirLicencia(() => void refrescarDerecho(ctx)),
     renderVista,
   };
 }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 vi.mock('../src/features/license/view', () => ({
   estadoLicencia: vi.fn(async () => ({ estado: 'lectura' })),
-  abrirLicencia: vi.fn(async () => null),
+  abrirLicencia: vi.fn(async (_onCambio?: () => void) => null),
 }));
 
 import type { Entitlement } from '../src/license/entitlement';
@@ -74,15 +74,20 @@ describe('licencia', () => {
     expect(vista.estadoLicencia).not.toHaveBeenCalled();
   });
 
-  test('el evento de licencia relee el derecho y emite license:changed', async () => {
+  test('abrir la licencia relee el derecho y emite license:changed', async () => {
     const ctx = ctxFalso();
     const hechos: Array<Entitlement | null> = [];
     ctx.bus.on('license:changed', (dato) => hechos.push(dato.derecho));
     vi.mocked(vista.estadoLicencia).mockResolvedValue(licencia('licencia', { expiresAt: 1_900_000_000 }));
+    // El mock de `abrirLicencia` invoca el callback que recibe, como haría la
+    // vista real tras un pago verificado.
+    vi.mocked(vista.abrirLicencia).mockImplementation(async (onCambio?: () => void) => {
+      onCambio?.();
+      return null;
+    });
     const lic = crearLicencia(() => ctx);
-    lic.montar();
 
-    entorno.doc.dispatch('klinario:licencia');
+    await lic.abrir();
 
     await vi.waitFor(() => expect(hechos).toHaveLength(1));
     expect(ctx.estado.get().derecho?.estado).toBe('licencia');
@@ -92,10 +97,13 @@ describe('licencia', () => {
     const ctx = ctxFalso();
     ctx.estado.set({ derecho: licencia('licencia', { expiresAt: 1_900_000_000 }) });
     vi.mocked(vista.estadoLicencia).mockRejectedValue(new Error('sin registro'));
+    vi.mocked(vista.abrirLicencia).mockImplementation(async (onCambio?: () => void) => {
+      onCambio?.();
+      return null;
+    });
     const lic = crearLicencia(() => ctx);
-    lic.montar();
 
-    entorno.doc.dispatch('klinario:licencia');
+    await lic.abrir();
 
     await vi.waitFor(() => expect(ctx.estado.get().derecho).toBeNull());
     expect(lic.derecho()).toBeNull();

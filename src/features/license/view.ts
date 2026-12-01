@@ -36,10 +36,12 @@ const CLAVE_PENDIENTE = 'licensePendiente';
 type Pendiente = { net: Net; txid: string; plan: PlanId };
 
 let dialogo: HTMLDialogElement | null = null;
-
-function avisarCambioLicencia(): void {
-  window.dispatchEvent(new Event('klinario:licencia'));
-}
+/**
+ * Callback que el orquestador pasa al abrir el diálogo. Se invoca tras
+ * cualquier cambio del derecho (pago, importación de `.lic`). Sustituye al
+ * evento global `klinario:licencia`: un solo canal, tipado y sin `window`.
+ */
+let onCambioActual: (() => void) | null = null;
 
 function formatearUnidades(valor: bigint, net: Net): string {
   const decimales = net === 'trc20' ? 6 : 18;
@@ -412,7 +414,7 @@ function asegurarDialogo(): HTMLDialogElement {
         plan,
         ahora,
       );
-      avisarCambioLicencia();
+      onCambioActual?.();
       await limpiarPendiente();
       await refrescarRecuperar();
 
@@ -541,7 +543,7 @@ function asegurarDialogo(): HTMLDialogElement {
     // Igual que en el flujo simple: avisar para que los gates y la vista
     // repinten, y dejar el último pago para poder copiar el comprobante.
     if (ok > 0) {
-      avisarCambioLicencia();
+      onCambioActual?.();
       ultimoPago = ultimoOk;
       comprobanteBtn.hidden = ultimoOk === null;
     }
@@ -583,7 +585,7 @@ function asegurarDialogo(): HTMLDialogElement {
         const { registro } = await cargarYAsegurar(ahora);
         const nuevo = aplicarToken(registro, payload, ahora);
         await guardarRegistro(nuevo);
-        avisarCambioLicencia();
+        onCambioActual?.();
         const r = resumenToken(payload);
         const equipo = r.portatil ? t('lp.portatil') : r.hwid;
         const pagos = tn('lp.pagoUno', 'lp.pagos', r.pagos);
@@ -611,7 +613,13 @@ function asegurarDialogo(): HTMLDialogElement {
   return d;
 }
 
-export async function abrirLicencia(): Promise<Entitlement | null> {
+/**
+ * Abre el diálogo de licencia. `onCambio` se invoca tras cualquier cambio del
+ * derecho (pago verificado, pago múltiple o `.lic` importado). El orquestador
+ * pasa aquí `refrescarDerecho`, así que no hace falta escuchar eventos globales.
+ */
+export async function abrirLicencia(onCambio?: () => void): Promise<Entitlement | null> {
+  onCambioActual = onCambio ?? null;
   const d = asegurarDialogo();
   const estado = d.querySelector('#licEstado') as HTMLElement;
   try {
