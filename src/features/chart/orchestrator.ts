@@ -270,7 +270,7 @@ export function crearChart(ctx: Dep): ChartApi {
     paper.setMarkPrice(last.close, last.time);
 
     paper.on<FillEvent>('fill', (event) => {
-      void journal.registrarFill(event.data);
+      void journal.registrarFill(event.data).catch(() => undefined);
     });
     paper.on<TradingPosition[]>('positions', (event) => {
       journal.sincronizarPosiciones(event.data);
@@ -286,7 +286,7 @@ export function crearChart(ctx: Dep): ChartApi {
       estadoVista = { ...estadoVista, ...cambios };
       if (guardadoPendiente) clearTimeout(guardadoPendiente);
       guardadoPendiente = setTimeout(() => {
-        void store.setMeta(claveEstadoGrafico(record.symbol), estadoVista);
+        void store.setMeta(claveEstadoGrafico(record.symbol), estadoVista).catch(() => undefined);
       }, 350);
     };
     chart.on('timeframeChange', (payload: unknown) => {
@@ -455,20 +455,20 @@ export function crearChart(ctx: Dep): ChartApi {
         barraPips = null;
         etiquetasPips = null;
         desconectarCaptura();
-        if (rehacerPorLicencia) void recargar();
+        if (rehacerPorLicencia) void recargar().catch(() => undefined);
         return;
       }
-      void conectarCaptura();
+      void conectarCaptura().catch(() => undefined);
       // Un desbloqueo en caliente entra por aquí: se rehace el chart con C4a.
       if (rehacerPorLicencia) {
         rehacerPorLicencia = false;
-        void recargar();
+        void recargar().catch(() => undefined);
       }
     });
     // La ficha cambió (sesión, zona horaria): se rehace el widget con el spec
     // nuevo. El diario solo emite el hecho; no conoce al gráfico.
     bus.on('instrument:changed', () => {
-      void recargar();
+      void recargar().catch(() => undefined);
     });
     dom.replay.addEventListener('click', () => replayDesdeVisible());
   }
