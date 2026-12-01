@@ -177,7 +177,9 @@ Corrige la causa raíz. No comentes ni desactives comprobaciones para que pasen.
 
     echo "   [$i/$MAX] aider..."
     if [ "$SECO" -eq 1 ]; then
-      printf '        [seco] %q ' "${cmd[@]}"; echo
+      printf '        [seco] '
+      printf '%q ' "${cmd[@]}"
+      echo
     else
       "${cmd[@]}" >>"$LOG" 2>&1
     fi
@@ -190,6 +192,10 @@ Corrige la causa raíz. No comentes ni desactives comprobaciones para que pasen.
 
     if [ -z "$criterio" ]; then
       [ "$SECO" -eq 0 ] && { echo "        hecha (sin criterio definido)."; return 0; }
+    elif [ "$SECO" -eq 1 ]; then
+      # En seco no se ejecuta el criterio: puede tardar minutos (npm run check).
+      echo "        [seco] criterio: $criterio"
+      return 0
     else
       test_out="$(bash -c "$criterio" 2>&1)"; test_code=$?
       echo "$test_out" >>"$LOG"
