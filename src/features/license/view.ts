@@ -14,7 +14,7 @@ import { validar as validarCodigo } from '../../referidos/codigo';
 import { comprobantePago } from '../../referidos/comprobante';
 import { compartir } from '../../referidos/compartir';
 import { construirEnlace, leerEnlace, mensajeCompartir } from '../../referidos/enlace';
-import { verificarPago } from '../../license/chain';
+import { verificarPago, ChainError } from '../../license/chain';
 import { DIRECCIONES } from '../../license/config';
 import {
   aplicarToken,
@@ -422,6 +422,12 @@ function asegurarDialogo(): HTMLDialogElement {
       await actualizarDatos();
     } catch (error) {
       if (abort === controlador) {
+        // Un TXID ya aplicado en este equipo no se va a recuperar nunca:
+        // limpiamos el pendiente para que «Recuperar compra» no quede atascado.
+        if (error instanceof ChainError && error.code === 'YA_USADO') {
+          await limpiarPendiente();
+          await refrescarRecuperar();
+        }
         msg.textContent = signal.aborted
           ? t('lp.cancelada')
           : error instanceof Error
@@ -476,11 +482,23 @@ function asegurarDialogo(): HTMLDialogElement {
     const plan = planSel.value as PlanId;
     const net = netSel.value as Net;
     const ahora = Math.floor(Date.now() / 1000);
+
+    // Cancelable: el botón «Cancelar» aborta la tanda como en el flujo simple.
+    const controlador = new AbortController();
+    abort?.abort();
+    abort = controlador;
+    const { signal } = controlador;
+    cancelar.hidden = false;
+    msg.textContent = t(net === 'trc20' ? 'lp.esperandoTrc' : 'lp.esperandoBep');
+
     let ok = 0;
     const errores: string[] = [];
+    let ultimoOk: { txid: string; plan: PlanId; net: Net; payer: string } | null = null;
     for (const txid of txids) {
+      if (signal.aborted) break;
       try {
-        const pago = await verificarTxid(txid, plan, net);
+        const pago = await verificarTxid(txid, plan, net, signal);
+        if (signal.aborted) break;
         await registrarPago(
           {
             txid: pago.txid,
@@ -493,12 +511,26 @@ function asegurarDialogo(): HTMLDialogElement {
           ahora,
         );
         ok += 1;
+        ultimoOk = { txid: pago.txid, plan, net, payer: pago.from };
       } catch (error) {
         errores.push(`${txid}: ${error instanceof Error ? error.message : 'error'}`);
       }
     }
+
+    // Igual que en el flujo simple: avisar para que los gates y la vista
+    // repinten, y dejar el último pago para poder copiar el comprobante.
+    if (ok > 0) {
+      avisarCambioLicencia();
+      ultimoPago = ultimoOk;
+      comprobanteBtn.hidden = ultimoOk === null;
+    }
+
     msg.textContent = t('lp.activados', { ok, total: txids.length }) +
         (errores.length ? ' ' + errores.join(' | ') : '');
+    if (abort === controlador) {
+      cancelar.hidden = true;
+      abort = null;
+    }
     await actualizarDatos();
   });
 
