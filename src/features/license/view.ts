@@ -13,6 +13,7 @@ import {
 import { validar as validarCodigo } from '../../referidos/codigo';
 import { comprobantePago } from '../../referidos/comprobante';
 import { compartir } from '../../referidos/compartir';
+import { acumuladoDe, leerAcumulado, leerSnapshot } from '../../referidos/snapshot-archivo';
 import { construirEnlace, leerEnlace, mensajeCompartir } from '../../referidos/enlace';
 import { verificarPago, ChainError } from '../../license/chain';
 import { DIRECCIONES } from '../../license/config';
@@ -32,6 +33,8 @@ import type { Net, PlanId } from '../../license/types';
 import { fecha, t, tn, traducirDocumento } from '../../i18n/t.ts';
 
 const CLAVE_PENDIENTE = 'licensePendiente';
+/** Último acumulado verificado que cargó el referidor. */
+const CLAVE_ACUMULADO = 'referidosAcumulado';
 
 type Pendiente = { net: Net; txid: string; plan: PlanId };
 
@@ -143,6 +146,25 @@ function asegurarDialogo(): HTMLDialogElement {
             aria-describedby="licRefAyuda licRefMsg" />
         </label>
       </section>
+      <section class="spec" id="licComisiones">
+        <div>
+          <b data-i18n="rf.titulo">Comisiones por referidos</b>
+          <span id="licComUsdt" class="empty-note"></span>
+          <span id="licComDias" class="empty-note"></span>
+          <span id="licComVacio" class="empty-note" data-i18n="rf.sinAcumulado">Aún no hay acumulado cargado.</span>
+          <button id="licComCargar" class="ghost" type="button" data-i18n="rf.cargar">Cargar acumulado (.klrsnap)</button>
+        </div>
+        <div>
+          <b data-i18n="rf.cobrar">Cómo cobrar</b>
+          <p class="empty-note"><span data-i18n="rf.telegramAntes">Para cobrar tus comisiones, escribe por Telegram a</span>
+            <a href="https://t.me/klinario_admin" target="_blank" rel="noopener noreferrer">@klinario_admin</a><span data-i18n="rf.telegramDespues">.</span>
+          </p>
+          <details>
+            <summary data-i18n="rf.condicionesTitulo">Condiciones para reclamar</summary>
+            <p class="empty-note" data-i18n="rf.condiciones"></p>
+          </details>
+        </div>
+      </section>
       <p id="licRefAyuda" class="empty-note" data-i18n="lp.ayudaCodigo">Si te lo dio alguien, escríbelo y pégalo junto al TXID: sin el código no hay forma de atribuir la compra.</p>
       <p id="licRefMsg" class="empty-note" role="status" aria-live="polite"></p>
       <label id="licTxidBloque">TXID
@@ -190,6 +212,10 @@ function asegurarDialogo(): HTMLDialogElement {
   const compartirBtn = d.querySelector('#licCompartir') as HTMLButtonElement;
   const refInput = d.querySelector('#licRef') as HTMLInputElement;
   const refMsg = d.querySelector('#licRefMsg') as HTMLElement;
+  const comUsdt = d.querySelector('#licComUsdt') as HTMLElement;
+  const comDias = d.querySelector('#licComDias') as HTMLElement;
+  const comVacio = d.querySelector('#licComVacio') as HTMLElement;
+  const comCargar = d.querySelector('#licComCargar') as HTMLButtonElement;
   const comprobanteBtn = d.querySelector('#licComprobante') as HTMLButtonElement;
   const verificarBtn = d.querySelector('#licVerificar') as HTMLButtonElement;
   const variosBtn = d.querySelector('#licVarios') as HTMLButtonElement;
@@ -328,6 +354,47 @@ function asegurarDialogo(): HTMLDialogElement {
     // 'compartido' y 'cancelado' no necesitan mensaje: el usuario ya lo sabe.
   });
 
+  /**
+   * Carga el acumulado firmado que envía el dueño. Se verifica antes de pintar:
+   * un archivo con otro código o con la firma cambiada no se guarda.
+   */
+  comCargar.addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.klrsnap,text/plain';
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      refMsg.textContent = t('lp.verificando');
+      try {
+        const texto = await file.text();
+        const ahora = Math.floor(Date.now() / 1000);
+        const { registro } = await cargarYAsegurar(ahora);
+        const revision = await leerSnapshot(texto, {
+          codigo: registro.codigoPropio ?? '',
+        });
+        if (!revision.ok) {
+          const clave =
+            revision.motivo === 'firma'
+              ? 'rf.errorFirma'
+              : revision.motivo === 'codigo_ajeno'
+                ? 'rf.errorCodigo'
+                : revision.motivo === 'incoherente'
+                  ? 'rf.errorIncoherente'
+                  : 'rf.errorFormato';
+          refMsg.textContent = t(clave);
+          return;
+        }
+        await setMeta(CLAVE_ACUMULADO, acumuladoDe(revision.snapshot));
+        refMsg.textContent = t('rf.cargado');
+        await actualizarDatos();
+      } catch {
+        refMsg.textContent = t('rf.errorLeer');
+      }
+    });
+    input.click();
+  });
+
   /** Copia el mensaje que el vendedor necesita para emitir con `--ref`. */
   comprobanteBtn.addEventListener('click', async () => {
     if (ultimoPago === null) {
@@ -345,6 +412,32 @@ function asegurarDialogo(): HTMLDialogElement {
       msg.textContent = texto;
     }
   });
+
+  /** Pinta el último acumulado verificado, solo si es del código propio. */
+  async function pintarAcumulado(codigoPropio: string | undefined): Promise<void> {
+    try {
+      const guardado = leerAcumulado(await getMeta<unknown>(CLAVE_ACUMULADO));
+      if (guardado === null || codigoPropio === undefined || guardado.codigo !== codigoPropio) {
+        comUsdt.textContent = '';
+        comDias.textContent = '';
+        comVacio.hidden = false;
+        return;
+      }
+      comUsdt.textContent = t('rf.usdt', {
+        disponible: guardado.saldo.disponible_usdt,
+        pendiente: guardado.saldo.pendiente_usdt,
+        pagado: guardado.saldo.pagado_usdt,
+      });
+      comDias.textContent = t('rf.dias', {
+        n: guardado.saldo.disponible_dias + guardado.saldo.pendiente_dias,
+      });
+      comVacio.hidden = true;
+    } catch {
+      comUsdt.textContent = '';
+      comDias.textContent = '';
+      comVacio.hidden = false;
+    }
+  }
 
   async function actualizarDatos(): Promise<void> {
     const plan = planSel.value as PlanId;
@@ -380,6 +473,7 @@ function asegurarDialogo(): HTMLDialogElement {
     try {
       const { registro } = await cargarYAsegurar(ahora);
       codigoEl.textContent = registro.codigoPropio ?? '—';
+      await pintarAcumulado(registro.codigoPropio);
 
       const base = Math.max(registro.derecho?.expiresAt ?? 0, ahora);
       const fin = base + PLANES[plan].dias * 86_400;

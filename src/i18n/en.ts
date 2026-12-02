@@ -463,6 +463,25 @@ export const en: Record<Clave, string> = {
   'lp.atribuido': 'Code of the person who referred you: {codigo}.',
   'lp.quedaraHasta': 'It will stay active until {fecha}.',
 
+  // ------------------------------------------------ referral commissions
+  'rf.titulo': 'Referral commissions',
+  'rf.sinAcumulado': 'No balance loaded yet: ask @klinario_admin for the file.',
+  'rf.cargar': 'Load balance (.klrsnap)',
+  'rf.usdt': 'Available {disponible} USDT · pending {pendiente} USDT · already paid {pagado} USDT.',
+  'rf.dias': 'Days earned through referrals: {n}.',
+  'rf.cobrar': 'How to get paid',
+  'rf.telegramAntes': 'To collect your commissions, message',
+  'rf.telegramDespues': ' on Telegram.',
+  'rf.condicionesTitulo': 'Conditions to claim',
+  'rf.condiciones':
+    'You earn 20% of each friend’s first payment, once per person and only if they wrote your code next to the TXID. In days mode: 5 days per sale during the trial, capped at 45 per year. Payment is sent in BEP-20 USDT to your address once the balance reaches 10 USDT and it never expires; Klinario pays the network fee. There is no automatic payout: message @klinario_admin to claim it. Referring yourself does not count, and abuse detected before payment cancels that accrual.',
+  'rf.cargado': 'Balance loaded and verified.',
+  'rf.errorFormato': 'That file is not a balance file (.klrsnap).',
+  'rf.errorFirma': 'The file is not authentic: the signature does not match.',
+  'rf.errorCodigo': 'That balance belongs to another code; ask for yours.',
+  'rf.errorIncoherente': 'The balance does not match its movements, so it is not shown.',
+  'rf.errorLeer': 'The file could not be read.',
+
   // ----------------------------------------------------------- compartir
   'share.titulo': 'Share your code',
   'share.texto':

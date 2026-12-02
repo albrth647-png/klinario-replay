@@ -472,6 +472,25 @@ export const es = {
   'lp.atribuido': 'Código de quien te recomendó: {codigo}.',
   'lp.quedaraHasta': 'Quedará activa hasta {fecha}.',
 
+  // ------------------------------------------------ comisiones por referidos
+  'rf.titulo': 'Comisiones por referidos',
+  'rf.sinAcumulado': 'Aún no hay acumulado cargado: pídele el archivo a @klinario_admin.',
+  'rf.cargar': 'Cargar acumulado (.klrsnap)',
+  'rf.usdt': 'Disponible {disponible} USDT · en espera {pendiente} USDT · ya cobrado {pagado} USDT.',
+  'rf.dias': 'Días ganados por referidos: {n}.',
+  'rf.cobrar': 'Cómo cobrar',
+  'rf.telegramAntes': 'Para cobrar tus comisiones, escribe por Telegram a',
+  'rf.telegramDespues': '.',
+  'rf.condicionesTitulo': 'Condiciones para reclamar',
+  'rf.condiciones':
+    'Se paga el 20 % del primer pago de cada amigo, una sola vez por persona y solo si escribió tu código junto al TXID. En modo días: 5 días por venta durante la prueba, con tope de 45 al año. El pago va en USDT BEP-20 a tu dirección cuando el acumulado llega a 10 USDT y no caduca; la comisión de red la paga Klinario. No hay cobro automático: escríbele a @klinario_admin para reclamarlo. Recomendarte a ti mismo no cuenta y un abuso detectado antes del pago anula ese devengo.',
+  'rf.cargado': 'Acumulado cargado y verificado.',
+  'rf.errorFormato': 'El archivo no tiene el formato de acumulado (.klrsnap).',
+  'rf.errorFirma': 'El archivo no es auténtico: la firma no coincide.',
+  'rf.errorCodigo': 'Ese acumulado es de otro código; pide el tuyo.',
+  'rf.errorIncoherente': 'El acumulado no cuadra con sus movimientos; no se muestra.',
+  'rf.errorLeer': 'No se pudo leer el archivo.',
+
   // ----------------------------------------------------------- compartir
   'share.titulo': 'Comparte tu código',
   'share.texto':
