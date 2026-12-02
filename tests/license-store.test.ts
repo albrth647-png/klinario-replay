@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 
 import { borrarRegistro, cargarRegistro, guardarRegistro } from '../src/license/store';
 import { calcularEntitlement, cargarYAsegurar, registrarPago, RegistryError } from '../src/license/entitlement';
+import { validar } from '../src/referidos/codigo';
 import { setMeta } from '../src/data/db';
 import type { LicenseRegistry } from '../src/license/store';
 
@@ -87,5 +88,23 @@ describe('registro en IndexedDB', () => {
     const r = await cargarRegistro(AHORA);
     const e = calcularEntitlement(r, AHORA);
     expect(e.estado).toBe('prueba');
+  });
+
+  test('el usuario en prueba recibe un código propio válido y lo conserva', async () => {
+    const { registro } = await cargarYAsegurar(AHORA);
+    expect(registro.codigoPropio).toBeDefined();
+    expect(validar(registro.codigoPropio as string).ok).toBe(true);
+    // El código es el mismo que se le muestra: sirve para `construirEnlace`.
+    const guardado = await cargarRegistro(AHORA);
+    expect(guardado.codigoPropio).toBe(registro.codigoPropio);
+
+    await cargarYAsegurar(AHORA + 30 * 86_400);
+    expect((await cargarRegistro(AHORA + 30 * 86_400)).codigoPropio).toBe(
+      registro.codigoPropio,
+    );
+
+    const e = calcularEntitlement(guardado, AHORA);
+    expect(e.estado).toBe('prueba');
+    expect(e.codigoPropio).toBe(registro.codigoPropio);
   });
 });

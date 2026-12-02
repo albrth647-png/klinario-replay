@@ -10,7 +10,7 @@
  * la app para que el libro y la app no puedan divergir en las reglas.
  *
  * Uso:
- *   node tools/referidos.mjs crear <alias> [--estado prueba|pago] [--modo dias|usdt]
+ *   node tools/referidos.mjs crear <alias> [--estado prueba|pago] [--modo dias|usdt] [--codigo KL-…]
  *   node tools/referidos.mjs venta <txid> <plan> <payer> [--net bep20|trc20]
  *   node tools/referidos.mjs atribuir <txid> <codigo>
  *   node tools/referidos.mjs vestir <id|codigo>
@@ -236,12 +236,18 @@ function crear() {
   if (estado !== 'prueba' && estado !== 'pago') fallar('estado_invalido');
   const modo = String(opcion('modo', estado === 'pago' ? 'usdt' : 'dias'));
   if (modo !== 'dias' && modo !== 'usdt') fallar('modo_invalido');
-  if (estado === 'prueba' && modo === 'usdt') {
-    fallar('modo_incompatible', 'un usuario en prueba no cobra en USDT: solo días');
-  }
 
   const existentes = leerJsonl(F_REFERIDORES);
   let codigo = '';
+  // `--codigo` da de alta el código que el usuario gratis ya tiene en su
+  // dispositivo: así el dueño decide si gana días o comisiones en USDT.
+  const pedido = opcion('codigo');
+  if (pedido !== undefined) {
+    const revision = validar(String(pedido));
+    if (!revision.ok) fallar('codigo_invalido', revision.motivo);
+    codigo = revision.codigo;
+    if (existentes.some((referidor) => referidor.codigo === codigo)) fallar('codigo_repetido');
+  }
   for (let intento = 0; intento < 20 && codigo === ''; intento += 1) {
     const candidato = generar(() => randomBytes(4).readUInt32BE(0) / 2 ** 32);
     if (!existentes.some((referidor) => referidor.codigo === candidato)) codigo = candidato;
@@ -311,9 +317,24 @@ function registrarAtribucion(txid, crudo) {
   if (!revision.ok) fallar('codigo_invalido', revision.motivo);
   const codigo = revision.codigo;
 
-  const referidor = leerJsonl(F_REFERIDORES).find((candidato) => candidato.codigo === codigo);
+  let referidor = leerJsonl(F_REFERIDORES).find((candidato) => candidato.codigo === codigo);
   if (referidor === undefined) {
-    fallar('referidor_desconocido', `el código ${codigo} no está registrado; créalo antes de atribuir`);
+    // §8.2: el código que nace en el dispositivo entra al libro en su primera
+    // atribución. No gana nada hasta que alguien pague, y sin dirección el
+    // dueño no puede pagarlo: nace en prueba y sin alias.
+    referidor = {
+      codigo,
+      alias: '',
+      estado: 'prueba',
+      origen: 'app',
+      modo: 'dias',
+      red_pago: 'bep20',
+      direccion: '',
+      creado: ahora(),
+      cambio_direccion: 0,
+    };
+    anexar(F_REFERIDORES, referidor);
+    aviso('alta_automatica', `${codigo} no estaba en el libro; se da de alta en prueba`);
   }
 
   const eventos = leerEventos();

@@ -27,6 +27,16 @@ describe('codigo propio del comprador', () => {
     expect(nuevo.codigoPropio).toBe('KL-7F3A2C-Q');
   });
 
+  test('un token con otro codigo no pisa el que el usuario ya compartio', () => {
+    const conCodigo = registro({ codigoPropio: 'KL-7F3A2C-Q' });
+    const nuevo = aplicarToken(
+      conCodigo,
+      { expiresAt: AHORA + 90 * 86_400, plan: '3m', codigo_propio: 'KL-BXV1YM-N' },
+      AHORA,
+    );
+    expect(nuevo.codigoPropio).toBe('KL-7F3A2C-Q');
+  });
+
   test('el registro lo conserva tras guardar y volver a cargar', async () => {
     const conCodigo = registro({
       codigoPropio: 'KL-7F3A2C-Q',

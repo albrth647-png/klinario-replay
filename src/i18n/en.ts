@@ -426,7 +426,7 @@ export const en: Record<Clave, string> = {
     'TRC-20 network fee: you pay it (higher), it is not refunded. Finality in ~1 min.',
   'lp.codigoInvalido': 'That code is not valid: check the letters and dashes.',
   'lp.codigoAnotado': 'Code saved: {codigo}. Paste it in the message next to the TXID.',
-  'lp.sinCodigo': 'You have no code yet: one is assigned when you buy with a referral.',
+  'lp.sinCodigo': 'You have no code yet; reopen this screen.',
   'lp.noCopiar': 'Could not copy; select the code and copy it by hand.',
   'lp.enlaceCopiado': 'Link copied: paste it wherever you want to share it.',
   'lp.noCompartir': 'Could not share; copy the code by hand.',

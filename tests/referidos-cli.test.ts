@@ -144,14 +144,62 @@ describe('CLI de referidos', { timeout: 60_000 }, () => {
     expect(r.salida).toContain('codigo_invalido');
   });
 
-  test('un codigo desconocido no se da de alta automaticamente', () => {
+  test('el dueño da de alta el codigo del usuario gratis y decide su modo', () => {
+    const codigo = generar();
+    const r = cli(['crear', 'ana', '--estado', 'prueba', '--modo', 'usdt', '--codigo', codigo]);
+    expect(r.codigo).toBe(0);
+    expect(r.salida).toContain(codigo);
+
+    const altas = lineas('referidores.jsonl').map((l) => JSON.parse(l));
+    expect(altas).toHaveLength(1);
+    expect(altas[0]).toMatchObject({ codigo, estado: 'prueba', modo: 'usdt', origen: 'cli' });
+
+    // El mismo código no se da de alta dos veces.
+    expect(cli(['crear', 'ana', '--estado', 'prueba', '--modo', 'usdt', '--codigo', codigo]).codigo).not.toBe(0);
+  });
+
+  test('un usuario gratis acumula comisiones en USDT de sus referidos que pagan', () => {
+    const codigo = generar();
+    expect(cli(['crear', 'ana', '--estado', 'prueba', '--modo', 'usdt', '--codigo', codigo]).codigo).toBe(0);
+    expect(cli(['venta', TX1, '12m', PAYER1]).codigo).toBe(0);
+    expect(cli(['atribuir', TX1, codigo]).codigo).toBe(0);
+
+    const devengo = JSON.parse(lineas('eventos.jsonl')[0] as string);
+    expect(devengo).toMatchObject({ tipo: 'devengo', codigo, moneda: 'usdt', usdt: 16 });
+
+    // Con 16 USDT, vesting y una dirección, el dueño ya puede pagarle.
+    expect(cli(['vestir', codigo]).codigo).toBe(0);
+    expect(cli(['direccion', codigo, `0x${'d'.repeat(40)}`]).codigo).toBe(0);
+    expect(cli(['pagar']).codigo).toBe(0);
+    const lotes = readdirSync(join(dir, 'pagos'));
+    expect(lotes).toHaveLength(1);
+    const lote = JSON.parse(readFileSync(join(dir, 'pagos', lotes[0] as string), 'utf8').trim());
+    expect(lote).toMatchObject({ codigo, usdt: 16 });
+  });
+
+  test('un codigo valido desconocido se da de alta al atribuirlo (§8.2)', () => {
     cli(['venta', TX1, '3m', PAYER1]);
     const nuevo = generar();
     const r = cli(['atribuir', TX1, nuevo]);
-    expect(r.codigo).not.toBe(0);
-    expect(r.salida).toContain('referidor_desconocido');
-    expect(lineas('referidores.jsonl')).toHaveLength(0);
-    expect(lineas('eventos.jsonl')).toHaveLength(0);
+    expect(r.codigo).toBe(0);
+    expect(r.salida).toContain('alta_automatica');
+
+    const altas = lineas('referidores.jsonl').map((l) => JSON.parse(l));
+    expect(altas).toHaveLength(1);
+    expect(altas[0]).toMatchObject({
+      codigo: nuevo,
+      origen: 'app',
+      estado: 'prueba',
+      modo: 'dias',
+      direccion: '',
+    });
+    // Un referidor en prueba gana días, nunca USDT.
+    expect(lineas('eventos.jsonl')).toHaveLength(1);
+    expect(JSON.parse(lineas('eventos.jsonl')[0] as string)).toMatchObject({
+      tipo: 'devengo',
+      codigo: nuevo,
+      moneda: 'dias',
+    });
   });
 
   test('rechaza direcciones de otra red y el contrato del token', () => {

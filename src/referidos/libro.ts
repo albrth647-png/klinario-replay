@@ -332,8 +332,9 @@ export function calcularDevengo(args: {
   if (referidor.estado === 'suspendido') return { ok: false, motivo: 'suspendido' };
 
   if (referidor.modo === 'usdt') {
-    // Un usuario en prueba no cobra en cripto: primero tiene que comprar.
-    if (referidor.estado !== 'pago') return { ok: false, motivo: 'sin_modo' };
+    // El usuario gratis también acumula comisiones reales de sus referidos que
+    // pagan: el modo lo elige el dueño al dar de alta el código. El pago sigue
+    // exigiendo dirección, umbral de 10 USDT y el pago verificado en cadena.
     return { ok: true, moneda: 'usdt', usdt: comisionUsdt(plan) };
   }
 

@@ -202,7 +202,7 @@ describe('libro de referidos', () => {
       );
     });
 
-    test('en modo usdt paga la comision del plan, y solo si ya es de pago', () => {
+    test('en modo usdt paga la comision del plan, tambien al usuario gratis', () => {
       expect(calcularDevengo({ referidor: referidor(), saldo: saldoVacio('KL-7F3A2C-Q'), plan: '12m', eventos: [], ts: AHORA })).toEqual({
         ok: true,
         moneda: 'usdt',
@@ -210,13 +210,13 @@ describe('libro de referidos', () => {
       });
       expect(
         calcularDevengo({
-          referidor: referidor({ estado: 'prueba' }),
+          referidor: referidor({ estado: 'prueba', modo: 'usdt' }),
           saldo: saldoVacio('KL-7F3A2C-Q'),
           plan: '12m',
           eventos: [],
           ts: AHORA,
         }),
-      ).toEqual({ ok: false, motivo: 'sin_modo' });
+      ).toEqual({ ok: true, moneda: 'usdt', usdt: 16 });
     });
 
     test('un referidor suspendido no devenga nada', () => {

@@ -434,7 +434,7 @@ export const es = {
     'Comisión de red TRC-20: la pagas tú (más alta), no se devuelve. Finalidad en ~1 min.',
   'lp.codigoInvalido': 'Ese código no es válido: revisa las letras y los guiones.',
   'lp.codigoAnotado': 'Código anotado: {codigo}. Pégalo en el mensaje junto al TXID.',
-  'lp.sinCodigo': 'Todavía no tienes código: se asigna al comprar con un referido.',
+  'lp.sinCodigo': 'Todavía no tienes código; vuelve a abrir esta pantalla.',
   'lp.noCopiar': 'No se pudo copiar; selecciona el código y cópialo a mano.',
   'lp.enlaceCopiado': 'Enlace copiado: pégalo donde quieras compartirlo.',
   'lp.noCompartir': 'No se pudo compartir; copia el código a mano.',

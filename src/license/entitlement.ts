@@ -6,6 +6,7 @@
  * exportación, sin coach). El reloj hacia atrás se mitiga con `maxVisto`.
  */
 
+import { generar } from '../referidos/codigo';
 import { montoEsperado, PLANES } from './plans';
 import { cargarRegistro, guardarRegistro } from './store';
 import type { LicenseRegistry } from './store';
@@ -92,6 +93,7 @@ export function calcularEntitlement(registro: LicenseRegistry, ahora: number): E
       puedeExportar: true,
       puedeImportar: true,
       coachVisible: false,
+      ...(registro.codigoPropio ? { codigoPropio: registro.codigoPropio } : {}),
     };
   }
 
@@ -105,6 +107,7 @@ export function calcularEntitlement(registro: LicenseRegistry, ahora: number): E
     puedeExportar: false,
     puedeImportar: true,
     coachVisible: false,
+    ...(registro.codigoPropio ? { codigoPropio: registro.codigoPropio } : {}),
   };
 }
 
@@ -182,6 +185,12 @@ export async function cargarYAsegurar(
   const registro = await cargarRegistro(ahora);
 
   let cambio = false;
+  // Todo usuario, incluido el de prueba, tiene código propio desde el primer
+  // arranque: sin `.lic` no había código y no podía referir a nadie (§8.2).
+  if (!registro.codigoPropio) {
+    registro.codigoPropio = generar();
+    cambio = true;
+  }
   if (!registro.firstRun) {
     registro.firstRun = ahora;
     cambio = true;
@@ -226,7 +235,11 @@ export function aplicarToken(
     ...registro,
     usados,
     ...(pagos.length > 0 ? { pagos } : {}),
-    ...(payload.codigo_propio !== undefined ? { codigoPropio: payload.codigo_propio } : {}),
+    // El código local no se pisa: es el que el usuario ya compartió. El `.lic`
+    // solo rellena el hueco de un registro que aún no tenía ninguno.
+    ...(registro.codigoPropio === undefined && payload.codigo_propio !== undefined
+      ? { codigoPropio: payload.codigo_propio }
+      : {}),
     maxVisto: Math.max(registro.maxVisto, ahora),
     derecho: {
       expiresAt: nuevo,

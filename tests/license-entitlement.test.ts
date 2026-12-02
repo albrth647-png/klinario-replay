@@ -41,6 +41,30 @@ describe('ajustarReloj', () => {
   });
 });
 
+describe('calcularEntitlement · código propio del usuario en prueba', () => {
+  test('la prueba devuelve el código para mostrarlo y compartirlo', () => {
+    const e = calcularEntitlement(registro({ codigoPropio: 'KL-7F3A2C-Q' }), AHORA);
+    expect(e.estado).toBe('prueba');
+    expect(e.codigoPropio).toBe('KL-7F3A2C-Q');
+  });
+
+  test('la lectura también devuelve el código que ya tenía', () => {
+    const r = registro({
+      firstRun: AHORA - 30 * DIA,
+      codigoPropio: 'KL-7F3A2C-Q',
+    });
+    const e = calcularEntitlement(r, AHORA);
+    expect(e.estado).toBe('lectura');
+    expect(e.codigoPropio).toBe('KL-7F3A2C-Q');
+  });
+
+  test('sin código guardado el campo queda ausente, no vacío', () => {
+    const e = calcularEntitlement(registro(), AHORA);
+    expect(e.estado).toBe('prueba');
+    expect('codigoPropio' in e).toBe(false);
+  });
+});
+
 describe('calcularEntitlement', () => {
   test('prueba activa da todo', () => {
     const r = registro({ firstRun: AHORA - 1 * DIA });
