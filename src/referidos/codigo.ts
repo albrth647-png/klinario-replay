@@ -22,8 +22,15 @@ export const LARGO_CUERPO = 6;
  * Primo, no 32: con módulo 31 la suma ponderada por posición detecta **todas**
  * las sustituciones de un carácter y todas las transposiciones adyacentes
  * (con 32, un cambio de 16 en la posición 2 se anularía consigo mismo).
+ *
+ * Para que esa promesa se cumpla, el cuerpo solo usa los símbolos 0..30: `Z`
+ * vale 31 y 31 ≡ 0 (mod 31), así que con `Z` habilitada `00000Z` y `000000`
+ * compartían checksum y un código podía validar cambiando una letra.
  */
 const MODULO = 31;
+
+/** Símbolos admitidos en el cuerpo: el alfabeto menos `Z`, que queda fuera del módulo. */
+const SIMBOLOS_CUERPO = ALFABETO.slice(0, MODULO);
 
 export type MotivoInvalido = 'vacio' | 'formato' | 'caracteres' | 'checksum';
 
@@ -50,7 +57,7 @@ export function checksumDe(cuerpo: string): string {
   let suma = 0;
   for (let i = 0; i < cuerpo.length; i += 1) {
     const valor = valorDe(cuerpo[i] as string);
-    if (valor < 0) throw new Error(`Carácter fuera del alfabeto: ${cuerpo[i]}`);
+    if (valor < 0 || valor >= MODULO) throw new Error(`Carácter fuera del alfabeto: ${cuerpo[i]}`);
     suma += (i + 1) * valor;
   }
   return ALFABETO[suma % MODULO] as string;
@@ -65,8 +72,8 @@ export function formatear(cuerpo: string): string {
 export function generar(azar: () => number = Math.random): string {
   let cuerpo = '';
   for (let i = 0; i < LARGO_CUERPO; i += 1) {
-    const indice = Math.floor(azar() * ALFABETO.length);
-    cuerpo += ALFABETO[Math.min(Math.max(indice, 0), ALFABETO.length - 1)] as string;
+    const indice = Math.floor(azar() * SIMBOLOS_CUERPO.length);
+    cuerpo += SIMBOLOS_CUERPO[Math.min(Math.max(indice, 0), SIMBOLOS_CUERPO.length - 1)] as string;
   }
   return formatear(cuerpo);
 }
@@ -84,7 +91,8 @@ export function validar(entrada: string): Validacion {
   const control = resto.slice(LARGO_CUERPO);
 
   for (const caracter of cuerpo) {
-    if (valorDe(caracter) < 0) return { ok: false, motivo: 'caracteres' };
+    const valor = valorDe(caracter);
+    if (valor < 0 || valor >= MODULO) return { ok: false, motivo: 'caracteres' };
   }
   if (valorDe(control) < 0) return { ok: false, motivo: 'caracteres' };
 

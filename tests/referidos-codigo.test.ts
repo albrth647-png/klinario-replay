@@ -67,12 +67,23 @@ describe('codigo de referido', () => {
     expect(validar('KL-7F3A2U-Q')).toMatchObject({ ok: false, motivo: 'caracteres' });
   });
 
+  test('el cuerpo no admite Z: sin el gemelo Z/0 que rompía el checksum', () => {
+    // Con módulo 31, `Z` (31) y `0` (0) eran congruentes y `KL-00000Z-0` validaba.
+    expect(validar('KL-00000Z-0')).toMatchObject({ ok: false, motivo: 'caracteres' });
+    expect(() => checksumDe('00000Z')).toThrow();
+    for (let i = 0; i < 200; i += 1) {
+      expect(generar().split('-')[1] as string).not.toContain('Z');
+    }
+  });
+
   test('detecta las 6 sustituciones de un caracter y las 5 transposiciones adyacentes', () => {
     const cuerpo = '7F3A2C';
     const check = checksumDe(cuerpo);
 
+    // `Z` no es un símbolo del cuerpo (vale 31 ≡ 0 mod 31); se prueba aparte.
+    const simbolos = ALFABETO.replace('Z', '');
     for (let i = 0; i < cuerpo.length; i += 1) {
-      for (const otro of ALFABETO) {
+      for (const otro of simbolos) {
         if (otro === cuerpo[i]) continue;
         const roto = cuerpo.slice(0, i) + otro + cuerpo.slice(i + 1);
         // Un unico caracter cambiado nunca debe producir un checksum valido.
