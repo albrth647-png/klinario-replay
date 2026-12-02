@@ -459,8 +459,14 @@ function asegurarDialogo(): HTMLDialogElement {
         // Un TXID ya aplicado en este equipo no se va a recuperar nunca:
         // limpiamos el pendiente para que «Recuperar compra» no quede atascado.
         if (error instanceof ChainError && error.code === 'YA_USADO') {
-          await limpiarPendiente();
-          await refrescarRecuperar();
+          // La limpieza tiene su propio manejo: si IndexedDB falla aquí, no
+          // puede tapar el mensaje de error ni rechazar el handler sin dueño.
+          try {
+            await limpiarPendiente();
+            await refrescarRecuperar();
+          } catch {
+            // El pendiente queda para el próximo intento.
+          }
         }
         msg.textContent = signal.aborted
           ? t('lp.cancelada')

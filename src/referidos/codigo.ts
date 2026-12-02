@@ -42,6 +42,17 @@ function valorDe(caracter: string): number {
 }
 
 /**
+ * Valor canónico del cuerpo: `Z` vale 31 ≡ 0 (mod 31). Antes de excluirla del
+ * cuerpo, `Z` era válida en el cuerpo y en el control, así que un `.lic` o un
+ * snapshot ya emitido dejaría de validar (N-004). Se lee como `0`, nunca se
+ * genera, y el checksum sale igual porque `(i+1)·31 ≡ (i+1)·0 (mod 31)`.
+ */
+function valorCanonico(caracter: string): number {
+  const valor = valorDe(caracter);
+  return valor === MODULO && caracter === 'Z' ? 0 : valor;
+}
+
+/**
  * Deja el código en forma canónica: mayúsculas, sin separadores y con los
  * confundibles resueltos (`I`/`L` → `1`, `O` → `0`). El prefijo no se toca,
  * porque `KL` contiene una `L` legítima.
@@ -56,8 +67,8 @@ export function normalizar(entrada: string): string {
 export function checksumDe(cuerpo: string): string {
   let suma = 0;
   for (let i = 0; i < cuerpo.length; i += 1) {
-    const valor = valorDe(cuerpo[i] as string);
-    if (valor < 0 || valor >= MODULO) throw new Error(`Carácter fuera del alfabeto: ${cuerpo[i]}`);
+    const valor = valorCanonico(cuerpo[i] as string);
+    if (valor < 0) throw new Error(`Carácter fuera del alfabeto: ${cuerpo[i]}`);
     suma += (i + 1) * valor;
   }
   return ALFABETO[suma % MODULO] as string;
@@ -91,10 +102,9 @@ export function validar(entrada: string): Validacion {
   const control = resto.slice(LARGO_CUERPO);
 
   for (const caracter of cuerpo) {
-    const valor = valorDe(caracter);
-    if (valor < 0 || valor >= MODULO) return { ok: false, motivo: 'caracteres' };
+    if (valorCanonico(caracter) < 0) return { ok: false, motivo: 'caracteres' };
   }
-  if (valorDe(control) < 0) return { ok: false, motivo: 'caracteres' };
+  if (valorCanonico(control) < 0) return { ok: false, motivo: 'caracteres' };
 
   if (checksumDe(cuerpo) !== control) return { ok: false, motivo: 'checksum' };
 

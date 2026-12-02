@@ -47,6 +47,8 @@ export type ProblemaCodigo =
   | 'pago_sin_consume'
   | 'pago_consume_duplicado'
   | 'pago_usdt_invalido'
+  | 'pago_sin_txid_salida'
+  | 'txid_salida_repetido'
   | 'tope_prueba'
   | 'cupo_anual'
   | 'saldo_negativo';
@@ -164,6 +166,24 @@ export function auditarLibro(args: {
       for (const id of evento.consume) {
         if (!cantidadDe.has(id)) anotar('pago_mal_cuadrado', `${evento.id}: consume ${id} inexistente`);
       }
+    }
+  }
+
+  // Una salida cierra un pasivo una sola vez: el mismo hash no puede pagar a
+  // dos códigos ni dos veces al mismo (N-001).
+  const salidas = new Map<string, string>();
+  for (const evento of args.eventos) {
+    if (evento.tipo !== 'pago') continue;
+    const salida = String(evento.txid_salida ?? '').trim().toLowerCase();
+    if (!/^0x[0-9a-f]{64}$/.test(salida)) {
+      anotar('pago_sin_txid_salida', `${evento.id}: ${String(evento.txid_salida)}`);
+      continue;
+    }
+    const previo = salidas.get(salida);
+    if (previo !== undefined) {
+      anotar('txid_salida_repetido', `${evento.id}: ${salida} ya pagó ${previo}`);
+    } else {
+      salidas.set(salida, evento.codigo);
     }
   }
 

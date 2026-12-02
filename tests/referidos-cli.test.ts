@@ -1,5 +1,5 @@
 import { createCipheriv, generateKeyPairSync, randomBytes, scryptSync } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,12 +26,25 @@ const CADENA_FALSA = pathToFileURL(join(process.cwd(), 'tests', 'ayuda', 'cadena
  * El libro verifica cada venta en la cadena (F-001), así que el proceso hijo
  * carga un nodo BSC falso: las pruebas siguen sin depender de internet.
  */
-function cli(args: string[]) {
+function cli(args: string[], extra: Record<string, string> = {}) {
   const r = spawnSync(process.execPath, [GUION, ...args, '--dir', dir], {
     encoding: 'utf8',
-    env: { ...process.env, NODE_OPTIONS: `--import ${CADENA_FALSA}` },
+    env: { ...process.env, NODE_OPTIONS: `--import ${CADENA_FALSA}`, ...extra },
   });
   return { codigo: r.status ?? -1, salida: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+/** Igual que `cli`, pero sin bloquear: sirve para lanzar dos a la vez. */
+function cliAsync(args: string[], extra: Record<string, string> = {}) {
+  return new Promise<{ codigo: number; salida: string }>((resolver) => {
+    const hijo = spawn(process.execPath, [GUION, ...args, '--dir', dir], {
+      env: { ...process.env, NODE_OPTIONS: `--import ${CADENA_FALSA}`, ...extra },
+    });
+    let salida = '';
+    hijo.stdout.on('data', (trozo) => (salida += trozo));
+    hijo.stderr.on('data', (trozo) => (salida += trozo));
+    hijo.on('close', (codigo) => resolver({ codigo: codigo ?? -1, salida }));
+  });
 }
 
 /** El mismo CLI sin nodo falso: lo que ve el dueño cuando no hay red. */
@@ -642,6 +655,97 @@ describe('CLI de referidos', { timeout: 60_000 }, () => {
     const r = cli(['auditar']);
     expect(r.codigo).not.toBe(0);
     expect(r.salida).toContain('jsonl_invalido');
+  });
+
+  test('reauditoria N-001: el mismo TXID de salida no cierra el pasivo de dos códigos', () => {
+    const a = alta();
+    cli(['venta', TX1, '12m', PAYER1]);
+    cli(['atribuir', TX1, a]);
+    cli(['direccion', a, DIRECCION]);
+    cli(['vestir', a]);
+    expect(cli(['confirmar-pago', a, '--txid', TXPAGO]).codigo).toBe(0);
+
+    const b = alta();
+    cli(['venta', TX2, '12m', PAYER2]);
+    cli(['atribuir', TX2, b]);
+    cli(['direccion', b, `0x${'e'.repeat(40)}`]);
+    cli(['vestir', b]);
+
+    const reuse = cli(['confirmar-pago', b, '--txid', TXPAGO]);
+    expect(reuse.codigo).not.toBe(0);
+    expect(reuse.salida).toContain('txid_salida_repetido');
+    expect(lineas('eventos.jsonl').filter((l) => JSON.parse(l).tipo === 'pago')).toHaveLength(1);
+  });
+
+  test('reauditoria N-001: una salida a otra dirección no cierra el pasivo', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '12m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['direccion', codigo, DIRECCION]);
+    cli(['vestir', codigo]);
+
+    const r = cli(['confirmar-pago', codigo, '--txid', TXPAGO], {
+      KLR_SALIDA_DIRECCION: `0x${'f'.repeat(40)}`,
+    });
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('txid_salida_mal');
+  });
+
+  test('reauditoria N-001: una salida por menos USDT no cierra el pasivo', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '12m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['direccion', codigo, DIRECCION]);
+    cli(['vestir', codigo]);
+
+    const r = cli(['confirmar-pago', codigo, '--txid', TXPAGO], { KLR_SALIDA_UNIDADES: '1' });
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('txid_salida_mal');
+  });
+
+  test('reauditoria N-002: dos cobrar simultáneos anexan una sola venta', async () => {
+    const comprobante = join(dir, 'doble.txt');
+    writeFileSync(
+      comprobante,
+      ['Plan: 3m', 'Red: BEP-20', `TXID: ${TX1}`, `Desde: ${PAYER1}`].join('\n'),
+    );
+
+    const [uno, otro] = await Promise.all([
+      cliAsync(['cobrar', comprobante], { KLR_RETRASO_MS: '400' }),
+      cliAsync(['cobrar', comprobante], { KLR_RETRASO_MS: '400' }),
+    ]);
+
+    expect([uno, otro].filter((r) => r.codigo === 0)).toHaveLength(1);
+    expect(lineas('licencias.jsonl')).toHaveLength(1);
+  });
+
+  test('reauditoria N-003: una verificación colgada falla por tiempo de espera', () => {
+    const comprobante = join(dir, 'colgado.txt');
+    writeFileSync(
+      comprobante,
+      ['Plan: 3m', 'Red: BEP-20', `TXID: ${TX1}`, `Desde: ${PAYER1}`].join('\n'),
+    );
+
+    const r = cli(['cobrar', comprobante], { KLR_COLGADO: '1', KLR_VERIFICACION_MS: '300' });
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('tiempo de espera agotado');
+    expect(lineas('licencias.jsonl')).toHaveLength(0);
+  });
+
+  test('reauditoria N-006: el plan sale del monto pagado, no de la línea Plan', () => {
+    const comprobante = join(dir, 'subdeclarado.txt');
+    writeFileSync(
+      comprobante,
+      ['Plan: 1m', 'Red: BEP-20', `TXID: ${TX1}`, `Desde: ${PAYER1}`].join('\n'),
+    );
+
+    // Pagó el plan de 12 meses (77,92 USDT) y escribió `Plan: 1m`.
+    const pagado = (7792n * 10n ** 16n).toString();
+    const r = cli(['cobrar', comprobante], { KLR_MONTO_UNIDADES: pagado });
+    expect(r.codigo).toBe(0);
+    expect(r.salida).toContain('plan_no_coincide');
+    expect(r.salida).toContain('venta: 12m');
+    expect(JSON.parse(lineas('licencias.jsonl')[0] as string).plan).toBe('12m');
   });
 
 });

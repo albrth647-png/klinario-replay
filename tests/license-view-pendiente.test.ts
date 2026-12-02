@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
  * visible y el `AbortController` sin limpiar. El test hace fallar el guardado y
  * comprueba que la UI vuelve a su estado reposado.
  */
-const fallo = vi.hoisted(() => ({ alGuardar: false }));
+const fallo = vi.hoisted(() => ({ alGuardar: false, borrar: false, yaUsado: false }));
 
 vi.mock('../src/data/db', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/data/db')>();
@@ -16,7 +16,21 @@ vi.mock('../src/data/db', async (importOriginal) => {
     ...real,
     async setMeta(clave: string, valor: unknown): Promise<void> {
       if (fallo.alGuardar) throw new Error('cuota agotada');
+      if (fallo.borrar && valor === null) throw new Error('cuota agotada');
       return real.setMeta(clave, valor);
+    },
+  };
+});
+
+vi.mock('../src/license/chain', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/license/chain')>();
+  return {
+    ...real,
+    async verificarPago(...args: Parameters<typeof real.verificarPago>) {
+      if (fallo.yaUsado) {
+        throw new real.ChainError('YA_USADO', 'Esta transacción ya se usó en este equipo');
+      }
+      return real.verificarPago(...args);
     },
   };
 });
@@ -109,6 +123,8 @@ function instalarDom(): (selector: string) => NodoFalso {
 describe('licencia: el pendiente no deja la UI colgada', () => {
   beforeEach(() => {
     fallo.alGuardar = false;
+    fallo.borrar = false;
+    fallo.yaUsado = false;
   });
 
   test('si falla el guardado del pendiente, «Cancelar» se oculta y el mensaje cambia', async () => {
@@ -129,5 +145,22 @@ describe('licencia: el pendiente no deja la UI colgada', () => {
 
     expect(nodo('#licCancelar').hidden).toBe(true);
     expect(nodo('#licMsg').textContent).toBe('cuota agotada');
+  });
+
+  test('si falla la limpieza del pendiente tras YA_USADO, el mensaje final igual se escribe', async () => {
+    const nodo = instalarDom();
+    nodo('#licPlan').value = '1m';
+    nodo('#licNet').value = 'bep20';
+    await abrirLicencia();
+
+    nodo('#licTxid').value = `0x${'b'.repeat(64)}`;
+    fallo.yaUsado = true;
+    fallo.borrar = true;
+    nodo('#licVerificar').oyentes.click?.();
+
+    await new Promise((resolver) => setTimeout(resolver, 20));
+
+    expect(nodo('#licCancelar').hidden).toBe(true);
+    expect(nodo('#licMsg').textContent).toContain('ya se usó');
   });
 });

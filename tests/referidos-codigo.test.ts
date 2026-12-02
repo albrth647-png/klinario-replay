@@ -67,10 +67,11 @@ describe('codigo de referido', () => {
     expect(validar('KL-7F3A2U-Q')).toMatchObject({ ok: false, motivo: 'caracteres' });
   });
 
-  test('el cuerpo no admite Z: sin el gemelo Z/0 que rompía el checksum', () => {
-    // Con módulo 31, `Z` (31) y `0` (0) eran congruentes y `KL-00000Z-0` validaba.
-    expect(validar('KL-00000Z-0')).toMatchObject({ ok: false, motivo: 'caracteres' });
-    expect(() => checksumDe('00000Z')).toThrow();
+  test('genera sin Z pero lee la Z legada como alias de 0 (N-004)', () => {
+    // Con módulo 31, `Z` (31) y `0` (0) son congruentes: un `.lic` o snapshot
+    // emitido antes de excluirla valida igual, porque `(i+1)·31 ≡ 0 (mod 31)`.
+    expect(validar('KL-00000Z-0')).toEqual({ ok: true, codigo: 'KL-00000Z-0' });
+    expect(checksumDe('00000Z')).toBe('0');
     for (let i = 0; i < 200; i += 1) {
       expect(generar().split('-')[1] as string).not.toContain('Z');
     }

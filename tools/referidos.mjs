@@ -43,20 +43,31 @@ import {
   sign,
   verify,
 } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { fromBase64Url, toBase64Url } from '../src/license/base64url.ts';
 import { canonicalJson } from '../src/license/canonical.ts';
-import { verificarPago } from '../src/license/chain/index.ts';
+import { verificarBep20 } from '../src/license/chain/bep20.ts';
+import { normalizarTxid, verificarPago } from '../src/license/chain/index.ts';
 import { esChecksumValido } from '../src/license/eip55.ts';
 import { PLANES, montoEsperado } from '../src/license/plans.ts';
 import { verifyToken } from '../src/license/token.ts';
 import { auditarLibro } from '../src/referidos/auditoria.ts';
 import { generar, validar } from '../src/referidos/codigo.ts';
 import { leerComprobante, queFalta } from '../src/referidos/comprobante-parse.ts';
-import { UMBRAL_USDT, alcanzaUmbral, formatearUsdt } from '../src/referidos/dinero.ts';
+import { UMBRAL_USDT, aUnidadesMinimas, alcanzaUmbral, formatearUsdt } from '../src/referidos/dinero.ts';
 import {
   estadosDevengos,
   calcularDevengo,
@@ -187,6 +198,44 @@ function anexar(ruta, objeto) {
   appendFileSync(ruta, `${JSON.stringify(objeto)}\n`);
 }
 
+/** Duerme sin dejar promesas pendientes: el lock es sincrónico. */
+function dormirSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Lock del libro: solo un proceso escribe a la vez. Sin esto, dos `cobrar`
+ * simultáneos leen el libro sin la fila, verifican los dos y anexan dos filas
+ * con el mismo TXID (N-002). Si otro proceso dejó el lock suelto, falla a los
+ * 5 s en vez de quedar mudo para siempre.
+ */
+function conLockDelLibro(fn) {
+  mkdirSync(DIR, { recursive: true });
+  const ruta = join(DIR, '.libro.lock');
+  const limite = Date.now() + 5_000;
+  let maneja = null;
+  while (maneja === null) {
+    try {
+      maneja = openSync(ruta, 'wx');
+    } catch {
+      if (Date.now() > limite) {
+        fallar('libro_ocupado', `otro proceso no suelta ${ruta}; bórralo si quedó suelto`);
+      }
+      dormirSync(25);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    closeSync(maneja);
+    try {
+      unlinkSync(ruta);
+    } catch {
+      // el lock ya no estaba: nada que limpiar
+    }
+  }
+}
+
 function fallar(codigo, detalle = undefined) {
   console.error(`error: ${codigo}${detalle ? ` — ${detalle}` : ''}`);
   process.exit(1);
@@ -284,13 +333,45 @@ async function registrarVenta({ txid, plan, payer, net, at }) {
   if (!patron.test(txid)) fallar('txid_invalido', `un TXID de ${net} no tiene ese formato`);
   if (leerJsonl(F_VENTAS).some((registrada) => registrada.txid === txid)) fallar('txid_repetido');
 
+  // N-003: sin límite, un nodo que acepta la conexión y no responde deja el
+  // comando mudo durante minutos. `KLR_VERIFICACION_MS` solo existe para las
+  // pruebas: en operación son 15 s.
+  const espera = Number(process.env.KLR_VERIFICACION_MS ?? 15_000);
+  const corte = new AbortController();
+  const reloj = setTimeout(() => corte.abort(), espera);
+  let verificado;
   try {
-    await verificarPago(net, txid, plan);
+    verificado = await verificarPago(net, txid, plan, { signal: corte.signal });
   } catch (error) {
+    if (corte.signal.aborted) {
+      fallar('pago_no_verificado', 'tiempo de espera agotado esperando el nodo');
+    }
     fallar('pago_no_verificado', error instanceof Error ? error.message : String(error));
+  } finally {
+    clearTimeout(reloj);
   }
 
-  anexar(F_VENTAS, { txid, payer, plan, net, amount: montoEsperado(plan, net).toString(), at });
+  // N-006: el plan sale del monto verificado, no de la línea `Plan:` del
+  // comprobante: pagar 12m y escribir `Plan: 1m` no puede devengar como 1m.
+  const exacto = Object.keys(PLANES).find((id) => montoEsperado(id, net) === verificado.amount);
+  const real = exacto ?? plan;
+  if (real !== plan) aviso('plan_no_coincide', `${txid}: pagó ${real}, no ${plan}; se anota ${real}`);
+  if (exacto === undefined && verificado.amount > montoEsperado(plan, net)) {
+    aviso('monto_excedente', `${txid}: pagó más que el plan ${plan}; se anota ${plan}`);
+  }
+
+  // N-002: el dedupe de arriba corre antes de la red, así que dos `cobrar`
+  // simultáneos podían anexar dos filas. La comprobación y el anexo van bajo
+  // el lock del libro: solo uno escribe, el otro ve la fila y falla.
+  let repetida = false;
+  conLockDelLibro(() => {
+    repetida = leerJsonl(F_VENTAS).some((registrada) => registrada.txid === txid);
+    if (!repetida) {
+      anexar(F_VENTAS, { txid, payer, plan: real, net, amount: montoEsperado(real, net).toString(), at });
+    }
+  });
+  if (repetida) fallar('txid_repetido');
+  return real;
 }
 
 async function venta() {
@@ -302,8 +383,8 @@ async function venta() {
   const net = String(opcion('net', 'bep20'));
   const atRaw = opcion('at', ahora());
   const at = atRaw === true ? ahora() : Number(atRaw);
-  await registrarVenta({ txid, plan, payer, net, at });
-  console.log(`venta: ${plan} · ${net} · ${payer}`);
+  const real = await registrarVenta({ txid, plan, payer, net, at });
+  console.log(`venta: ${real} · ${net} · ${payer}`);
 }
 
 /** Devenga la comisión de una venta ya registrada. Lo comparten `atribuir` y `cobrar`. */
@@ -406,8 +487,8 @@ async function cobrar() {
     return;
   }
 
-  await registrarVenta({ txid, plan, payer, net, at: ahora() });
-  console.log(`venta: ${plan} · ${net} · ${payer}`);
+  const real = await registrarVenta({ txid, plan, payer, net, at: ahora() });
+  console.log(`venta: ${real} · ${net} · ${payer}`);
 
   // Sin código no hay a quién devengar: la compra existe igual.
   if (codigo === undefined) return;
@@ -570,7 +651,7 @@ function pagar() {
   console.log('tras enviar, confirma con: referidos.mjs confirmar-pago <codigo> --txid <txid>');
 }
 
-function confirmarPago() {
+async function confirmarPago() {
   const codigo = pos[1];
   const txid = opcion('txid');
   if (codigo === undefined || txid === undefined || txid === true) {
@@ -604,17 +685,68 @@ function confirmarPago() {
     );
   }
 
-  anexar(F_EVENTOS, {
-    id: idDe(String(txid), codigo),
-    ts: ahora(),
-    tipo: 'pago',
-    codigo,
-    usdt,
-    consume: disponibles.map((devengo) => devengo.id),
-    txid_salida: String(txid),
-    lote: String(opcion('lote', 'manual')),
-    red: 'bep20',
+  // N-001: el único control era el formato del hash, así que un TXID
+  // inventado (o el de otro pago) cerraba el pasivo sin que saliera un USDT.
+  // Se comprueba en cadena el destino y el monto contra la salida, y se
+  // rechaza reutilizar una salida ya anotada en el libro.
+  const hash = normalizarTxid('bep20', String(txid));
+  const repetido = eventos.find(
+    (evento) => evento.tipo === 'pago' && normalizarTxid('bep20', evento.txid_salida) === hash,
+  );
+  if (repetido !== undefined) {
+    fallar('txid_salida_repetido', `${hash} ya cerró el pasivo de ${repetido.codigo}`);
+  }
+
+  const unidades = aUnidadesMinimas(usdt);
+  let verificado;
+  try {
+    verificado = await verificarBep20(hash, unidades, { direccion: referidor.direccion });
+  } catch (error) {
+    fallar('txid_salida_mal', error instanceof Error ? error.message : String(error));
+  }
+  if (verificado.amount < unidades) {
+    fallar('txid_salida_monto', `${hash} movió ${verificado.amount}, no llega a ${unidades} unidades`);
+  }
+  if (verificado.amount > unidades) {
+    aviso('txid_salida_excedente', `${hash} movió ${verificado.amount}, más que ${unidades} unidades`);
+  }
+
+  // La comprobación del hash y el anexo van bajo el mismo lock que las
+  // ventas: dos `confirmar-pago` simultáneos no pueden cerrar el pasivo dos
+  // veces, ni siquiera con hashes distintos para el mismo código.
+  let usadoPor = null;
+  conLockDelLibro(() => {
+    const libro = leerEventos();
+    const previo = libro.find(
+      (evento) => evento.tipo === 'pago' && normalizarTxid('bep20', evento.txid_salida) === hash,
+    );
+    if (previo !== undefined) {
+      usadoPor = previo.codigo;
+      return;
+    }
+    const disponiblesAhora = [...estadosDevengos(libro).values()].filter(
+      (devengo) => devengo.codigo === codigo && devengo.moneda === 'usdt' && devengo.estado === 'disponible',
+    );
+    if (disponiblesAhora.length === 0) {
+      usadoPor = 'nada_disponible';
+      return;
+    }
+    anexar(F_EVENTOS, {
+      id: idDe(hash, codigo),
+      ts: ahora(),
+      tipo: 'pago',
+      codigo,
+      usdt,
+      consume: disponiblesAhora.map((devengo) => devengo.id),
+      txid_salida: hash,
+      lote: String(opcion('lote', 'manual')),
+      red: 'bep20',
+    });
   });
+  if (usadoPor === 'nada_disponible') fallar('nada_disponible');
+  if (usadoPor !== null) {
+    fallar('txid_salida_repetido', `${hash} ya cerró el pasivo de ${usadoPor}`);
+  }
 
   const { total } = recalcular();
   console.log(`pago: ${formatearUsdt(usdt)} → ${codigo}`);
@@ -878,7 +1010,7 @@ switch (comando) {
     pagar();
     break;
   case 'confirmar-pago':
-    confirmarPago();
+    await confirmarPago();
     break;
   case 'aplicar':
     aplicar();
