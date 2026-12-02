@@ -145,7 +145,7 @@ function asegurarDialogo(): HTMLDialogElement {
       </section>
       <p id="licRefAyuda" class="empty-note" data-i18n="lp.ayudaCodigo">Si te lo dio alguien, escríbelo y pégalo junto al TXID: sin el código no hay forma de atribuir la compra.</p>
       <p id="licRefMsg" class="empty-note" role="status" aria-live="polite"></p>
-      <label>TXID
+      <label id="licTxidBloque">TXID
         <input id="licTxid" type="text" placeholder="0x… (BEP-20) o hash de 64 hex (TRC-20)"
           autocomplete="off" data-i18n-placeholder="lp.txidPlaceholder" />
       </label>
@@ -176,6 +176,7 @@ function asegurarDialogo(): HTMLDialogElement {
   const planSel = d.querySelector('#licPlan') as HTMLSelectElement;
   const netSel = d.querySelector('#licNet') as HTMLSelectElement;
   const txidInput = d.querySelector('#licTxid') as HTMLInputElement;
+  const txidBloque = d.querySelector('#licTxidBloque') as HTMLElement;
   const addr = d.querySelector('#licAddr') as HTMLElement;
   const monto = d.querySelector('#licMonto') as HTMLElement;
   const montoRaw = d.querySelector('#licMontoRaw') as HTMLElement;
@@ -190,6 +191,7 @@ function asegurarDialogo(): HTMLDialogElement {
   const refInput = d.querySelector('#licRef') as HTMLInputElement;
   const refMsg = d.querySelector('#licRefMsg') as HTMLElement;
   const comprobanteBtn = d.querySelector('#licComprobante') as HTMLButtonElement;
+  const verificarBtn = d.querySelector('#licVerificar') as HTMLButtonElement;
   const variosBtn = d.querySelector('#licVarios') as HTMLButtonElement;
   const variosBloque = d.querySelector('#licVariosBloque') as HTMLElement;
   const variosTxids = d.querySelector('#licVariosTxids') as HTMLTextAreaElement;
@@ -202,6 +204,12 @@ function asegurarDialogo(): HTMLDialogElement {
     variosBloque.hidden = !visible;
     variosProcesar.hidden = !visible;
     variosBtn.hidden = visible;
+    // Ocultar el botón principal mientras se procesan varios TXID para que
+    // no aparezcan dos botones idénticos «Verificar pago» a la vez.
+    verificarBtn.hidden = visible;
+    // Ocultar el campo de TXID simple cuando se procesan varios, para que
+    // no aparezcan dos entradas de TXID a la vez.
+    txidBloque.hidden = visible;
     if (visible) {
       variosTxids.value = '';
       variosTxids.focus();
@@ -393,10 +401,12 @@ function asegurarDialogo(): HTMLDialogElement {
     cancelar.hidden = false;
     msg.textContent = t(net === 'trc20' ? 'lp.esperandoTrc' : 'lp.esperandoBep');
 
-    await setMeta(CLAVE_PENDIENTE, { net, txid, plan } satisfies Pendiente);
-    await refrescarRecuperar();
-
     try {
+      // Dentro del `try`: si el almacenamiento rechaza, el `finally` devuelve
+      // el botón de cancelar y limpia el abort en vez de dejar «esperando…».
+      await setMeta(CLAVE_PENDIENTE, { net, txid, plan } satisfies Pendiente);
+      await refrescarRecuperar();
+
       const pago = await verificarTxid(txid, plan, net, signal);
       if (signal.aborted) {
         if (abort === controlador) msg.textContent = t('lp.cancelada');
