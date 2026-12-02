@@ -6,10 +6,10 @@
  * Todo monto se maneja como `BigInt`: 18 decimales no caben en un `Number`.
  */
 
-import { DIRECCIONES } from '../config';
-import { ChainError } from './errors';
-import { hexABigInt, normalizaHex, ultimos40 } from './hex';
-import type { FetchLike, OpcionesCadena, PagoVerificado } from './types';
+import { DIRECCIONES } from '../config.ts';
+import { ChainError } from './errors.ts';
+import { hexABigInt, normalizaHex, ultimos40 } from './hex.ts';
+import type { FetchLike, OpcionesCadena, PagoVerificado } from './types.ts';
 
 export const CONTRATO_BEP20 = '0x55d398326f99059fF775485246999027B3197955';
 export const URL_BSC = 'https://bsc-dataseed.bnbchain.org';

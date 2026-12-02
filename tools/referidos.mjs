@@ -27,6 +27,9 @@
  *   node tools/referidos.mjs restaurar <archivo.klr> --clave <texto> [--forzar]
  *
  * Todas aceptan `--dir <ruta>` para trabajar sobre otra carpeta (pruebas).
+ *
+ * `venta` y `cobrar` comprueban el pago en la cadena antes de anotarlo: un
+ * comprobante es texto que escribe el comprador. Sin red no se anota nada.
  */
 
 import {
@@ -46,6 +49,7 @@ import { fileURLToPath } from 'node:url';
 
 import { fromBase64Url, toBase64Url } from '../src/license/base64url.ts';
 import { canonicalJson } from '../src/license/canonical.ts';
+import { verificarPago } from '../src/license/chain/index.ts';
 import { esChecksumValido } from '../src/license/eip55.ts';
 import { PLANES, montoEsperado } from '../src/license/plans.ts';
 import { verifyToken } from '../src/license/token.ts';
@@ -71,6 +75,20 @@ const DIAS_CONGELACION = 30 * 86400;
 
 /** Piezas fijas que un respaldo puede restaurar. Nunca se usa una clave del JSON como ruta. */
 const PIEZAS_RESPALDO = new Set(['referidores.jsonl', 'eventos.jsonl', 'licencias.jsonl', 'saldos.json']);
+
+/**
+ * Valida que una ruta de salida quede dentro de DIR, para evitar que un
+ * argumento `--salida` o `--lote` saque archivos del libro.
+ */
+function validarSalida(ruta) {
+  const raiz = resolve(DIR);
+  const destino = resolve(raiz, ruta);
+  const relativo = relative(raiz, destino);
+  if (relativo === '' || relativo.startsWith('..') || isAbsolute(relativo)) {
+    fallar('salida_invalida', `${ruta} queda fuera de ${DIR}`);
+  }
+  return destino;
+}
 
 /** Un lote de pago es `pagos/<archivo>.jsonl`, con un único nombre simple. */
 function esPiezaDePago(nombre) {
@@ -128,15 +146,19 @@ function ahora() {
 
 /** Id direccionable por contenido: el mismo TXID da siempre el mismo id. */
 function idDe(...partes) {
-  return `ev-${createHash('sha256').update(partes.join('|')).digest('hex').slice(0, 8)}`;
+  return `ev-${createHash('sha256').update(partes.join('|')).digest('hex').slice(0, 16)}`;
 }
 
 function leerJsonl(ruta) {
   if (!existsSync(ruta)) return [];
-  return readFileSync(ruta, 'utf8')
-    .split('\n')
-    .filter((linea) => linea.trim() !== '')
-    .map((linea) => JSON.parse(linea));
+  const lineas = readFileSync(ruta, 'utf8').split('\n').filter((linea) => linea.trim() !== '');
+  return lineas.map((linea) => {
+    try {
+      return JSON.parse(linea);
+    } catch {
+      fallar('jsonl_invalido', `línea inválida en ${ruta}: ${linea.slice(0, 80)}`);
+    }
+  });
 }
 
 /**
@@ -242,26 +264,39 @@ function crear() {
   console.log(`estado: ${estado} · modo: ${modo}`);
 }
 
-/** Registra una venta. Lo usan `venta` y `cobrar`, para no tener dos reglas. */
-function registrarVenta({ txid, plan, payer, net, at }) {
+/**
+ * Registra una venta. Lo usan `venta` y `cobrar`, para no tener dos reglas.
+ * El pago se comprueba en la cadena antes de anotarlo: un TXID se escribe a
+ * mano y una venta inventada devenga una comisión real.
+ */
+async function registrarVenta({ txid, plan, payer, net, at }) {
   if (!(plan in PLANES)) fallar('plan_invalido', `planes: ${Object.keys(PLANES).join(', ')}`);
   if (net !== 'bep20' && net !== 'trc20') fallar('red_invalida');
+  if (!Number.isInteger(at) || at <= 0) fallar('at_invalido', 'la marca de tiempo debe ser un entero positivo');
 
   const patron = net === 'bep20' ? /^0x[0-9a-fA-F]{64}$/ : /^[0-9a-fA-F]{64}$/;
   if (!patron.test(txid)) fallar('txid_invalido', `un TXID de ${net} no tiene ese formato`);
   if (leerJsonl(F_VENTAS).some((registrada) => registrada.txid === txid)) fallar('txid_repetido');
 
+  try {
+    await verificarPago(net, txid, plan);
+  } catch (error) {
+    fallar('pago_no_verificado', error instanceof Error ? error.message : String(error));
+  }
+
   anexar(F_VENTAS, { txid, payer, plan, net, amount: montoEsperado(plan, net).toString(), at });
 }
 
-function venta() {
+async function venta() {
   const [txid, plan, payer] = pos.slice(1);
   if (txid === undefined || plan === undefined || payer === undefined) {
     fallar('uso', 'venta <txid> <plan> <payer> [--net bep20|trc20]');
   }
 
   const net = String(opcion('net', 'bep20'));
-  registrarVenta({ txid, plan, payer, net, at: Number(opcion('at', ahora())) });
+  const atRaw = opcion('at', ahora());
+  const at = atRaw === true ? ahora() : Number(atRaw);
+  await registrarVenta({ txid, plan, payer, net, at });
   console.log(`venta: ${plan} · ${net} · ${payer}`);
 }
 
@@ -276,21 +311,9 @@ function registrarAtribucion(txid, crudo) {
   if (!revision.ok) fallar('codigo_invalido', revision.motivo);
   const codigo = revision.codigo;
 
-  let referidor = leerJsonl(F_REFERIDORES).find((candidato) => candidato.codigo === codigo);
+  const referidor = leerJsonl(F_REFERIDORES).find((candidato) => candidato.codigo === codigo);
   if (referidor === undefined) {
-    referidor = {
-      codigo,
-      alias: '',
-      estado: 'prueba',
-      origen: 'app',
-      modo: 'dias',
-      red_pago: 'bep20',
-      direccion: '',
-      creado: ahora(),
-      cambio_direccion: 0,
-    };
-    anexar(F_REFERIDORES, referidor);
-    aviso('alta_automatica', `el código ${codigo} nació en el cliente; revisa a quién pertenece`);
+    fallar('referidor_desconocido', `el código ${codigo} no está registrado; créalo antes de atribuir`);
   }
 
   const eventos = leerEventos();
@@ -345,7 +368,7 @@ function atribuir() {
  * código, devenga en el mismo paso. Cuatro comandos a mano son cuatro formas de
  * atribuirle la venta al código equivocado.
  */
-function cobrar() {
+async function cobrar() {
   const [ruta] = pos.slice(1);
   if (ruta === undefined) fallar('uso', 'cobrar <comprobante.txt> [--simular]');
   if (!existsSync(ruta)) fallar('no_existe', ruta);
@@ -362,7 +385,7 @@ function cobrar() {
     return;
   }
 
-  registrarVenta({ txid, plan, payer, net, at: ahora() });
+  await registrarVenta({ txid, plan, payer, net, at: ahora() });
   console.log(`venta: ${plan} · ${net} · ${payer}`);
 
   // Sin código no hay a quién devengar: la compra existe igual.
@@ -458,6 +481,16 @@ function saldos() {
 function pagar() {
   const simular = opcion('simular', false) === true;
   const lote = String(opcion('lote', new Date().toISOString().slice(0, 10)));
+  if (
+    lote === '' ||
+    lote === '.' ||
+    lote === '..' ||
+    lote.includes('/') ||
+    lote.includes('\\') ||
+    lote.includes('..')
+  ) {
+    fallar('lote_invalido', lote);
+  }
 
   const eventos = leerEventos();
   const estados = estadosDevengos(eventos);
@@ -521,6 +554,9 @@ function confirmarPago() {
   const txid = opcion('txid');
   if (codigo === undefined || txid === undefined || txid === true) {
     fallar('uso', 'confirmar-pago <codigo> --txid <txid_salida>');
+  }
+  if (!/^0x[0-9a-fA-F]{64}$/.test(String(txid))) {
+    fallar('txid_invalido', 'un TXID de salida BEP-20 no tiene ese formato');
   }
 
   const eventos = leerEventos();
@@ -612,12 +648,18 @@ function aplicar() {
 
 /** Revisa los invariantes del libro, y con `--lics` la firma de cada `.lic`. */
 async function auditar() {
-  const eventos = leerJsonl(F_EVENTOS);
-  const problemas = auditarLibro({
-    referidores: leerJsonl(F_REFERIDORES),
-    ventas: leerJsonl(F_VENTAS),
-    eventos,
-  }).map((problema) => `${problema.codigo}: ${problema.detalle}`);
+  let eventos = [];
+  let problemas = [];
+  try {
+    eventos = leerJsonl(F_EVENTOS);
+    problemas = auditarLibro({
+      referidores: leerJsonl(F_REFERIDORES),
+      ventas: leerJsonl(F_VENTAS),
+      eventos,
+    }).map((problema) => `${problema.codigo}: ${problema.detalle}`);
+  } catch (error) {
+    problemas = [`auditoria_error: ${error instanceof Error ? error.message : error}`];
+  }
 
   if (opcion('lics', false) === true) {
     for (const nombre of existsSync(DIR) ? readdirSync(DIR).filter((f) => f.endsWith('.lic')) : []) {
@@ -655,7 +697,7 @@ function snapshot() {
   const firma = sign('sha256', bytes, { key: privada, dsaEncoding: 'ieee-p1363' });
   const archivo = `KLRSNP1.${toBase64Url(bytes)}.${toBase64Url(firma)}`;
 
-  const salida = String(opcion('salida', join(DIR, `snapshot-${codigo}.klrsnap`)));
+  const salida = validarSalida(String(opcion('salida', join(DIR, `snapshot-${codigo}.klrsnap`))));
   mkdirSync(dirname(salida), { recursive: true });
   writeFileSync(salida, `${archivo}\n`);
 
@@ -681,8 +723,10 @@ function verificarSnapshotCli() {
     fallar('formato', 'base64url inválido');
   }
 
+  const publicaRaw = opcion('publica', join(RAIZ, 'licencias', 'publica.jwk'));
+  const publicaRuta = publicaRaw === true ? join(RAIZ, 'licencias', 'publica.jwk') : String(publicaRaw);
   const publica = createPublicKey({
-    key: JSON.parse(readFileSync(String(opcion('publica', join(RAIZ, 'licencias', 'privada.jwk'))), 'utf8')),
+    key: JSON.parse(readFileSync(publicaRuta, 'utf8')),
     format: 'jwk',
   });
 
@@ -723,7 +767,7 @@ function respaldar() {
   const cifrado = Buffer.concat([cifrador.update(claro, 'utf8'), cifrador.final()]);
 
   const archivo = `KLRB1.${toBase64Url(sal)}.${toBase64Url(iv)}.${toBase64Url(Buffer.concat([cifrado, cifrador.getAuthTag()]))}`;
-  const salida = String(opcion('salida', join(DIR, `respaldo-${new Date().toISOString().slice(0, 10)}.klr`)));
+  const salida = validarSalida(String(opcion('salida', join(DIR, `respaldo-${new Date().toISOString().slice(0, 10)}.klr`))));
   writeFileSync(salida, `${archivo}\n`);
   console.log(`respaldo: ${salida}`);
   console.log(`  ${Object.keys(piezas).length} piezas · ${clave.length} caracteres de clave (no se guarda)`);
@@ -792,13 +836,13 @@ switch (comando) {
     crear();
     break;
   case 'venta':
-    venta();
+    await venta();
     break;
   case 'atribuir':
     atribuir();
     break;
   case 'cobrar':
-    cobrar();
+    await cobrar();
     break;
   case 'vestir':
     vestir();

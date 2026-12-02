@@ -7,11 +7,11 @@
  * acredita con la transacción solo incluida.
  */
 
-import { DIRECCIONES } from '../config';
-import { tronDireccionHex } from './base58';
-import { ChainError } from './errors';
-import { hexABigInt, normalizaHex, ultimos40 } from './hex';
-import type { FetchLike, OpcionesCadena, PagoVerificado } from './types';
+import { DIRECCIONES } from '../config.ts';
+import { tronDireccionHex } from './base58.ts';
+import { ChainError } from './errors.ts';
+import { hexABigInt, normalizaHex, ultimos40 } from './hex.ts';
+import type { FetchLike, OpcionesCadena, PagoVerificado } from './types.ts';
 
 export const CONTRATO_TRC20 = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 export const URL_TRON = 'https://api.trongrid.io';

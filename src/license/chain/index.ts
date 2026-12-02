@@ -4,22 +4,22 @@
  * a la red correcta. Reintenta mientras falta finalidad.
  */
 
-import { montoEsperado } from '../plans';
-import type { Net, PlanId } from '../types';
-import { verificarBep20 } from './bep20';
-import { ChainError } from './errors';
-import { verificarTrc20 } from './trc20';
-import type { OpcionesCadena, PagoVerificado } from './types';
+import { montoEsperado } from '../plans.ts';
+import type { Net, PlanId } from '../types.ts';
+import { verificarBep20 } from './bep20.ts';
+import { ChainError } from './errors.ts';
+import { verificarTrc20 } from './trc20.ts';
+import type { OpcionesCadena, PagoVerificado } from './types.ts';
 
 const HASH_TRON = /^[0-9a-f]{64}$/;
 const HASH_BSC = /^0x[0-9a-f]{64}$/;
 
-export { ChainError } from './errors';
-export type { ChainErrorCode } from './errors';
-export type { OpcionesCadena, PagoVerificado } from './types';
-export { normalizarTxid } from './normalizar';
+export { ChainError } from './errors.ts';
+export type { ChainErrorCode } from './errors.ts';
+export type { OpcionesCadena, PagoVerificado } from './types.ts';
+export { normalizarTxid } from './normalizar.ts';
 
-import { normalizarTxid, claveUsado } from './normalizar';
+import { normalizarTxid, claveUsado } from './normalizar.ts';
 
 const sleepPorDefecto = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 

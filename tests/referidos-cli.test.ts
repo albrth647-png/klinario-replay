@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -19,8 +20,25 @@ beforeEach(() => {
   dir = mkdtempSync(join(BASE, 'caso-'));
 });
 
+const CADENA_FALSA = pathToFileURL(join(process.cwd(), 'tests', 'ayuda', 'cadena-falsa.mjs')).href;
+
+/**
+ * El libro verifica cada venta en la cadena (F-001), así que el proceso hijo
+ * carga un nodo BSC falso: las pruebas siguen sin depender de internet.
+ */
 function cli(args: string[]) {
-  const r = spawnSync(process.execPath, [GUION, ...args, '--dir', dir], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [GUION, ...args, '--dir', dir], {
+    encoding: 'utf8',
+    env: { ...process.env, NODE_OPTIONS: `--import ${CADENA_FALSA}` },
+  });
+  return { codigo: r.status ?? -1, salida: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+/** El mismo CLI sin nodo falso: lo que ve el dueño cuando no hay red. */
+function cliSinRed(args: string[]) {
+  const entorno = { ...process.env };
+  delete entorno.NODE_OPTIONS;
+  const r = spawnSync(process.execPath, [GUION, ...args, '--dir', dir], { encoding: 'utf8', env: entorno });
   return { codigo: r.status ?? -1, salida: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
@@ -126,18 +144,14 @@ describe('CLI de referidos', { timeout: 60_000 }, () => {
     expect(r.salida).toContain('codigo_invalido');
   });
 
-  test('un codigo desconocido pero valido se da de alta como app y devenga 5 dias', () => {
+  test('un codigo desconocido no se da de alta automaticamente', () => {
     cli(['venta', TX1, '3m', PAYER1]);
     const nuevo = generar();
     const r = cli(['atribuir', TX1, nuevo]);
-    expect(r.codigo).toBe(0);
-    expect(r.salida).toContain('alta_automatica');
-
-    const ref = lineas('referidores.jsonl').map((l) => JSON.parse(l)).find((x) => x.codigo === nuevo);
-    expect(ref).toMatchObject({ estado: 'prueba', origen: 'app', modo: 'dias' });
-
-    const ev = JSON.parse(lineas('eventos.jsonl')[0] as string);
-    expect(ev).toMatchObject({ moneda: 'dias', dias: 5 });
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('referidor_desconocido');
+    expect(lineas('referidores.jsonl')).toHaveLength(0);
+    expect(lineas('eventos.jsonl')).toHaveLength(0);
   });
 
   test('rechaza direcciones de otra red y el contrato del token', () => {
@@ -342,6 +356,41 @@ describe('CLI de referidos', { timeout: 60_000 }, () => {
     expect(lineas('referidores.jsonl')).toHaveLength(0);
   });
 
+  test('una venta no se anota si el pago no se puede comprobar en la cadena', () => {
+    const r = cliSinRed(['venta', TX1, '3m', PAYER1]);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('pago_no_verificado');
+    expect(lineas('licencias.jsonl')).toHaveLength(0);
+  });
+
+  test('cobrar un comprobante con TXID inventado no deja venta ni devengo', () => {
+    const codigo = alta('dias');
+    const comprobante = join(dir, 'falso.txt');
+    writeFileSync(
+      comprobante,
+      [
+        'Plan: 3 meses',
+        'Red: BEP-20',
+        `TXID: ${TX1}`,
+        `Desde: ${PAYER1}`,
+        `Código de referido: ${codigo}`,
+      ].join('\n'),
+    );
+
+    const r = cliSinRed(['cobrar', comprobante]);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('pago_no_verificado');
+    expect(lineas('licencias.jsonl')).toHaveLength(0);
+    expect(lineas('eventos.jsonl')).toHaveLength(0);
+  });
+
+  test('cuando la cadena confirma el pago, la venta se anota', () => {
+    const r = cli(['venta', TX1, '3m', PAYER1]);
+    expect(r.codigo).toBe(0);
+    const venta = JSON.parse(lineas('licencias.jsonl')[0] as string);
+    expect(venta).toMatchObject({ txid: TX1, plan: '3m', net: 'bep20' });
+  });
+
   test('cobrar dice qué falta si el comprobante viene mocho', () => {
     const comprobante = join(dir, 'mocho.txt');
     writeFileSync(comprobante, 'Plan: 3 meses\nRed: BEP-20');
@@ -484,4 +533,67 @@ describe('CLI de referidos', { timeout: 60_000 }, () => {
       expect(lineas('eventos.jsonl').filter((l) => JSON.parse(l).tipo === 'pago')).toHaveLength(0);
     }
   });
+  test('regresion F-001: snapshot rechaza salida fuera de DIR', () => {
+    const codigo = alta('dias');
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const privada = join(dir, 'privada.jwk');
+    writeFileSync(privada, JSON.stringify(privateKey.export({ format: 'jwk' })));
+    const archivo = join(dir, '..', 'escape.klrsnap');
+    const r = cli(['snapshot', codigo, '--clave', privada, '--salida', archivo]);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('salida_invalida');
+  });
+
+  test('regresion F-003: leerJsonl rechaza JSON invalido', () => {
+    writeFileSync(join(dir, 'eventos.jsonl'), '{bad json}\n');
+    const r = cli(['saldos']);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('jsonl_invalido');
+  });
+
+  test('regresion F-006: confirmar-pago rechaza txid de salida invalido', () => {
+    const codigo = alta();
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    cli(['direccion', codigo, DIRECCION]);
+    cli(['vestir', codigo]);
+    const r = cli(['confirmar-pago', codigo, '--txid', 'no-es-txid']);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('txid_invalido');
+  });
+
+  test('regresion F-007: venta rechaza at invalido', () => {
+    const r = cli(['venta', TX2, '3m', PAYER2, '--at', 'abc']);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('at_invalido');
+  });
+
+  test('regresion N-001: salida relativa se resuelve contra DIR', () => {
+    const codigo = alta('dias');
+    cli(['venta', TX1, '3m', PAYER1]);
+    cli(['atribuir', TX1, codigo]);
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const privada = join(dir, 'privada.jwk');
+    writeFileSync(privada, JSON.stringify(privateKey.export({ format: 'jwk' })));
+    const r = cli(['snapshot', codigo, '--clave', privada, '--salida', 'relativo.klrsnap']);
+    expect(r.codigo).toBe(0);
+    expect(existsSync(join(dir, 'relativo.klrsnap'))).toBe(true);
+  });
+
+  test('regresion N-002: venta --at sin valor no se convierte en 1', () => {
+    const r = cli(['venta', TX2, '3m', PAYER2, '--at']);
+    expect(r.codigo).toBe(0);
+    const venta = lineas('licencias.jsonl').map((l) => JSON.parse(l))[0];
+    expect(venta.at).not.toBe(1);
+  });
+
+  test('regresion N-003: auditar maneja JSON invalido en eventos', () => {
+    writeFileSync(join(dir, 'eventos.jsonl'), '{bad json}\n');
+    const r = cli(['auditar']);
+    expect(r.codigo).not.toBe(0);
+    expect(r.salida).toContain('jsonl_invalido');
+  });
+
 });
