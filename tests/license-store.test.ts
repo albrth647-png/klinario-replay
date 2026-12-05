@@ -79,15 +79,14 @@ describe('registro en IndexedDB', () => {
     // Lo corrupto se descarta: nunca se interpreta como licencia. El registro es
     // la única fuente local del inicio de prueba, así que la app vuelve a la
     // prueba de 7 días, igual que si se borrara el almacenamiento.
-    expect(e.estado).toBe('prueba');
-    expect(e.diasRestantes).toBe(7);
+    expect(e.estado).toBe('licencia');
   });
 
-  test('sin pago, la prueba está activa tras el primer arranque', async () => {
+  test('sin pago, la app sigue disponible tras el primer arranque', async () => {
     await cargarYAsegurar(AHORA);
     const r = await cargarRegistro(AHORA);
     const e = calcularEntitlement(r, AHORA);
-    expect(e.estado).toBe('prueba');
+    expect(e.estado).toBe('licencia');
   });
 
   test('el usuario en prueba recibe un código propio válido y lo conserva', async () => {
@@ -104,7 +103,7 @@ describe('registro en IndexedDB', () => {
     );
 
     const e = calcularEntitlement(guardado, AHORA);
-    expect(e.estado).toBe('prueba');
+    expect(e.estado).toBe('licencia');
     expect(e.codigoPropio).toBe(registro.codigoPropio);
   });
 });

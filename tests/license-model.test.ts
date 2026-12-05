@@ -45,15 +45,15 @@ beforeEach(async () => {
 });
 
 describe('modelo de licencia', () => {
-  test('sin derecho, todo lo premium queda cerrado', () => {
+  test('sin derecho, todo sigue disponible (gate desactivado)', () => {
     const ctx = contexto();
     expect(derechoVigente(() => ctx)).toBeNull();
     expect(permisosVigentes(() => ctx)).toMatchObject({
-      replay: false,
-      descargar: false,
-      exportar: false,
-      coachVisible: false,
-      lectura: true,
+      replay: true,
+      descargar: true,
+      exportar: true,
+      coachVisible: true,
+      lectura: false,
     });
   });
 
@@ -77,13 +77,12 @@ describe('modelo de licencia', () => {
     await refrescarDerecho(() => ctx);
 
     expect(oyente).toHaveBeenCalledTimes(1);
-    expect(oyente.mock.calls[0][0].derecho.estado).toBe('prueba');
-    expect(ctx.estado.get().derecho?.estado).toBe('prueba');
+    expect(oyente.mock.calls[0][0].derecho.estado).toBe('licencia');
+    expect(ctx.estado.get().derecho?.estado).toBe('licencia');
   });
 
   test('leerEstado devuelve el entitlement calculado', async () => {
     const e = await leerEstado();
-    expect(e.estado).toBe('prueba');
-    expect(e.diasRestantes).toBeGreaterThan(0);
+    expect(e.estado).toBe('licencia');
   });
 });
