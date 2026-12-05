@@ -1,9 +1,9 @@
 /**
  * Refresca las anclas de confianza del panel desde Google.
  *
- * Se corre a mano cuando toque (rotación de raíz, revocación nueva). No va en
- * ningún cron: si bajara una lista vacía o truncada por un fallo de red, el
- * panel se quedaría sin anclas fiables. Aquí, si algo no cuadra, no se escribe.
+ * Se puede correr a mano o desde CI (paso del workflow de APK y cron semanal).
+ * Si la respuesta viene vacía o truncada, no se escribe nada: el panel conserva
+ * las anclas anteriores. Por eso es seguro automatizarlo.
  *
  *   node tools/panel/actualizar-raices.mjs
  */

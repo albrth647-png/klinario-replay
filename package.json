@@ -15,7 +15,8 @@
     "test:coverage": "vitest run --coverage",
     "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "check": "npm run build && npm run typecheck:tests && npm run test:coverage && npm run fronteras",
-    "fronteras": "depcruise src --config .dependency-cruiser.cjs"
+    "fronteras": "depcruise src --config .dependency-cruiser.cjs",
+    "raices:actualizar": "node tools/panel/actualizar-raices.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^7.6.10",

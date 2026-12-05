@@ -81,6 +81,21 @@ export async function guardarRegistro(registro: LicenseRegistry): Promise<void> 
   await setMeta(CLAVE_REGISTRO, registro);
 }
 
+export async function walletsPagados(): Promise<string[]> {
+  const ahora = Math.floor(Date.now() / 1000);
+  const registro = await cargarRegistro(ahora);
+  const vistos = new Set<string>();
+  const resultado: string[] = [];
+  for (const pago of registro.pagos ?? []) {
+    if (typeof pago.from !== 'string') continue;
+    const wallet = pago.from.trim().toLowerCase();
+    if (wallet === '' || vistos.has(wallet)) continue;
+    vistos.add(wallet);
+    resultado.push(wallet);
+  }
+  return resultado;
+}
+
 export async function borrarRegistro(): Promise<void> {
   const database = await db();
   await new Promise<void>((resolve, reject) => {

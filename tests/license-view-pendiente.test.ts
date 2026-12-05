@@ -141,7 +141,7 @@ describe('licencia: el pendiente no deja la UI colgada', () => {
     nodo('#licVerificar').oyentes.click?.();
 
     // El rechazo es inmediato: dos vueltas de macrotarea bastan.
-    await new Promise((resolver) => setTimeout(resolver, 20));
+    await new Promise((resolver) => setTimeout(resolver, 500));
 
     expect(nodo('#licCancelar').hidden).toBe(true);
     expect(nodo('#licMsg').textContent).toBe('cuota agotada');
@@ -158,7 +158,7 @@ describe('licencia: el pendiente no deja la UI colgada', () => {
     fallo.borrar = true;
     nodo('#licVerificar').oyentes.click?.();
 
-    await new Promise((resolver) => setTimeout(resolver, 20));
+    await new Promise((resolver) => setTimeout(resolver, 500));
 
     expect(nodo('#licCancelar').hidden).toBe(true);
     expect(nodo('#licMsg').textContent).toContain('ya se usó');

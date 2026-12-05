@@ -13,12 +13,12 @@ import {
 import { validar as validarCodigo } from '../../referidos/codigo';
 import { comprobantePago } from '../../referidos/comprobante';
 import { compartir } from '../../referidos/compartir';
+import { enlaceAviso, textoAviso, USUARIO_COBRO } from '../../referidos/aviso';
 import { acumuladoDe, leerAcumulado, leerSnapshot } from '../../referidos/snapshot-archivo';
 import { construirEnlace, leerEnlace, mensajeCompartir } from '../../referidos/enlace';
 import { verificarPago, ChainError } from '../../license/chain';
 import { DIRECCIONES } from '../../license/config';
 import {
-  aplicarToken,
   calcularEntitlement,
   cargarYAsegurar,
   registrarPago,
@@ -26,9 +26,6 @@ import {
 } from '../../license/entitlement';
 import { obtenerHwid } from '../../license/hwid';
 import { PLANES, montoEsperado, precioUsdt } from '../../license/plans';
-import { guardarRegistro } from '../../license/store';
-import { verifyToken } from '../../license/token';
-import { resumenToken } from '../../license/token-resumen';
 import type { Net, PlanId } from '../../license/types';
 import { fecha, t, tn, traducirDocumento } from '../../i18n/t.ts';
 
@@ -153,6 +150,7 @@ function asegurarDialogo(): HTMLDialogElement {
           <span id="licComDias" class="empty-note"></span>
           <span id="licComVacio" class="empty-note" data-i18n="rf.sinAcumulado">Aún no hay acumulado cargado.</span>
           <button id="licComCargar" class="ghost" type="button" data-i18n="rf.cargar">Cargar acumulado (.klrsnap)</button>
+          <a id="licComPedir" class="ghost" href="https://t.me/klinario_admin" target="_blank" rel="noopener noreferrer"></a>
         </div>
         <div>
           <b data-i18n="rf.cobrar">Cómo cobrar</b>
@@ -182,12 +180,14 @@ function asegurarDialogo(): HTMLDialogElement {
         <button id="licVarios" class="ghost" type="button" data-i18n="lp.varios">Ya compré (varios TXID)</button>
         <button id="licVariosProcesar" class="primary" type="button" hidden data-i18n="lp.verificar">Verificar pago</button>
         <button id="licComprobante" class="ghost" type="button" hidden data-i18n="lp.comprobante">Copiar comprobante</button>
-        <button id="licImportar" class="ghost" type="button" data-i18n="lp.importar">Importar .lic</button>
+        <a id="licAvisarLic" class="ghost" href="https://t.me/klinario_admin" target="_blank" rel="noopener noreferrer"></a>
         <button id="licCancelar" class="ghost" type="button" hidden data-i18n="lp.cancelar">Cancelar</button>
       </div>
+      <p class="empty-note"><a id="licAvisar" href="https://t.me/klinario_admin" target="_blank" rel="noopener noreferrer"></a></p>
       <p id="licMsg" class="empty-note"></p>
       <footer>
         <span class="empty-note" data-i18n="lp.pie">La prueba dura 7 días; al vencer, modo lectura.</span>
+        <a id="licAyuda" class="empty-note" href="https://t.me/klinario_admin" target="_blank" rel="noopener noreferrer"></a>
         <button id="licDone" class="ghost" type="button" data-i18n="lp.cerrar">Cerrar</button>
       </footer>
     </div>
@@ -216,6 +216,10 @@ function asegurarDialogo(): HTMLDialogElement {
   const comDias = d.querySelector('#licComDias') as HTMLElement;
   const comVacio = d.querySelector('#licComVacio') as HTMLElement;
   const comCargar = d.querySelector('#licComCargar') as HTMLButtonElement;
+  const avisoPago = d.querySelector('#licAvisar') as HTMLAnchorElement;
+  const avisoLic = d.querySelector('#licAvisarLic') as HTMLAnchorElement;
+  const avisoAcum = d.querySelector('#licComPedir') as HTMLAnchorElement;
+  const avisoAyuda = d.querySelector('#licAyuda') as HTMLAnchorElement;
   const comprobanteBtn = d.querySelector('#licComprobante') as HTMLButtonElement;
   const verificarBtn = d.querySelector('#licVerificar') as HTMLButtonElement;
   const variosBtn = d.querySelector('#licVarios') as HTMLButtonElement;
@@ -413,6 +417,38 @@ function asegurarDialogo(): HTMLDialogElement {
     }
   });
 
+  /**
+   * Actualiza los enlaces al dueño de cada flujo. Telegram recibe el borrador
+   * codificado en el chat y el usuario toca «Enviar»: sin token de bot en la
+   * app no hay (ni debe haber) envío automático.
+   */
+  function actualizarAvisos(): void {
+    const codigo = (codigoEl.textContent ?? '').trim();
+    const propio = codigo !== '' && codigo !== '—' ? codigo : '';
+    const plan = planSel.value;
+    const red = netSel.value;
+
+    avisoPago.textContent = t('rf.avisar', { usuario: `@${USUARIO_COBRO}` });
+    avisoPago.href = enlaceAviso(
+      textoAviso('pago', {
+        codigo: propio,
+        plan,
+        red,
+        txid: txidInput.value.trim(),
+        monto: `${precioUsdt(plan as PlanId)} USDT`,
+      }),
+    );
+
+    avisoLic.textContent = t('rf.avisarImportar', { usuario: `@${USUARIO_COBRO}` });
+    avisoLic.href = enlaceAviso(textoAviso('lic', { codigo: propio }));
+
+    avisoAcum.textContent = t('rf.pedirAcumulado');
+    avisoAcum.href = enlaceAviso(textoAviso('acumulado', { codigo: propio }));
+
+    avisoAyuda.textContent = t('rf.ayuda');
+    avisoAyuda.href = enlaceAviso(textoAviso('soporte', { codigo: propio }));
+  }
+
   /** Pinta el último acumulado verificado, solo si es del código propio. */
   async function pintarAcumulado(codigoPropio: string | undefined): Promise<void> {
     try {
@@ -481,10 +517,14 @@ function asegurarDialogo(): HTMLDialogElement {
     } catch {
       preview.textContent = '';
     }
+
+    actualizarAvisos();
   }
 
   planSel.addEventListener('change', () => void actualizarDatos());
   netSel.addEventListener('change', () => void actualizarDatos());
+  // El TXID va dentro del borrador: el enlace se arma mientras se escribe.
+  txidInput.addEventListener('input', () => actualizarAvisos());
   void actualizarDatos();
 
   async function verificarYRegistrar(txid: string, plan: PlanId, net: Net): Promise<void> {
@@ -550,6 +590,14 @@ function asegurarDialogo(): HTMLDialogElement {
       await actualizarDatos();
     } catch (error) {
       if (abort === controlador) {
+        // Ocultar de inmediato: la UI no debe quedar en «esperando…» mientras
+        // se intenta limpiar el pendiente ni mientras falla el guardado.
+        cancelar.hidden = true;
+        msg.textContent = signal.aborted
+          ? t('lp.cancelada')
+          : error instanceof Error
+            ? error.message
+            : t('lp.errorVerificar');
         // Un TXID ya aplicado en este equipo no se va a recuperar nunca:
         // limpiamos el pendiente para que «Recuperar compra» no quede atascado.
         if (error instanceof ChainError && error.code === 'YA_USADO') {
@@ -562,11 +610,6 @@ function asegurarDialogo(): HTMLDialogElement {
             // El pendiente queda para el próximo intento.
           }
         }
-        msg.textContent = signal.aborted
-          ? t('lp.cancelada')
-          : error instanceof Error
-            ? error.message
-            : t('lp.errorVerificar');
       }
     } finally {
       if (abort === controlador) {
@@ -678,45 +721,6 @@ function asegurarDialogo(): HTMLDialogElement {
     }
     alternarVarios(false);
     void verificarVarios(txids, planSel.value as PlanId, netSel.value as Net);
-  });
-
-  d.querySelector('#licImportar')?.addEventListener('click', async () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.lic,text/plain';
-    input.addEventListener('change', async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const texto = await file.text();
-      msg.textContent = t('lp.verificando');
-      try {
-        const payload = await verifyToken(texto.trim(), { hwid: obtenerHwid() });
-        const ahora = Math.floor(Date.now() / 1000);
-        const { registro } = await cargarYAsegurar(ahora);
-        const nuevo = aplicarToken(registro, payload, ahora);
-        await guardarRegistro(nuevo);
-        onCambioActual?.();
-        const r = resumenToken(payload);
-        const equipo = r.portatil ? t('lp.portatil') : r.hwid;
-        const pagos = tn('lp.pagoUno', 'lp.pagos', r.pagos);
-        const redes = r.redes.length > 0 ? ` (${r.redes.join(' + ')})` : '';
-        const extra = r.diasExtra > 0 ? t('lp.extra', { n: r.diasExtra, total: r.diasTotales }) : '';
-        msg.textContent =
-          t('lp.importada', {
-            plan: r.plan,
-            emitida: fecha(r.issuedAt),
-            desde: fecha(r.notBefore),
-            hasta: fecha(r.expiresAt),
-          }) +
-          ' ' +
-          t('lp.equipo', { equipo }) +
-          ` ${pagos}${redes}.${extra}`;
-        await actualizarDatos();
-      } catch (error) {
-        msg.textContent = error instanceof Error ? error.message : t('lp.tokenInvalido');
-      }
-    });
-    input.click();
   });
 
   dialogo = d;
