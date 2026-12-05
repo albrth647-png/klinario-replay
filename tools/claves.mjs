@@ -5,7 +5,7 @@
  *
  * - La privada se escribe en `licencias/privada.jwk` (ignorada por git, modo 600).
  *   Nunca se imprime, nunca se sube, nunca se compila en la app.
- * - La pública se imprime en JWK: se pega en `src/license/pubkey.ts`.
+ * - La pública se imprime en JWK: se pega en `src/pago/pubkey.ts`.
  *
  * Uso: npm run claves [-- --forzar]
  */
@@ -48,6 +48,6 @@ chmodSync(PRIVADA, 0o600);
 console.log('\nClave privada guardada en licencias/privada.jwk (ignorada por git).\n');
 console.log('Respáldala en un medio cifrado y no la compartas: sin ella no se pueden emitir .lic nuevos.');
 console.log('Si la pierdes, los pagos on-chain siguen funcionando; solo se pierde el modo .lic.\n');
-console.log('Clave pública (pegar en src/license/pubkey.ts):\n');
+console.log('Clave pública (pegar en src/pago/pubkey.ts):\n');
 console.log(`export const PUBKEY_JWK: JsonWebKey = ${JSON.stringify(publica, null, 2)};`);
 console.log('\nDespués pon PUBKEY_ES_DEV = false.\n');

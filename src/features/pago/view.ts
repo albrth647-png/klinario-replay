@@ -16,17 +16,17 @@ import { compartir } from '../../referidos/compartir';
 import { enlaceAviso, textoAviso, USUARIO_COBRO } from '../../referidos/aviso';
 import { acumuladoDe, leerAcumulado, leerSnapshot } from '../../referidos/snapshot-archivo';
 import { construirEnlace, leerEnlace, mensajeCompartir } from '../../referidos/enlace';
-import { verificarPago, ChainError } from '../../license/chain';
-import { DIRECCIONES } from '../../license/config';
+import { verificarPago, ChainError } from '../../pago/chain';
+import { DIRECCIONES } from '../../pago/config';
 import {
   calcularEntitlement,
   cargarYAsegurar,
   registrarPago,
   type Entitlement,
-} from '../../license/entitlement';
-import { obtenerHwid } from '../../license/hwid';
-import { PLANES, montoEsperado, precioUsdt } from '../../license/plans';
-import type { Net, PlanId } from '../../license/types';
+} from '../../pago/entitlement';
+import { obtenerHwid } from './hwid';
+import { PLANES, montoEsperado, precioUsdt } from '../../pago/plans';
+import type { Net, PlanId } from '../../pago/types';
 import { fecha, t, tn, traducirDocumento } from '../../i18n/t.ts';
 
 const CLAVE_PENDIENTE = 'licensePendiente';

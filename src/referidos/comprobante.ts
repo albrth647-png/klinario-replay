@@ -10,8 +10,8 @@
  * Módulo puro: solo compone texto.
  */
 
-import { PLANES, diasExtraReferido, precioUsdt } from '../license/plans.ts';
-import type { Net, PlanId } from '../license/types.ts';
+import { PLANES, diasExtraReferido, precioUsdt } from '../pago/plans.ts';
+import type { Net, PlanId } from '../pago/types.ts';
 
 export type DatosComprobante = {
   /** Código de quien recomendó; vacío si la compra no vino de nadie. */

@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto';
 
 import { describe, expect, test } from 'vitest';
 
-import { aplicarToken } from '../src/license/entitlement';
-import { cargarRegistro, guardarRegistro, registroVacio, type LicenseRegistry } from '../src/license/store';
+import { aplicarToken } from '../src/pago/entitlement';
+import { cargarRegistro, guardarRegistro, registroVacio, type LicenseRegistry } from '../src/pago/store';
 
 const AHORA = 1_800_000_000;
 

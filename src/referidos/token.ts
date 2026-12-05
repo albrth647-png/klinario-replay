@@ -13,10 +13,10 @@
  * especificadores sin extensión.
  */
 import { validar as validarCodigo } from '../referidos/codigo.ts';
-import { fromBase64Url } from './base64url.ts';
-import { canonicalJson, type JsonValue } from './canonical.ts';
-import { PUBKEY_JWK } from './pubkey.ts';
-import type { Net, PlanId, TokenPayload } from './types';
+import { fromBase64Url } from '../pago/base64url.ts';
+import { canonicalJson, type JsonValue } from '../pago/canonical.ts';
+import { PUBKEY_JWK } from '../pago/pubkey.ts';
+import type { Net, PlanId, TokenPayload } from '../pago/types';
 
 export const TOKEN_PREFIX = 'KLR1';
 

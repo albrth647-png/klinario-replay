@@ -6,9 +6,9 @@
  */
 
 import type { Dep } from '../../app/ports';
-import type { Entitlement } from '../../license/entitlement';
+import type { Entitlement } from '../../pago/entitlement';
 import { estadoLicencia } from './view';
-import { permisosDe, type Permisos } from '../../license/gates';
+import { permisosDe, type Permisos } from '../../pago/gates';
 
 export function permisosVigentes(ctx: Dep): Permisos {
   return permisosDe(ctx().estado.get().derecho);

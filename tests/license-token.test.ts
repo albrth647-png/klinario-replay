@@ -2,10 +2,10 @@ import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 
 import { describe, expect, test } from 'vitest';
 
-import { toBase64Url } from '../src/license/base64url';
-import { canonicalJson, type JsonValue } from '../src/license/canonical';
-import { LicenseError, verifyToken } from '../src/license/token';
-import type { TokenPayload } from '../src/license/types';
+import { toBase64Url } from '../src/pago/base64url';
+import { canonicalJson, type JsonValue } from '../src/pago/canonical';
+import { LicenseError, verifyToken } from '../src/referidos/token';
+import type { TokenPayload } from '../src/pago/types';
 
 const AHORA = 1_800_000_000;
 const DIA = 86_400;

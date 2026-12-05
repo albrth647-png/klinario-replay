@@ -11,9 +11,9 @@ import {
   leerEstado,
   permisosVigentes,
   refrescarDerecho,
-} from '../src/features/license/model';
-import type { Entitlement } from '../src/license/entitlement';
-import { borrarRegistro } from '../src/license/store';
+} from '../src/features/pago/model';
+import type { Entitlement } from '../src/pago/entitlement';
+import { borrarRegistro } from '../src/pago/store';
 
 function derecho(over: Partial<Entitlement> = {}): Entitlement {
   return {

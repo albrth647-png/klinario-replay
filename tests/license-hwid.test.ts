@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { crearHwid, HWID_CLAVE } from '../src/license/hwid';
+import { crearHwid, HWID_CLAVE } from '../src/features/pago/hwid';
 
 function almacen(inicial: string | null = null) {
   const datos = new Map<string, string>();

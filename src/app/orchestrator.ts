@@ -13,7 +13,8 @@ import { atribuirDesdeEnlace } from '../referidos/atribucion';
 import { crearChart } from '../features/chart';
 import { crearDiario } from '../features/journal';
 import { crearBiblioteca } from '../features/library';
-import { crearLicencia } from '../features/license';
+import { crearLicencia } from '../features/pago';
+import { crearScript } from '../features/script';
 import { crearShell } from '../features/shell';
 import { crearFuentes } from '../features/sources';
 import * as db from '../data/db';
@@ -61,6 +62,7 @@ export async function createApp(): Promise<void> {
   ctx.chart = crearChart(() => ctx);
   ctx.library = crearBiblioteca(() => ctx);
   ctx.sources = crearFuentes(() => ctx);
+  ctx.script = crearScript(() => ctx);
   ctx.shell = crearShell(() => ctx);
 
   // Suscripciones antes de arrancar: el primer `license:changed` ya repinta.
@@ -69,6 +71,7 @@ export async function createApp(): Promise<void> {
   ctx.chart.montar();
   ctx.library.montar();
   ctx.sources.montar();
+  ctx.script.montar();
   ctx.shell.montar();
 
   instalarTestApi(() => ({

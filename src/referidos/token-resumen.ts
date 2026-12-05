@@ -4,7 +4,7 @@
  * comprobado por `verifyToken`.
  */
 
-import type { Net, PlanId, TokenPayload } from './types';
+import type { Net, PlanId, TokenPayload } from '../pago/types';
 
 export type ResumenToken = {
   plan: PlanId;

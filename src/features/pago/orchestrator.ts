@@ -5,7 +5,7 @@
 
 import { porId } from '../../app/dom';
 import type { Dep, LicenseApi } from '../../app/ports';
-import type { Entitlement } from '../../license/entitlement';
+import type { Entitlement } from '../../pago/entitlement';
 import { abrirLicencia, estadoLicencia } from './view';
 import { fecha, t } from '../../i18n/t.ts';
 import { derechoVigente, leerEstado, permisosVigentes, refrescarDerecho } from './model';

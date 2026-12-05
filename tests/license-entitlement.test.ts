@@ -7,8 +7,8 @@ import {
   calcularEntitlement,
   RegistryError,
   yaUsado,
-} from '../src/license/entitlement';
-import type { LicenseRegistry } from '../src/license/store';
+} from '../src/pago/entitlement';
+import type { LicenseRegistry } from '../src/pago/store';
 
 const DIA = 86_400;
 const AHORA = 1_800_000_000;

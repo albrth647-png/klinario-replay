@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { montoEsperado, PLANES, precioUsdt } from '../src/license/plans';
-import type { Net, PlanId } from '../src/license/types';
+import { montoEsperado, PLANES, precioUsdt } from '../src/pago/plans';
+import type { Net, PlanId } from '../src/pago/types';
 
 const DOC: Record<PlanId, { trc20: string; bep20: string }> = {
   '1m': { trc20: '9990000', bep20: '9990000000000000000' },

@@ -14,6 +14,9 @@ export default mergeConfig(
       environment: 'node',
       // Los tests son de lógica pura: si uno tarda más, algo está mal.
       testTimeout: 10_000,
+      // Serial por defecto: en este entorno el paralelismo de workers colapsa
+      // (timeout/Bus error); con ejecución serial todos los ficheros pasan.
+      fileParallelism: false,
       coverage: {
         provider: 'v8',
         reporter: ['text', 'html'],

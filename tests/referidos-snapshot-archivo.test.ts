@@ -2,8 +2,8 @@ import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 
 import { describe, expect, test } from 'vitest';
 
-import { toBase64Url } from '../src/license/base64url';
-import { canonicalJson } from '../src/license/canonical';
+import { toBase64Url } from '../src/pago/base64url';
+import { canonicalJson } from '../src/pago/canonical';
 import { generar } from '../src/referidos/codigo';
 import { snapshotDe, type Snapshot } from '../src/referidos/snapshot';
 import type { Evento } from '../src/referidos/libro';

@@ -2,12 +2,12 @@ import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 
 import { describe, expect, test } from 'vitest';
 
-import { toBase64Url } from '../src/license/base64url';
-import { canonicalJson, type JsonValue } from '../src/license/canonical';
-import { diasExtraReferido } from '../src/license/plans';
-import { LicenseError, verifyToken } from '../src/license/token';
-import { resumenToken } from '../src/license/token-resumen';
-import type { TokenPayload } from '../src/license/types';
+import { toBase64Url } from '../src/pago/base64url';
+import { canonicalJson, type JsonValue } from '../src/pago/canonical';
+import { diasExtraReferido } from '../src/pago/plans';
+import { LicenseError, verifyToken } from '../src/referidos/token';
+import { resumenToken } from '../src/referidos/token-resumen';
+import type { TokenPayload } from '../src/pago/types';
 import { generar } from '../src/referidos/codigo.ts';
 
 const AHORA = 1_800_000_000;

@@ -57,13 +57,13 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { fromBase64Url, toBase64Url } from '../src/license/base64url.ts';
-import { canonicalJson } from '../src/license/canonical.ts';
-import { verificarBep20 } from '../src/license/chain/bep20.ts';
-import { normalizarTxid, verificarPago } from '../src/license/chain/index.ts';
-import { esChecksumValido } from '../src/license/eip55.ts';
-import { PLANES, montoEsperado } from '../src/license/plans.ts';
-import { verifyToken } from '../src/license/token.ts';
+import { fromBase64Url, toBase64Url } from '../src/pago/base64url.ts';
+import { canonicalJson } from '../src/pago/canonical.ts';
+import { verificarBep20 } from '../src/pago/chain/bep20.ts';
+import { normalizarTxid, verificarPago } from '../src/pago/chain/index.ts';
+import { esChecksumValido } from '../src/pago/eip55.ts';
+import { PLANES, montoEsperado } from '../src/pago/plans.ts';
+import { verifyToken } from '../src/referidos/token.ts';
 import { auditarLibro } from '../src/referidos/auditoria.ts';
 import { generar, validar } from '../src/referidos/codigo.ts';
 import { leerComprobante, queFalta } from '../src/referidos/comprobante-parse.ts';
@@ -840,6 +840,11 @@ async function auditar() {
 function snapshot() {
   const codigo = pos[1];
   if (codigo === undefined) fallar('uso', 'snapshot <codigo> [--salida x.klrsnap]');
+
+  const referidores = leerJsonl(F_REFERIDORES);
+  if (!referidores.some((referidor) => referidor.codigo === codigo)) {
+    fallar('referidor_desconocido');
+  }
 
   const contenido = snapshotDe(codigo, leerEventos(), ahora());
   const ruta = String(opcion('clave', join(RAIZ, 'licencias', 'privada.jwk')));

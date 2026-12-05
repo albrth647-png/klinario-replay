@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { permisosDe } from '../src/license/gates';
-import type { Entitlement } from '../src/license/entitlement';
+import { permisosDe } from '../src/pago/gates';
+import type { Entitlement } from '../src/pago/entitlement';
 
 describe('permisosDe', () => {
   test('la licencia como gate ha desaparecido: todo está disponible', () => {

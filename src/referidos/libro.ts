@@ -10,7 +10,7 @@
  */
 
 import { comisionUsdt } from './dinero.ts';
-import type { PlanId } from '../license/types.ts';
+import type { PlanId } from '../pago/types.ts';
 
 export type Net = 'bep20' | 'trc20';
 export type Estado = 'prueba' | 'pago' | 'suspendido';

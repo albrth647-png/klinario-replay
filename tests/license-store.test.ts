@@ -2,11 +2,11 @@ import 'fake-indexeddb/auto';
 
 import { beforeEach, describe, expect, test } from 'vitest';
 
-import { borrarRegistro, cargarRegistro, guardarRegistro } from '../src/license/store';
-import { calcularEntitlement, cargarYAsegurar, registrarPago, RegistryError } from '../src/license/entitlement';
+import { borrarRegistro, cargarRegistro, guardarRegistro } from '../src/pago/store';
+import { calcularEntitlement, cargarYAsegurar, registrarPago, RegistryError } from '../src/pago/entitlement';
 import { validar } from '../src/referidos/codigo';
 import { setMeta } from '../src/data/db';
-import type { LicenseRegistry } from '../src/license/store';
+import type { LicenseRegistry } from '../src/pago/store';
 
 const AHORA = 1_800_000_000;
 

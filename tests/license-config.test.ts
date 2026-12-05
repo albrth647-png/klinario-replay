@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { DIRECCIONES } from '../src/license/config';
+import { DIRECCIONES } from '../src/pago/config';
 
 describe('direcciones de cobro', () => {
   test('la TRC-20 es una dirección base58 de 34 caracteres', () => {
