@@ -74,16 +74,31 @@ describe('atestación: cadena y confianza', () => {
   });
 
   test('rechaza una hoja revocada', () => {
-    const huella = new X509Certificate(Buffer.from(HOJA_OK, 'base64')).fingerprint256;
-    expect(verificar([HOJA_OK, RAIZ], { revocadas: [huella] })).toMatchObject({
+    const serie = new X509Certificate(Buffer.from(HOJA_OK, 'base64')).serialNumber;
+    expect(verificar([HOJA_OK, RAIZ], { revocadas: [serie] })).toMatchObject({
       ok: false,
       motivo: 'revocado',
     });
   });
 
+  test('la serie se compara en el formato de la lista de Google', () => {
+    // Mayúsculas y ceros a la izquierda no son un detalle de estilo: con la
+    // comparación en crudo, una clave revocada pasaría por buena.
+    const serie = new X509Certificate(Buffer.from(HOJA_OK, 'base64')).serialNumber;
+    expect(verificar([HOJA_OK, RAIZ], { revocadas: [`00${serie.toLowerCase()}`] }).ok).toBe(false);
+  });
+
   test('una hoja revocada no afecta a las demás', () => {
-    const otra = new X509Certificate(Buffer.from(HOJA_OTRO_CHALLENGE, 'base64')).fingerprint256;
+    const otra = new X509Certificate(Buffer.from(HOJA_OTRO_CHALLENGE, 'base64')).serialNumber;
     expect(verificar([HOJA_OK, RAIZ], { revocadas: [otra] }).ok).toBe(true);
+  });
+
+  test('se rechaza cualquier eslabón revocado, no solo la hoja', () => {
+    const raiz = new X509Certificate(Buffer.from(RAIZ, 'base64')).serialNumber;
+    expect(verificar([HOJA_OK, RAIZ], { revocadas: [raiz] })).toMatchObject({
+      ok: false,
+      motivo: 'revocado',
+    });
   });
 });
 

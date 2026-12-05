@@ -25,3 +25,6 @@ __pycache__/
 
 # Temporales de capturas y datos de prueba
 .tmp-*
+
+# Panel: datos de identidades (se generan en el servidor, no se versionan).
+tools/panel/datos/

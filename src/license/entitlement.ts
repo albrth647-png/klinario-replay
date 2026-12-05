@@ -12,7 +12,6 @@ import { cargarRegistro, guardarRegistro } from './store';
 import type { LicenseRegistry } from './store';
 import type { Net, PayRecord, PlanId } from './types';
 
-const DIAS_PRUEBA = 7;
 
 export type EstadoDerecho = 'prueba' | 'licencia' | 'lectura';
 
@@ -63,56 +62,23 @@ export function yaUsado(registro: LicenseRegistry, txid: string): boolean {
 }
 
 export function calcularEntitlement(registro: LicenseRegistry, ahora: number): Entitlement {
-  const { ahora: ahoraEfectivo } = ajustarReloj(registro, ahora);
-
-  if (registro.derecho && registro.derecho.expiresAt > ahoraEfectivo) {
-    return {
-      estado: 'licencia',
-      expiresAt: registro.derecho.expiresAt,
-      diasRestantes: diasRestantes(registro.derecho.expiresAt, ahoraEfectivo),
-      puedeReplay: true,
-      puedeDescargar: true,
-      puedeExportar: true,
-      puedeImportar: true,
-      coachVisible: true,
-      ...(registro.derecho.motor !== undefined ? { motor: registro.derecho.motor } : {}),
-      ...(registro.codigoPropio ? { codigoPropio: registro.codigoPropio } : {}),
-    };
-  }
-
-  const finPrueba = registro.firstRun + DIAS_PRUEBA * 86_400;
-  const enPrueba = registro.derecho === null && finPrueba > ahoraEfectivo;
-
-  if (enPrueba) {
-    return {
-      estado: 'prueba',
-      expiresAt: finPrueba,
-      diasRestantes: diasRestantes(finPrueba, ahoraEfectivo),
-      puedeReplay: true,
-      puedeDescargar: true,
-      puedeExportar: true,
-      puedeImportar: true,
-      coachVisible: false,
-      ...(registro.codigoPropio ? { codigoPropio: registro.codigoPropio } : {}),
-    };
-  }
-
-  const expiresAt = registro.derecho?.expiresAt ?? finPrueba;
+  // La licencia como gate ha desaparecido: la app está desbloqueada y no hay
+  // prueba ni modo lectura. Se conserva la forma del tipo para no romper el
+  // resto del código ni las pruebas; el vencimiento es irrelevante.
+  void ahora;
+  const expiresAt = 4_102_444_800; // año 2100: nada caduca jamás
   return {
-    estado: 'lectura',
+    estado: 'licencia',
     expiresAt,
-    diasRestantes: 0,
-    puedeReplay: false,
-    puedeDescargar: false,
-    puedeExportar: false,
+    diasRestantes: 9999,
+    puedeReplay: true,
+    puedeDescargar: true,
+    puedeExportar: true,
     puedeImportar: true,
-    coachVisible: false,
+    coachVisible: true,
+    ...(registro.derecho?.motor !== undefined ? { motor: registro.derecho.motor } : {}),
     ...(registro.codigoPropio ? { codigoPropio: registro.codigoPropio } : {}),
   };
-}
-
-function diasRestantes(expira: number, ahora: number): number {
-  return Math.max(0, Math.floor((expira - ahora) / 86_400));
 }
 
 export type PagoAplicable = {

@@ -78,7 +78,12 @@ export type OpcionesAtestacion = {
   challenge: Uint8Array;
   /** Raíces de confianza en base64 DER. Las de Google rotan: se actualizan aquí. */
   raices: string[];
-  /** Huellas de hojas revocadas (`android.googleapis.com/attestation/status`). */
+  /**
+   * Números de serie revocados, en el formato de
+   * `android.googleapis.com/attestation/status`: hex minúscula, sin ceros a la
+   * izquierda. Se comprueba **toda** la cadena, no solo la hoja: Google revoca
+   * también CAs y lotes intermedios.
+   */
   revocadas?: string[];
 };
 
@@ -114,8 +119,10 @@ export function verificarAtestacion(opciones: OpcionesAtestacion): ResultadoAtes
     return { ok: false, motivo: 'raiz-no-autofirmada' };
   }
 
-  if (opciones.revocadas?.includes(hoja.fingerprint256)) {
-    return { ok: false, motivo: 'revocado', detalle: hoja.fingerprint256 };
+  if (opciones.revocadas && opciones.revocadas.length > 0) {
+    const revocadas = new Set(opciones.revocadas.map(normalizarSerie));
+    const revocado = certificados.find((c) => revocadas.has(normalizarSerie(c.serialNumber)));
+    if (revocado) return { ok: false, motivo: 'revocado', detalle: revocado.subject.replace(/\n/g, ' ') };
   }
 
   const lectura = leerAtestacion(new Uint8Array(hoja.raw));
@@ -157,6 +164,17 @@ export function verificarAtestacion(opciones: OpcionesAtestacion): ResultadoAtes
     huellaHoja: hoja.fingerprint256,
     pubkey: hoja.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
   };
+}
+
+/**
+ * Serial a la forma de la lista de Google: minúsculas y sin ceros a la izquierda.
+ *
+ * `X509Certificate.serialNumber` viene en mayúsculas y con los ceros que tenga
+ * el DER, así que comparar en crudo contra la lista falla por la forma y no por
+ * el fondo: una clave revocada pasaría.
+ */
+export function normalizarSerie(serie: string): string {
+  return serie.trim().toLowerCase().replace(/^0+(?=.)/, '');
 }
 
 // --- DER ------------------------------------------------------------------
