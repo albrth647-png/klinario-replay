@@ -2,7 +2,7 @@
  * Descargas directas (Binance, FXAbsolute).
  *
  * El panel elige fuente, busca activos y descarga 30 días de M1. Todo respeta
- * el permiso de descarga del entitlement vigente.
+ * el permiso de descarga del derecho vigente.
  */
 
 import type { Dep } from '../../app/ports';
@@ -77,8 +77,8 @@ export function crearDescargas(ctx: Dep): {
 
   /** Descarga 30 días de M1 y los guarda como dataset con su licencia. */
   async function start(symbol: string): Promise<void> {
-    const { dom, license, library, shell } = ctx();
-    if (!license.permisos().descargar) {
+    const { dom, entitlement, library, shell } = ctx();
+    if (!entitlement.permisos().descargar) {
       shell.toast(t('dl.modoLectura'));
       return;
     }
@@ -119,8 +119,8 @@ export function crearDescargas(ctx: Dep): {
   }
 
   function abrir(): void {
-    const { dom, license, shell } = ctx();
-    if (!license.permisos().descargar) {
+    const { dom, entitlement, shell } = ctx();
+    if (!entitlement.permisos().descargar) {
       shell.toast(t('dl.modoLectura'));
       return;
     }

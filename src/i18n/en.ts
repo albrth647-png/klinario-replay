@@ -9,9 +9,9 @@ import type { Clave } from './claves.ts';
 
 export const en: Record<Clave, string> = {
   // ------------------------------------------------------------ metadatos
-  'meta.title': 'Klinario Replay — offline manual replay, journal and license',
+  'meta.title': 'Klinario Replay — offline manual replay and journal',
   'meta.desc':
-    'Manual market replay, trade journal and license. 100% on your device, no account, no internet needed.',
+    'Manual market replay and trade journal. 100% on your device, no account, no internet needed.',
   'meta.ogTitle': 'Klinario Replay — practise offline',
   'meta.ogDesc':
     'Manual replay, trade journal and no account: it works offline and uploads nothing to any server.',
@@ -21,7 +21,6 @@ export const en: Record<Clave, string> = {
   'head.cambiarActivo': 'Switch instrument',
   'head.replay': 'Manual replay',
   'head.diario': 'Trade journal',
-  'head.licencia': 'License',
   'head.importar': 'Import CSV',
 
   // -------------------------------------------------------------------- pwa
@@ -31,7 +30,7 @@ export const en: Record<Clave, string> = {
 
   // -------------------------------------------------------------------- home
   'hero.title': 'The market,\nin your hands.',
-  'hero.lead': 'Professional replay, journal and license. All on your device, no servers.',
+  'hero.lead': 'Professional replay and trade journal. All on your device.',
   'hero.cargar': 'Load instrument',
   'hero.abrir': 'Open chart',
   'hero.verGrafico': 'View chart',
@@ -63,16 +62,7 @@ export const en: Record<Clave, string> = {
   'biblio.lead': 'Your saved instruments.',
   'biblio.abrir': 'Open library',
 
-  // ---------------------------------------------------------------- licencia
-  'lic.title': 'License',
-  'lic.kicker': 'Your license',
-  'lic.comprobando': 'Checking…',
-  'lic.lead': 'All local, no servers.',
-  'lic.gestionar': 'Manage license',
-  'lic.li1': '7-day trial with every feature.',
-  'lic.li2': 'Payment in USDT over TRC-20 or BEP-20.',
-  'lic.li3': 'When it expires, read-only mode: your data stays on your phone.',
-
+  // ---------------------------------------------------------------- subscription
   // ----------------------------------------------------------------- ajustes
   'ajustes.title': 'Settings',
   'ajustes.lead': 'Account settings.',
@@ -168,8 +158,6 @@ export const en: Record<Clave, string> = {
   'dl.velas': '{symbol}: {n} bars…',
   'dl.listo': '{symbol}: {n} bars from {dias} days',
   'dl.guardado': '{symbol} saved to the library.',
-  'dl.modoLectura': 'Read-only mode: you cannot download data.',
-
   // ------------------------------------------------------- puente MT5
   'mt5.titulo': 'Connect MT5',
   'mt5.ayuda': 'The MT5 bridge runs on your PC. Start it with:',
@@ -322,19 +310,6 @@ export const en: Record<Clave, string> = {
     'I saw {n} closed trades.\nI measured a sample that is still short.\nI suggest keeping a record before turning this into a conclusion.',
   'hallazgo.H-12.textoUno':
     'I saw {n} closed trade.\nI measured a sample that is still short.\nI suggest keeping a record before turning this into a conclusion.',
-  'coach.detallePrueba': '{n} days left with every feature.',
-  'coach.detalleLicencia': 'Valid until {fecha}.',
-  'coach.detalleLectura': 'No replay, download, export or coach.',
-  'coach.activa': 'License active',
-  'coach.pruebaActiva': 'Trial active',
-  'coach.sinDatos': 'No license data',
-  'coach.todoLocal': 'All local, no servers.',
-  'coach.prueba': 'Trial: {n} days left',
-  'coach.licenciaHasta': 'License active until {fecha}',
-  'coach.modoLecturaCorto': 'Read-only mode',
-  'coach.detallePruebaDias': 'Days left with every feature: {n}.',
-  'coach.modoLectura': 'Read-only mode: no replay, no download, no export, no coach.',
-
   // ------------------------------------------------------------ tarjetas home
   'card.grafico': 'Your chart',
   'card.sinActivo': 'No instrument loaded',
@@ -343,13 +318,12 @@ export const en: Record<Clave, string> = {
   'card.operaciones': '{n} trades · {neto}',
   'card.sinOperaciones': 'No trades',
   'card.biblioteca': 'Instrument library',
+  'card.referidos': 'Referrals',
   'card.descargar': 'Download data',
   'card.descargarBoton': 'Download',
-  'card.licencia': 'License',
   'card.ajustes': 'Settings',
   'card.moneda': 'Account currency: {moneda}',
   'card.verDiario': 'View journal',
-  'card.verLicencia': 'View license',
   'card.abrirAjustes': 'Open settings',
   'card.fuentes': 'Available sources: {n}',
   'cmdk.activo': 'Instrument',
@@ -362,7 +336,6 @@ export const en: Record<Clave, string> = {
   'cmdk.graficoHint': 'Your chart',
   'cmdk.diarioHint': 'Trade journal',
   'cmdk.bibliotecaHint': 'Saved instruments',
-  'cmdk.licenciaHint': 'License status',
   'cmdk.ajustesHint': 'Settings',
 
   // ---------------------------------------------------------------- importación
@@ -391,78 +364,20 @@ export const en: Record<Clave, string> = {
   'lectura.replay': 'Read-only mode: you cannot use the replay.',
   'lectura.exportar': 'Read-only mode: you cannot export.',
   'lectura.cargaActivo': 'Load an instrument to use the replay.',
+  'dl.modoLectura': 'Read-only mode: you cannot download data.',
 
-  // ------------------------------------------------------------ licencia (ui.ts)
-  'lp.titulo': 'License',
-  'lp.plan': 'Plan',
-  'lp.mesUno': '{plan} — {n} month ({dias} days)',
-  'lp.meses': '{plan} — {n} months ({dias} days)',
-  'lp.red': 'Network',
-  'lp.bep20': 'BEP-20 (USDT) — recommended',
-  'lp.trc20': 'TRC-20 (USDT)',
-  'lp.direccion': 'Address',
-  'lp.copiarDireccion': 'Copy address',
+  // ------------------------------------------------------------ referrals (ui.ts)
   'lp.copiado': 'Copied',
-  'lp.monto': 'Exact amount',
-  'lp.unidades': '{n} smallest units',
   'lp.miCodigo': 'My code',
   'lp.copiarCodigo': 'Copy code',
   'lp.compartir': 'Share link',
-  'lp.tengo': 'I have a code',
-  'lp.ayudaCodigo':
-    'If someone gave you one, type it here and paste it next to the TXID: without the code the purchase cannot be attributed.',
-  'lp.txidPlaceholder': '0x… (BEP-20) or 64-hex hash (TRC-20)',
-  'lp.verificar': 'Verify payment',
-  'lp.recuperar': 'Recover purchase',
-  'lp.varios': 'I already paid (several TXIDs)',
-  'lp.comprobante': 'Copy receipt',
-  'lp.importar': 'Import .lic',
-  'lp.cancelar': 'Cancel',
-  'lp.pie': 'The trial lasts 7 days; after that, read-only mode.',
   'lp.cerrar': 'Close',
-  'lp.comisionBep20':
-    'BEP-20 network fee: you pay it (a few cents), it is not refunded. Finality in ~1 s.',
-  'lp.comisionTrc20':
-    'TRC-20 network fee: you pay it (higher), it is not refunded. Finality in ~1 min.',
-  'lp.codigoInvalido': 'That code is not valid: check the letters and dashes.',
-  'lp.codigoAnotado': 'Code saved: {codigo}. Paste it in the message next to the TXID.',
   'lp.sinCodigo': 'You have no code yet; reopen this screen.',
   'lp.noCopiar': 'Could not copy; select the code and copy it by hand.',
   'lp.enlaceCopiado': 'Link copied: paste it wherever you want to share it.',
   'lp.noCompartir': 'Could not share; copy the code by hand.',
   'lp.codigoRoto': 'The saved code is not valid; contact support.',
-  'lp.comprobanteCopiado': 'Receipt copied. Send it to the seller together with the TXID.',
-  'lp.esperandoTrc': 'Waiting for finality on TRON (~1 min)…',
-  'lp.esperandoBep': 'Waiting for confirmation on BSC (~1 s)…',
-  'lp.pagado': 'Payment confirmed. License active until {fecha}.',
-  'lp.excedente':
-    ' You paid {pagado} USDT ({esperado} expected); the excess is not refunded.',
-  'lp.enviaComprobante':
-    ' Copy the receipt and send it to the seller so they add the referral days.',
-  'lp.cancelada': 'Verification cancelled. You can recover the purchase later.',
-  'lp.errorVerificar': 'Verification failed',
-  'lp.pegaTxid': 'Paste the payment TXID.',
-  'lp.variosPrompt': 'Paste the TXIDs separated by commas or line breaks:',
-  'lp.activados': 'Activated {ok}/{total}.',
   'lp.verificando': 'Verifying token…',
-  'lp.importada':
-    'License imported ({plan}): issued {emitida}, valid from {desde}, active until {hasta}.',
-  'lp.equipo': 'Device: {equipo}.',
-  'lp.portatil': 'laptop',
-  'lp.pagoUno': '1 payment',
-  'lp.pagos': '{n} payments',
-  'lp.extra': ' Includes {n} referral days ({total} in total).',
-  'lp.tokenInvalido': 'Invalid token',
-  'lp.comprobando': 'Checking license…',
-  'lp.relojAtras': 'Warning: the clock was turned back; the last known date was used.',
-  'lp.pruebaDias': 'Trial active: {n} days left.',
-  'lp.activaHasta': 'License active until {fecha}.',
-  'lp.lectura': 'Read-only mode: no replay, no download, no export, no coach.',
-  'lp.noLeer': 'Could not read the license.',
-  'lp.pendiente': 'Pending: {txid}… ({red}, {plan})',
-  'lp.atribuido': 'Code of the person who referred you: {codigo}.',
-  'lp.quedaraHasta': 'It will stay active until {fecha}.',
-
   // ------------------------------------------------ referral commissions
   'rf.titulo': 'Referral commissions',
   'rf.sinAcumulado': 'No balance loaded yet: ask @klinario_admin for the file.',
@@ -505,8 +420,6 @@ export const en: Record<Clave, string> = {
   'script.trade.stop': 'stop-loss',
   'script.trade.objetivo': 'target',
   'script.trade.caducidad': 'expiry',
-  'script.soloPago': 'Scripts are available with a paid license only.',
-
   // ----------------------------------------------------------- compartir
   'share.titulo': 'Share your code',
   'share.texto':

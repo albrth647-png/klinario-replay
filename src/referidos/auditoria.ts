@@ -8,8 +8,8 @@
  * Módulo puro: recibe las tres listas y devuelve los problemas encontrados.
  */
 
-import { esChecksumValido } from '../pago/eip55.ts';
-import { PLANES, montoEsperado } from '../pago/plans.ts';
+import { esChecksumValido } from '../shared/pago/eip55.ts';
+import { PLANES, montoEsperado } from '../shared/pago/plans.ts';
 import { validar } from './codigo.ts';
 import { comisionUsdt } from './dinero.ts';
 import {

@@ -6,7 +6,7 @@
  */
 
 import type { DatasetRecord } from '../data/db';
-import type { Entitlement } from '../pago/entitlement';
+import type { Entitlement } from '../shared/entitlement';
 
 export type MotivoDataset = 'carga' | 'import' | 'descarga' | 'borrado';
 
@@ -19,8 +19,8 @@ export type Hechos = {
   'instrument:changed': { symbol: string };
   /** Se cambiaron o borraron los datos guardados. */
   'data:cleared': { motivo: 'biblioteca' | 'diario' };
-  /** Cambió el derecho de uso (pago, importación de `.lic` o fallo de lectura). */
-  'license:changed': { derecho: Entitlement | null };
+  /** Cambió el derecho de uso (suscripción, expiración o fallo de lectura). */
+  'entitlement:changed': { derecho: Entitlement | null };
   /** El diario tiene otra cosa que mostrar (alta, borrado o edición). */
   'journal:changed': { total: number };
 };

@@ -1,7 +1,7 @@
 /**
  * Bus tipado de hechos.
  *
- * Solo transporta hechos ya consumados (`dataset:changed`, `license:changed`…).
+ * Solo transporta hechos ya consumados (`dataset:changed`, `entitlement:changed`…).
  * Los comandos no viajan por aquí: se llaman directamente. Los handlers son
  * síncronos y sus errores se capturan uno a uno, así que un oyente roto no
  * impide que los demás reciban el hecho.

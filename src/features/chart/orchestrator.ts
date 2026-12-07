@@ -80,7 +80,7 @@ export function crearChart(ctx: Dep): ChartApi {
    * desmonta el widget anterior.
    */
   async function cargar(record: store.DatasetRecord): Promise<boolean> {
-    const { journal, license } = ctx();
+    const { journal, entitlement } = ctx();
     const nuevas = toBars(record.columns);
     if (nuevas.length === 0) return false;
 
@@ -154,10 +154,10 @@ export function crearChart(ctx: Dep): ChartApi {
 
     // C4a: la regla de pips, sus etiquetas y la barra de estado comparten
     // `formatearUnidad()` con el coach. El módulo se carga solo con derecho.
-    if (license.permisos().coachVisible && widget) {
+    if (entitlement.permisos().coachVisible && widget) {
       const actual = widget;
       const sigueVivo = (): boolean =>
-        widget === actual && ctx().license.permisos().coachVisible && !barraPips && !etiquetasPips;
+        widget === actual && ctx().entitlement.permisos().coachVisible && !barraPips && !etiquetasPips;
       const resultado = await instalarPipsMod(actual, spec, (n) => tn('coach.velasUno', 'coach.velas', n), t('coach.reglaPips'), sigueVivo);
       if (resultado) {
         barraPips = resultado.barra;
@@ -375,8 +375,8 @@ export function crearChart(ctx: Dep): ChartApi {
   }
 
   function replayDesdeVisible(): void {
-    const { shell, license } = ctx();
-    if (!license.permisos().replay) {
+    const { shell, entitlement } = ctx();
+    if (!entitlement.permisos().replay) {
       shell.toast(t('lectura.replay'));
       return;
     }
@@ -389,11 +389,11 @@ export function crearChart(ctx: Dep): ChartApi {
   }
 
   function montar(): void {
-    const { dom, bus, license } = ctx();
+    const { dom, bus, entitlement } = ctx();
     // El replay y la captura dependen del derecho: se repintan al cambiar.
-    bus.on('license:changed', () => {
-      dom.replay.disabled = !license.permisos().replay;
-      if (!license.permisos().coachVisible) {
+    bus.on('entitlement:changed', () => {
+      dom.replay.disabled = !entitlement.permisos().replay;
+      if (!entitlement.permisos().coachVisible) {
         // Solo hay que rehacer el chart si de verdad había un plugin registrado
         // que no se puede retirar; sin pips, basta con cortar la captura.
         rehacerPorLicencia = Boolean(barraPips || etiquetasPips);

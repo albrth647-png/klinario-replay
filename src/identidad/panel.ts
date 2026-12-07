@@ -14,7 +14,6 @@
 import { atestiguar, datosDelDispositivo, hayAtestacion } from './atestacion';
 
 import { getMeta, setMeta } from '../data/db';
-import { walletsPagados } from '../pago/store';
 
 /** URL por defecto del panel: el que corre el dueño en su máquina. */
 export const URL_PANEL_POR_DEFECTO = 'http://127.0.0.1:8790';
@@ -91,15 +90,8 @@ export async function necesitaReatestiguar(ssaidActual?: string): Promise<boolea
  */
 export async function verificarConPanel(
   panelUrl: string = URL_PANEL_POR_DEFECTO,
-  wallets?: string[],
+  wallets: string[] = [],
 ): Promise<ResultadoVerificacion> {
-  if (wallets === undefined || wallets.length === 0) {
-    try {
-      wallets = await walletsPagados();
-    } catch {
-      wallets = [];
-    }
-  }
   if (!hayAtestacion()) {
     return { ok: false, motivo: 'sin-atestacion' };
   }

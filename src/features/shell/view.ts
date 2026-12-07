@@ -36,7 +36,6 @@ export const VISTAS = new Set([
   'grafico',
   'diario',
   'biblioteca',
-  'licencia',
   'ajustes',
 ]);
 
@@ -58,7 +57,6 @@ export type DatosHome = {
   datasets: number;
   trades: number;
   neto: string;
-  licText: string;
   account: string;
 };
 
@@ -99,12 +97,6 @@ export function pintarHome(datos: DatosHome): void {
       state: t('card.fuentes', { n: 2 }),
       action: t('card.descargarBoton'),
       actionType: 'download',
-    },
-    {
-      title: t('card.licencia'),
-      state: datos.licText,
-      action: t('card.verLicencia'),
-      actionType: 'license',
     },
     {
       title: t('card.ajustes'),

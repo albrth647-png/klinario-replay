@@ -373,7 +373,7 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   async function renderCoach(lote?: readonly TradeRecord[]): Promise<void> {
-    const { license, store, estado, chart } = ctx();
+    const { entitlement, store, estado, chart } = ctx();
     const panel = porId('coachPanel');
     const estadoEl = porId('coachEstado');
     const insightEl = porId('coachInsight');
@@ -382,7 +382,7 @@ export function crearDiario(ctx: Dep): JournalApi {
     const exportBtn = porId<HTMLButtonElement>('coachExportar');
     if (!panel || !estadoEl || !insightEl || !accionEl) return;
 
-    if (!license.permisos().coachVisible) {
+    if (!entitlement.permisos().coachVisible) {
       panel.hidden = true;
       return;
     }
@@ -806,8 +806,8 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   async function exportar(): Promise<void> {
-    const { license, store } = ctx();
-    if (!license.permisos().exportar) {
+    const { entitlement, store } = ctx();
+    if (!entitlement.permisos().exportar) {
       ctx().shell.toast(t('lectura.exportar'));
       return;
     }
@@ -822,7 +822,7 @@ export function crearDiario(ctx: Dep): JournalApi {
 
   /** C5: guarda el informe y lo exporta como PNG + vista imprimible (PDF). */
   async function exportarCoach(): Promise<void> {
-    const { chart, license, shell, store } = ctx();
+    const { chart, entitlement, shell, store } = ctx();
     const resumen = ultimoResumenCoach;
     const analisis = ultimoAnalisisCoach;
     const veredicto = resumen?.veredicto;
@@ -836,7 +836,7 @@ export function crearDiario(ctx: Dep): JournalApi {
       import('../../coach/exportar'),
     ]);
     const creado = Math.floor(Date.now() / 1000);
-    const derecho = license.derecho();
+    const derecho = entitlement.derecho();
     const informe = construirInforme({
       analisis,
       bars: ultimasBarsCoach,
@@ -936,10 +936,10 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   function montar(): void {
-    const { dom, bus, license } = ctx();
+    const { dom, bus, entitlement } = ctx();
     // El diario repinta su propia puerta cuando cambia el derecho.
-    bus.on('license:changed', () => {
-      dom.exportBtn.disabled = !license.permisos().exportar;
+    bus.on('entitlement:changed', () => {
+      dom.exportBtn.disabled = !entitlement.permisos().exportar;
       void renderCoach();
     });
     // El coach arranca con la gráfica: se recalcula al cargar o borrar la serie,

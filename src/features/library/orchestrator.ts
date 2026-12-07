@@ -129,9 +129,9 @@ export function crearBiblioteca(ctx: Dep): LibraryApi {
   }
 
   function montar(): void {
-    const { dom, sources, bus, license } = ctx();
-    bus.on('license:changed', () => {
-      dom.libDownload.disabled = !license.permisos().descargar;
+    const { dom, sources, bus, entitlement } = ctx();
+    bus.on('entitlement:changed', () => {
+      dom.libDownload.disabled = !entitlement.permisos().descargar;
     });
     dom.libBtn.addEventListener('click', () => abrir());
     dom.libClose.addEventListener('click', () => dom.lib.close());

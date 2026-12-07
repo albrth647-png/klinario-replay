@@ -10,7 +10,6 @@ import type { Dep } from '../../app/ports';
 import type { Bar } from '../../data/csv';
 import { t } from '../../i18n/t.ts';
 import { parsearScript, SCRIPT_EJEMPLO } from '../../script/contrato';
-import { tieneScript } from '../../script/acceso';
 import { resumen as resumenTrades, simular } from '../../script/simular';
 import type { Script, TradeScript } from '../../script/tipos';
 import { crearVistaScript, type VistaScript } from './view';
@@ -72,11 +71,6 @@ export function crearScript(dep: Dep): ScriptFeature {
   function aplicar(texto: string): void {
     if (!vista) return;
 
-    if (!tieneScript(dep().license.derecho())) {
-      vista.error(t('script.soloPago'));
-      return;
-    }
-
     const bars = dep().chart.barras();
     if (!bars.length) {
       vista.error(t('script.sinDatos'));
@@ -102,10 +96,6 @@ export function crearScript(dep: Dep): ScriptFeature {
 
   function ejemplo(): void {
     if (!vista) return;
-    if (!tieneScript(dep().license.derecho())) {
-      vista.error(t('script.soloPago'));
-      return;
-    }
     vista.escribir(JSON.stringify(SCRIPT_EJEMPLO, null, 2));
     aplicar(vista.texto());
   }
@@ -124,13 +114,8 @@ export function crearScript(dep: Dep): ScriptFeature {
         alLimpiar: limpiar,
       });
 
-      const actualizarAcceso = (): void => {
-        const permitido = tieneScript(dep().license.derecho());
-        const panel = dep().dom.scriptPanel;
-        if (panel) panel.hidden = !permitido;
-      };
-      actualizarAcceso();
-      dep().bus.on('license:changed', actualizarAcceso);
+      const panel = dep().dom.scriptPanel;
+      if (panel) panel.hidden = false;
 
       // Al cambiar de activo, las operaciones dibujadas no son de estas velas.
       dep().bus.on('dataset:changed', () => {
@@ -140,7 +125,6 @@ export function crearScript(dep: Dep): ScriptFeature {
       });
     },
     abrir() {
-      if (!tieneScript(dep().license.derecho())) return;
       vista?.abrir();
     },
     aplicar,

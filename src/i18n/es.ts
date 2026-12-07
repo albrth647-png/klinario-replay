@@ -12,9 +12,9 @@
  */
 export const es = {
   // ------------------------------------------------------------ metadatos
-  'meta.title': 'Klinario Replay — replay manual, diario y licencia sin conexión',
+  'meta.title': 'Klinario Replay — replay manual y diario sin conexión',
   'meta.desc':
-    'Replay manual del mercado, diario de operaciones y licencia. 100 % en tu dispositivo, sin cuenta y sin internet.',
+    'Replay manual del mercado y diario de operaciones. 100 % en tu dispositivo, sin cuenta y sin internet.',
   'meta.ogTitle': 'Klinario Replay — practica sin conexión',
   'meta.ogDesc':
     'Replay manual, diario de operaciones y sin cuenta: funciona sin internet y no sube nada a ningún servidor.',
@@ -24,7 +24,6 @@ export const es = {
   'head.cambiarActivo': 'Cambiar de activo',
   'head.replay': 'Replay manual',
   'head.diario': 'Diario de operaciones',
-  'head.licencia': 'Licencia',
   'head.importar': 'Importar CSV',
 
   // -------------------------------------------------------------------- pwa
@@ -34,7 +33,7 @@ export const es = {
 
   // -------------------------------------------------------------------- home
   'hero.title': 'El mercado,\nen tus manos.',
-  'hero.lead': 'Replay profesional, diario y licencia. Todo en tu dispositivo, sin servidores.',
+  'hero.lead': 'Replay profesional y diario de operaciones. Todo en tu dispositivo.',
   'hero.cargar': 'Cargar activo',
   'hero.abrir': 'Abrir gráfico',
   'hero.verGrafico': 'Ver gráfico',
@@ -66,16 +65,7 @@ export const es = {
   'biblio.lead': 'Tus activos guardados.',
   'biblio.abrir': 'Abrir biblioteca',
 
-  // ---------------------------------------------------------------- licencia
-  'lic.title': 'Licencia',
-  'lic.kicker': 'Tu licencia',
-  'lic.comprobando': 'Comprobando…',
-  'lic.lead': 'Todo local, sin servidores.',
-  'lic.gestionar': 'Gestionar licencia',
-  'lic.li1': 'Prueba de 7 días con todas las funciones.',
-  'lic.li2': 'Pago en USDT por TRC-20 o BEP-20.',
-  'lic.li3': 'Al vencer, modo lectura: tus datos siguen en el móvil.',
-
+  // ---------------------------------------------------------------- suscripción
   // ----------------------------------------------------------------- ajustes
   'ajustes.title': 'Ajustes',
   'ajustes.lead': 'Configuración de la cuenta.',
@@ -171,8 +161,6 @@ export const es = {
   'dl.velas': '{symbol}: {n} velas…',
   'dl.listo': '{symbol}: {n} velas de {dias} días',
   'dl.guardado': '{symbol} guardado en la biblioteca.',
-  'dl.modoLectura': 'Modo lectura: no puedes descargar datos.',
-
   // ------------------------------------------------------- puente MT5
   'mt5.titulo': 'Conectar MT5',
   'mt5.ayuda': 'El puente MT5 corre en tu PC. Arráncalo con:',
@@ -330,19 +318,6 @@ export const es = {
     'Vi {n} operaciones cerradas.\nMedí una muestra todavía corta.\nPropongo seguir registrando antes de convertir esto en una conclusión.',
   'hallazgo.H-12.textoUno':
     'Vi {n} operación cerrada.\nMedí una muestra todavía corta.\nPropongo seguir registrando antes de convertir esto en una conclusión.',
-  'coach.detallePrueba': '{n} días restantes con todas las funciones.',
-  'coach.detalleLicencia': 'Válida hasta {fecha}.',
-  'coach.detalleLectura': 'Sin replay, descarga, exportación ni coach.',
-  'coach.activa': 'Licencia activa',
-  'coach.pruebaActiva': 'Prueba activa',
-  'coach.sinDatos': 'Sin datos de licencia',
-  'coach.todoLocal': 'Todo local, sin servidores.',
-  'coach.prueba': 'Prueba: {n} días restantes',
-  'coach.licenciaHasta': 'Licencia activa hasta {fecha}',
-  'coach.modoLecturaCorto': 'Modo lectura',
-  'coach.detallePruebaDias': 'Días restantes con todas las funciones: {n}.',
-  'coach.modoLectura': 'Modo lectura: sin replay, sin descarga, sin exportación, sin coach.',
-
   // ------------------------------------------------------------ tarjetas home
   'card.grafico': 'Tu gráfico',
   'card.sinActivo': 'Sin activo cargado',
@@ -351,13 +326,12 @@ export const es = {
   'card.operaciones': '{n} operaciones · {neto}',
   'card.sinOperaciones': 'Sin operaciones',
   'card.biblioteca': 'Biblioteca de activos',
+  'card.referidos': 'Referidos',
   'card.descargar': 'Descargar datos',
   'card.descargarBoton': 'Descargar',
-  'card.licencia': 'Licencia',
   'card.ajustes': 'Ajustes',
   'card.moneda': 'Moneda de cuenta: {moneda}',
   'card.verDiario': 'Ver diario',
-  'card.verLicencia': 'Ver licencia',
   'card.abrirAjustes': 'Abrir ajustes',
   'card.fuentes': 'Fuentes disponibles: {n}',
   'cmdk.activo': 'Activo',
@@ -370,7 +344,6 @@ export const es = {
   'cmdk.graficoHint': 'Tu gráfico',
   'cmdk.diarioHint': 'Diario de operaciones',
   'cmdk.bibliotecaHint': 'Activos guardados',
-  'cmdk.licenciaHint': 'Estado de licencia',
   'cmdk.ajustesHint': 'Configuración',
 
   // ---------------------------------------------------------------- importación
@@ -399,79 +372,20 @@ export const es = {
   'lectura.replay': 'Modo lectura: no puedes usar el replay.',
   'lectura.exportar': 'Modo lectura: no puedes exportar.',
   'lectura.cargaActivo': 'Carga un activo para usar el replay.',
+  'dl.modoLectura': 'Modo lectura: no puedes descargar datos.',
 
-  // ------------------------------------------------------------ licencia (ui.ts)
-  'lp.titulo': 'Licencia',
-  'lp.plan': 'Plan',
-  'lp.mesUno': '{plan} — {n} mes ({dias} días)',
-  'lp.meses': '{plan} — {n} meses ({dias} días)',
-  'lp.red': 'Red',
-  'lp.bep20': 'BEP-20 (USDT) — recomendada',
-  'lp.trc20': 'TRC-20 (USDT)',
-  'lp.direccion': 'Dirección',
-  'lp.copiarDireccion': 'Copiar dirección',
+  // ------------------------------------------------------------ referidos (ui.ts)
   'lp.copiado': 'Copiado',
-  'lp.monto': 'Monto exacto',
-  'lp.unidades': '{n} unidades mínimas',
   'lp.miCodigo': 'Mi código',
   'lp.copiarCodigo': 'Copiar código',
   'lp.compartir': 'Compartir enlace',
-  'lp.tengo': 'Tengo un código',
-  'lp.ayudaCodigo':
-    'Si te lo dio alguien, escríbelo y pégalo junto al TXID: sin el código no hay forma de atribuir la compra.',
-  'lp.txidPlaceholder': '0x… (BEP-20) o hash de 64 hex (TRC-20)',
-  'lp.verificar': 'Verificar pago',
-  'lp.recuperar': 'Recuperar compra',
-  'lp.varios': 'Ya compré (varios TXID)',
-  'lp.comprobante': 'Copiar comprobante',
-  'lp.importar': 'Importar .lic',
-  'lp.cancelar': 'Cancelar',
-  'lp.pie': 'La prueba dura 7 días; al vencer, modo lectura.',
   'lp.cerrar': 'Cerrar',
-  'lp.comisionBep20':
-    'Comisión de red BEP-20: la pagas tú (unos céntimos), no se devuelve. Finalidad en ~1 s.',
-  'lp.comisionTrc20':
-    'Comisión de red TRC-20: la pagas tú (más alta), no se devuelve. Finalidad en ~1 min.',
-  'lp.codigoInvalido': 'Ese código no es válido: revisa las letras y los guiones.',
-  'lp.codigoAnotado': 'Código anotado: {codigo}. Pégalo en el mensaje junto al TXID.',
   'lp.sinCodigo': 'Todavía no tienes código; vuelve a abrir esta pantalla.',
   'lp.noCopiar': 'No se pudo copiar; selecciona el código y cópialo a mano.',
   'lp.enlaceCopiado': 'Enlace copiado: pégalo donde quieras compartirlo.',
   'lp.noCompartir': 'No se pudo compartir; copia el código a mano.',
   'lp.codigoRoto': 'El código guardado no es válido; avisa a soporte.',
-  'lp.comprobanteCopiado': 'Comprobante copiado. Envíalo al vendedor junto al TXID.',
-  'lp.esperandoTrc': 'Esperando finalidad en TRON (~1 min)…',
-  'lp.esperandoBep': 'Esperando confirmación en BSC (~1 s)…',
-  'lp.pagado': 'Pago confirmado. Licencia activa hasta {fecha}.',
-  'lp.excedente':
-    ' Pagaste {pagado} USDT ({esperado} esperados); el excedente no se devuelve.',
-  'lp.enviaComprobante':
-    ' Copia el comprobante y envíalo al vendedor para que te sume los días del referido.',
-  'lp.cancelada': 'Verificación cancelada. Puedes recuperar la compra más tarde.',
-  'lp.errorVerificar': 'Error al verificar',
-  'lp.pegaTxid': 'Pega el TXID del pago.',
-  'lp.variosPrompt': 'Pega los TXID separados por comas o saltos de línea:',
-  'lp.activados': 'Activados {ok}/{total}.',
   'lp.verificando': 'Verificando token…',
-  'lp.importada':
-    'Licencia importada ({plan}): emitida {emitida}, válida desde {desde}, activa hasta {hasta}.',
-  'lp.equipo': 'Equipo: {equipo}.',
-  'lp.portatil': 'portátil',
-  'lp.pagoUno': '1 pago',
-  'lp.pagos': '{n} pagos',
-  'lp.extra': ' Incluye {n} días por referido ({total} en total).',
-  'lp.tokenInvalido': 'Token inválido',
-  'lp.comprobando': 'Comprobando licencia…',
-  'lp.relojAtras':
-    'Aviso: se detectó el reloj hacia atrás; se usó la última fecha conocida.',
-  'lp.pruebaDias': 'Prueba activa: {n} días restantes.',
-  'lp.activaHasta': 'Licencia activa hasta {fecha}.',
-  'lp.lectura': 'Modo lectura: sin replay, sin descarga, sin exportación, sin coach.',
-  'lp.noLeer': 'No se pudo leer la licencia.',
-  'lp.pendiente': 'Pendiente: {txid}… ({red}, {plan})',
-  'lp.atribuido': 'Código de quien te recomendó: {codigo}.',
-  'lp.quedaraHasta': 'Quedará activa hasta {fecha}.',
-
   // ------------------------------------------------ comisiones por referidos
   'rf.titulo': 'Comisiones por referidos',
   'rf.sinAcumulado': 'Aún no hay acumulado cargado: pídele el archivo a @klinario_admin.',
@@ -514,8 +428,6 @@ export const es = {
   'script.trade.stop': 'stop',
   'script.trade.objetivo': 'objetivo',
   'script.trade.caducidad': 'caducidad',
-  'script.soloPago': 'El script es exclusivo de las licencias de pago.',
-
   // ----------------------------------------------------------- compartir
   'share.titulo': 'Comparte tu código',
   'share.texto':

@@ -12,8 +12,7 @@ import type { FillEvent, OHLCBar, PaperExecutionAdapter, TradingPosition } from 
 import type * as Db from '../data/db';
 import type { CorporateAction, DatasetRecord } from '../data/db';
 import type { InstrumentSpec } from '../data/instruments';
-import type { Entitlement } from '../pago/entitlement';
-import type { Permisos } from '../pago/gates';
+import type { Entitlement, Permisos } from '../shared/entitlement';
 
 import type { Bus } from './bus';
 import type { Nodos } from './dom';
@@ -114,15 +113,18 @@ export type SourcesApi = {
   abrirMt5(): void;
 };
 
-export type LicenseApi = {
+export type EntitlementApi = {
   montar(): void;
   permisos(): Permisos;
   derecho(): Entitlement | null;
   estado(): Promise<Entitlement>;
-  /** Relee el derecho, repinta los gates y emite `license:changed`. */
+  /** Relee el derecho, repinta los gates y emite `entitlement:changed`. */
   refrescar(): Promise<void>;
-  abrir(): Promise<Entitlement | null>;
-  renderVista(): Promise<void>;
+};
+
+export type ReferidosApi = {
+  montar(): void;
+  abrir(): void;
 };
 
 export type ShellApi = {
@@ -136,6 +138,15 @@ export type ShellApi = {
   ocultarProgreso(): void;
 };
 
+export type AuthApi = {
+  montar(): void;
+  estaRegistrado(): Promise<boolean>;
+  login(pwd: string): Promise<boolean>;
+  registrar(pwd: string): Promise<{ exito: boolean; frase: string }>;
+  cerrarSesion(): void;
+  usuarioActual(): string | null;
+};
+
 export type AppCtx = {
   dom: Nodos;
   store: StorePort;
@@ -146,8 +157,10 @@ export type AppCtx = {
   journal: JournalApi;
   library: LibraryApi;
   sources: SourcesApi;
-  license: LicenseApi;
+  entitlement: EntitlementApi;
+  referidos: ReferidosApi;
   script: ScriptApi;
+  auth: AuthApi;
 };
 
 /**
