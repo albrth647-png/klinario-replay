@@ -5,7 +5,15 @@
 import { Capacitor } from '@capacitor/core';
 import { secureStorage } from '../platform';
 
-const BASE = String((import.meta.env.VITE_KLINARIO_API as string | undefined) ?? '').replace(/\/+$/, '');
+const API_CONFIGURADA = String((import.meta.env.VITE_KLINARIO_API as string | undefined) ?? '').replace(/\/+$/, '');
+// En builds de producción usamos el worker desplegado; en dev se deja vacío
+// para conservar el flujo local salvo que se configure VITE_KLINARIO_API.
+const BASE =
+  API_CONFIGURADA !== ''
+    ? API_CONFIGURADA
+    : import.meta.env.PROD
+      ? 'https://klinario-saas.yurislay9.workers.dev'
+      : '';
 
 const LS_DEVICE = 'klinario_device_id';
 
