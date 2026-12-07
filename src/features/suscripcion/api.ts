@@ -1,0 +1,182 @@
+/**
+ * Cliente del entitlement SaaS.
+ *
+ * Con backend configurado (`VITE_KLINARIO_API`), la app exige una cuenta
+ * (provisional por dispositivo) y valida el entitlement firmado EdDSA.
+ * Sin backend, la app sigue funcionando 100 % offline como hasta ahora.
+ */
+
+import { jwtVerify, importSPKI } from 'jose';
+import { entitlementActivo, type Entitlement } from '../../shared/entitlement';
+import {
+  obtenerAccessToken,
+  refreshTokens as refreshTokensServidor,
+  deviceAuth as deviceAuthServidor,
+} from '../../auth/servidor';
+
+const BASE = String((import.meta.env.VITE_KLINARIO_API as string | undefined) ?? '').replace(/\/+$/, '');
+
+// Clave pública EdDSA embebida (SPKI base64). Debe coincidir con
+// ENTITLEMENT_PUBLIC_KEY del worker.
+const PUBLIC_KEY_SPKI = 'MCowBQYDK2VwAyEA1Y1ma36kUx6bR4lUOkMIPMj4fl4LtG9DCkayt1B9Rjc=';
+
+const LS_CACHE = 'klinario_entitlement_cache';
+
+type RespuestaEntitlement = {
+  status?: string;
+  plan?: string | null;
+  expires_at?: string | null;
+  features?: string[];
+  token?: string | null;
+};
+
+async function importarClavePublica() {
+  const pem = `-----BEGIN PUBLIC KEY-----\n${PUBLIC_KEY_SPKI}\n-----END PUBLIC KEY-----`;
+  return importSPKI(pem, 'EdDSA');
+}
+
+async function verificarToken(token: string): Promise<Record<string, unknown> | null> {
+  try {
+    const key = await importarClavePublica();
+    const { payload } = await jwtVerify(token, key, { algorithms: ['EdDSA'] });
+    return payload as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function lecturaEntitlement(): Entitlement {
+  return {
+    estado: 'lectura',
+    expiresAt: 0,
+    diasRestantes: 0,
+    puedeReplay: false,
+    puedeDescargar: false,
+    puedeExportar: false,
+    puedeImportar: false,
+    coachVisible: false,
+  };
+}
+
+function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlement): Entitlement {
+  const status = typeof payload.status === 'string' ? payload.status : (datos.status ?? 'none');
+  const estado =
+    status === 'active' ? 'licencia' : status === 'trial' ? 'prueba' : 'lectura';
+
+  const exp = typeof payload.exp === 'number' ? payload.exp : 0;
+  const expiresAt = datos.expires_at
+    ? Math.floor(new Date(datos.expires_at).getTime() / 1000)
+    : exp > 0
+      ? exp
+      : 0;
+
+  const seguro = Number.isFinite(expiresAt) ? expiresAt : 0;
+  const diasRestantes = Math.max(0, Math.ceil((seguro - Date.now() / 1000) / 86_400));
+  const activo = estado !== 'lectura' && seguro > Date.now() / 1000 - 86_400;
+
+  // El servidor decide las features; si el token las trae, mandan. Si no,
+  // se conserva el comportamiento anterior (todo abierto con derecho activo).
+  const features = Array.isArray(payload['features'])
+    ? (payload['features'] as unknown[]).filter((f): f is string => typeof f === 'string')
+    : null;
+  const tiene = (feature: string): boolean =>
+    activo && (features === null || features.includes(feature));
+
+  return {
+    estado: activo ? estado : 'lectura',
+    expiresAt: seguro,
+    diasRestantes,
+    puedeReplay: tiene('replay'),
+    puedeDescargar: tiene('export'),
+    puedeExportar: tiene('export'),
+    puedeImportar: tiene('import'),
+    coachVisible: tiene('coach'),
+  };
+}
+
+async function leerRemoto(): Promise<Entitlement> {
+  let access = await obtenerAccessToken();
+
+  if (access === null || access === '') {
+    const t = await deviceAuthServidor();
+    if (t !== null) {
+      access = t.access_token;
+    }
+  }
+
+  if (access === null || access === '') {
+    return lecturaEntitlement();
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/entitlement`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${access}` },
+    });
+  } catch {
+    // Sin red: intentar caché verificado.
+    return leerCache();
+  }
+
+  if (res.status === 401) {
+    const t = await refreshTokensServidor();
+    if (t !== null) {
+      access = t.access_token;
+      try {
+        res = await fetch(`${BASE}/api/entitlement`, {
+          headers: { accept: 'application/json', authorization: `Bearer ${access}` },
+        });
+      } catch {
+        return leerCache();
+      }
+    } else {
+      return lecturaEntitlement();
+    }
+  }
+
+  if (!res.ok) return lecturaEntitlement();
+
+  const body = (await res.json()) as { data?: RespuestaEntitlement };
+  const data = body.data ?? {};
+
+  if (typeof data.token === 'string' && data.token !== '') {
+    const payload = await verificarToken(data.token);
+    if (payload !== null) {
+      localStorage.setItem(LS_CACHE, JSON.stringify({ token: data.token, data }));
+      return desdeToken(payload, data);
+    }
+  }
+
+  // Sin token válido: fail-closed.
+  return lecturaEntitlement();
+}
+
+async function leerCache(): Promise<Entitlement> {
+  const raw = localStorage.getItem(LS_CACHE);
+  if (raw === null) return lecturaEntitlement();
+  try {
+    const cached = JSON.parse(raw) as { token: string; data: RespuestaEntitlement };
+    const payload = await verificarToken(cached.token);
+    if (payload === null) return lecturaEntitlement();
+    const exp = typeof payload.exp === 'number' ? payload.exp : 0;
+    if (exp > 0 && exp <= Date.now() / 1000) return lecturaEntitlement();
+    return desdeToken(payload, cached.data ?? {});
+  } catch {
+    return lecturaEntitlement();
+  }
+}
+
+/** Lee el derecho vigente. */
+export async function leerEntitlement(): Promise<Entitlement> {
+  // Sin backend configurado solo el build de desarrollo mantiene el acceso;
+  // un APK de producción sin URL cae en modo lectura (fail-closed).
+  if (BASE === '') {
+    return import.meta.env.DEV ? entitlementActivo() : lecturaEntitlement();
+  }
+
+  try {
+    return await leerRemoto();
+  } catch {
+    return lecturaEntitlement();
+  }
+}

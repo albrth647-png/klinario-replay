@@ -1,8 +1,12 @@
 /**
- * Tipos del sistema de licencias.
+ * @deprecated Sistema de licencias legacy (token `.lic` firmado con TXID on-chain).
+ * Klinario Replay migra a SaaS con entitlements firmados EdDSA (ver
+ * `klinario-saas/`). Este archivo se mantiene solo para compatibilidad con
+ * `.lic` existentes y la migración de usuarios locales; no añadir código nuevo
+ * que dependa de él. Los tipos del SaaS viven en el Worker (`klinario-saas/src`).
  *
- * Solo describen el token firmado y el derecho de uso; la verificación vive en
- * `token.ts` y el registro local llegará en la fase L2.
+ * `PlanId` y `Net` siguen vigentes porque `plans.ts` y `referidos/` los usan;
+ * `TokenPayload` y `PayRecord` son del formato `.lic` y están deprecados.
  */
 
 /** Red de cobro. Cada una tiene su contrato, sus decimales y su forma de verificar. */
@@ -11,7 +15,10 @@ export type Net = 'trc20' | 'bep20';
 /** Planes aprobados en el §8 del plan de pagos. */
 export type PlanId = '1m' | '3m' | '6m' | '12m';
 
-/** Pago que respalda el token. `amount` va en unidades mínimas, como cadena. */
+/**
+ * @deprecated Parte del token `.lic` legacy (pago on-chain TXID). No usar en código nuevo.
+ * Pago que respalda el token. `amount` va en unidades mínimas, como cadena.
+ */
 export type PayRecord = {
   net: Net;
   txid: string;
@@ -27,6 +34,9 @@ export type PayRecord = {
 };
 
 /**
+ * @deprecated Formato del token `.lic` legacy. En SaaS el derecho de uso es el
+ * entitlement firmado EdDSA emitido por el Worker. No usar en código nuevo.
+ *
  * Contenido firmado de un `.lic`.
  *
  * Los campos son deliberadamente pocos: todo lo que no esté aquí no está

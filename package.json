@@ -6,8 +6,6 @@
   "description": "Klinario Replay: replay manual y diario de operaciones para cualquier mercado, 100 % local",
   "scripts": {
     "dev": "vite --host",
-    "claves": "node tools/claves.mjs",
-    "licencia": "node tools/generar-licencia.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",
@@ -19,15 +17,21 @@
     "raices:actualizar": "node tools/panel/actualizar-raices.mjs"
   },
   "dependencies": {
+    "@aparajita/capacitor-secure-storage": "^7.1.6",
+    "@capacitor/browser": "^7.0.5",
     "@capacitor/core": "^7.6.10",
     "@capacitor/share": "^7.0.4",
     "@capacitor/status-bar": "^7.0.6",
     "@noble/hashes": "^2.4.0",
-    "@tradecanvas/chart": "2.17.1"
+    "@scure/bip39": "^2.4.0",
+    "@tradecanvas/chart": "2.17.1",
+    "hash-wasm": "^4.13.0",
+    "jose": "^6.3.0"
   },
   "devDependencies": {
     "@capacitor/android": "^7.6.10",
     "@capacitor/cli": "^7.6.10",
+    "@capawesome/capacitor-electron": "^0.2.3",
     "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "^5.1.2",
     "dependency-cruiser": "^18.9.0",
