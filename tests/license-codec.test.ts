@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { fromBase64Url, toBase64Url } from '../src/license/base64url';
-import { canonicalJson, type JsonValue } from '../src/license/canonical';
+import { fromBase64Url, toBase64Url } from '../src/pago/base64url';
+import { canonicalJson, type JsonValue } from '../src/pago/canonical';
 
 describe('canonicalJson', () => {
   test('ordena las claves y no deja espacios', () => {

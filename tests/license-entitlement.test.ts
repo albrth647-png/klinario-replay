@@ -7,8 +7,8 @@ import {
   calcularEntitlement,
   RegistryError,
   yaUsado,
-} from '../src/license/entitlement';
-import type { LicenseRegistry } from '../src/license/store';
+} from '../src/pago/entitlement';
+import type { LicenseRegistry } from '../src/pago/store';
 
 const DIA = 86_400;
 const AHORA = 1_800_000_000;
@@ -41,83 +41,23 @@ describe('ajustarReloj', () => {
   });
 });
 
-describe('calcularEntitlement · código propio del usuario en prueba', () => {
-  test('la prueba devuelve el código para mostrarlo y compartirlo', () => {
-    const e = calcularEntitlement(registro({ codigoPropio: 'KL-7F3A2C-Q' }), AHORA);
-    expect(e.estado).toBe('prueba');
-    expect(e.codigoPropio).toBe('KL-7F3A2C-Q');
-  });
-
-  test('la lectura también devuelve el código que ya tenía', () => {
-    const r = registro({
-      firstRun: AHORA - 30 * DIA,
-      codigoPropio: 'KL-7F3A2C-Q',
-    });
-    const e = calcularEntitlement(r, AHORA);
-    expect(e.estado).toBe('lectura');
-    expect(e.codigoPropio).toBe('KL-7F3A2C-Q');
-  });
-
-  test('sin código guardado el campo queda ausente, no vacío', () => {
-    const e = calcularEntitlement(registro(), AHORA);
-    expect(e.estado).toBe('prueba');
-    expect('codigoPropio' in e).toBe(false);
-  });
-});
-
 describe('calcularEntitlement', () => {
-  test('prueba activa da todo', () => {
-    const r = registro({ firstRun: AHORA - 1 * DIA });
-    const e = calcularEntitlement(r, AHORA);
-    expect(e.estado).toBe('prueba');
-    expect(e.puedeReplay).toBe(true);
-    expect(e.puedeDescargar).toBe(true);
-    expect(e.puedeExportar).toBe(true);
-    expect(e.coachVisible).toBe(false);
-    expect(e.diasRestantes).toBe(6);
-  });
-
-  test('prueba vencida pasa a lectura', () => {
-    const r = registro({ firstRun: AHORA - 10 * DIA });
-    const e = calcularEntitlement(r, AHORA);
-    expect(e.estado).toBe('lectura');
-    expect(e.puedeReplay).toBe(false);
-    expect(e.puedeDescargar).toBe(false);
-    expect(e.puedeExportar).toBe(false);
-    expect(e.coachVisible).toBe(false);
-    expect(e.puedeImportar).toBe(true);
-  });
-
-  test('licencia vigente da todo y conserva el motor', () => {
-    const r = registro({ derecho: { expiresAt: AHORA + 5 * DIA, plan: '1m', motor: 2 } });
+  test('la licencia como gate ha desaparecido: siempre vigente', () => {
+    const r = registro({ codigoPropio: 'KL-7F3A2C-Q', derecho: { expiresAt: AHORA + 5 * DIA, plan: '1m', motor: 2 } });
     const e = calcularEntitlement(r, AHORA);
     expect(e.estado).toBe('licencia');
     expect(e.puedeReplay).toBe(true);
-    expect(e.diasRestantes).toBe(5);
+    expect(e.puedeDescargar).toBe(true);
+    expect(e.puedeExportar).toBe(true);
+    expect(e.puedeImportar).toBe(true);
+    expect(e.coachVisible).toBe(true);
+    expect(e.codigoPropio).toBe('KL-7F3A2C-Q');
     expect(e.motor).toBe(2);
   });
 
-  test('licencia vencida pasa a lectura', () => {
-    const r = registro({ derecho: { expiresAt: AHORA - 1 * DIA, plan: '1m' } });
-    const e = calcularEntitlement(r, AHORA);
-    expect(e.estado).toBe('lectura');
-    expect(e.puedeReplay).toBe(false);
-  });
-
-  test('reloj alterado alarga la prueba', () => {
-    const r = registro({ firstRun: AHORA, maxVisto: AHORA });
-    const e = calcularEntitlement(r, AHORA - 2 * DIA);
-    expect(e.estado).toBe('prueba');
-    expect(e.expiresAt).toBe(AHORA + 7 * DIA);
-  });
-
-  test('licencia vencida con firstRun dentro de la prueba sigue en lectura', () => {
-    const r = registro({
-      firstRun: AHORA - 2 * DIA,
-      derecho: { expiresAt: AHORA - 1 * DIA, plan: '1m' },
-    });
-    const e = calcularEntitlement(r, AHORA);
-    expect(e.estado).toBe('lectura');
+  test('sin código guardado el campo queda ausente', () => {
+    const e = calcularEntitlement(registro(), AHORA);
+    expect('codigoPropio' in e).toBe(false);
   });
 });
 

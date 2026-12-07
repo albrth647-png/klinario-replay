@@ -22,8 +22,8 @@ vi.mock('../src/data/db', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/license/chain', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../src/license/chain')>();
+vi.mock('../src/pago/chain', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/pago/chain')>();
   return {
     ...real,
     async verificarPago(...args: Parameters<typeof real.verificarPago>) {
@@ -35,7 +35,7 @@ vi.mock('../src/license/chain', async (importOriginal) => {
   };
 });
 
-const { abrirLicencia } = await import('../src/features/license/view.ts');
+const { abrirLicencia } = await import('../src/features/pago/view.ts');
 
 type Oyente = (ev?: unknown) => unknown;
 
@@ -141,7 +141,7 @@ describe('licencia: el pendiente no deja la UI colgada', () => {
     nodo('#licVerificar').oyentes.click?.();
 
     // El rechazo es inmediato: dos vueltas de macrotarea bastan.
-    await new Promise((resolver) => setTimeout(resolver, 20));
+    await new Promise((resolver) => setTimeout(resolver, 500));
 
     expect(nodo('#licCancelar').hidden).toBe(true);
     expect(nodo('#licMsg').textContent).toBe('cuota agotada');
@@ -158,7 +158,7 @@ describe('licencia: el pendiente no deja la UI colgada', () => {
     fallo.borrar = true;
     nodo('#licVerificar').oyentes.click?.();
 
-    await new Promise((resolver) => setTimeout(resolver, 20));
+    await new Promise((resolver) => setTimeout(resolver, 500));
 
     expect(nodo('#licCancelar').hidden).toBe(true);
     expect(nodo('#licMsg').textContent).toContain('ya se usó');

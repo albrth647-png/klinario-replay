@@ -1,0 +1,24 @@
+{
+  "name": "klinario-saas",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-sqlite --experimental-strip-types --no-warnings scripts/smoke.mjs",
+    "keys": "node scripts/generate-keys.mjs",
+    "db:local": "wrangler d1 execute klinario-db --local --file=./schema.sql && wrangler d1 execute klinario-db --local --file=./seed.sql",
+    "db:remote": "wrangler d1 execute klinario-db --remote --file=./schema.sql && wrangler d1 execute klinario-db --remote --file=./seed.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "typescript": "~5.9.3",
+    "wrangler": "^4.171.0"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "^10.0.1",
+    "jose": "^6.3.0"
+  }
+}

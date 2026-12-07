@@ -9,8 +9,8 @@
  * La firma usa WebCrypto, igual que `token.ts`; el resto es puro.
  */
 
-import { fromBase64Url } from '../license/base64url.ts';
-import { PUBKEY_JWK } from '../license/pubkey.ts';
+import { fromBase64Url } from '../pago/base64url.ts';
+import { PUBKEY_JWK } from '../pago/pubkey.ts';
 import { validar } from './codigo.ts';
 import type { Saldo } from './libro.ts';
 import { verificarSnapshot, type Snapshot } from './snapshot.ts';

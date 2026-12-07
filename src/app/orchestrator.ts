@@ -9,11 +9,13 @@
 import '../styles.css';
 
 import { iniciarIdioma } from '../i18n/t.ts';
-import { atribuirDesdeEnlace } from '../referidos/atribucion';
+import { capturarRefDesdeUrl, crearReferidos } from '../features/referidos';
 import { crearChart } from '../features/chart';
 import { crearDiario } from '../features/journal';
 import { crearBiblioteca } from '../features/library';
-import { crearLicencia } from '../features/license';
+import { crearSuscripcion } from '../features/suscripcion';
+import { crearAuth } from '../features/auth';
+import { crearScript } from '../features/script';
 import { crearShell } from '../features/shell';
 import { crearFuentes } from '../features/sources';
 import * as db from '../data/db';
@@ -29,15 +31,10 @@ export async function createApp(): Promise<void> {
   // de referido puede traer `?lang=en`; la atribución se hace igual.
   iniciarIdioma(location.href);
 
-  // Atribución del referido al arrancar, no al abrir la licencia: si el comprador
-  // llega por un enlace y no abre el modal hoy, el código no se pierde.
-  void atribuirDesdeEnlace(location.href, Math.floor(Date.now() / 1000)).catch((error: unknown) => {
-    // La intención queda en localStorage y se reintenta al abrir la licencia.
-    // Se avisa para que el fallo no sea invisible.
-    console.warn(
-      'No se pudo guardar la atribución del referido; se reintentará al abrir la licencia.',
-      error,
-    );
+  // Atribución del referido al arrancar: el `?ref=` se guarda para adjuntarlo
+  // al checkout. Si el comprador no compra hoy, no se pierde.
+  void capturarRefDesdeUrl(location.href, Math.floor(Date.now() / 1000)).catch((error: unknown) => {
+    console.warn('No se pudo guardar el código de referido para el checkout.', error);
   });
 
   const dom = crearNodos();
@@ -56,19 +53,25 @@ export async function createApp(): Promise<void> {
   ctx.bus = bus;
   ctx.estado = estado;
   ctx.store = db;
-  ctx.license = crearLicencia(() => ctx);
+  ctx.entitlement = crearSuscripcion(() => ctx);
+  ctx.referidos = crearReferidos(() => ctx);
+  ctx.auth = crearAuth(() => ctx);
   ctx.journal = crearDiario(() => ctx);
   ctx.chart = crearChart(() => ctx);
   ctx.library = crearBiblioteca(() => ctx);
   ctx.sources = crearFuentes(() => ctx);
+  ctx.script = crearScript(() => ctx);
   ctx.shell = crearShell(() => ctx);
 
-  // Suscripciones antes de arrancar: el primer `license:changed` ya repinta.
-  ctx.license.montar();
+  // Suscripciones antes de arrancar: el primer `entitlement:changed` ya repinta.
+  ctx.entitlement.montar();
+  ctx.referidos.montar();
+  ctx.dom.authBtn?.addEventListener('click', () => ctx.auth.montar());
   ctx.journal.montar();
   ctx.chart.montar();
   ctx.library.montar();
   ctx.sources.montar();
+  ctx.script.montar();
   ctx.shell.montar();
 
   instalarTestApi(() => ({
@@ -80,4 +83,10 @@ export async function createApp(): Promise<void> {
   }));
 
   await ctx.shell.iniciar();
+
+  // Si no hay cuenta registrada, mostrar el diálogo de auth al arrancar.
+  const registrado = await ctx.auth.estaRegistrado();
+  if (!registrado) {
+    ctx.auth.montar();
+  }
 }

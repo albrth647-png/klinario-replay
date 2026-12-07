@@ -32,9 +32,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { toBase64Url } from '../src/license/base64url.ts';
-import { canonicalJson } from '../src/license/canonical.ts';
-import { PLANES, diasExtraReferido, montoEsperado } from '../src/license/plans.ts';
+import { toBase64Url } from '../src/pago/base64url.ts';
+import { canonicalJson } from '../src/pago/canonical.ts';
+import { PLANES, diasExtraReferido, montoEsperado } from '../src/pago/plans.ts';
 import { validar } from '../src/referidos/codigo.ts';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -155,7 +155,7 @@ try {
     let amount = montoEsperado(plan, net).toString();
     let at = pagoAt ?? inicio;
     if (verificar) {
-      const { verificarPago } = await import('../src/license/chain/index.ts');
+      const { verificarPago } = await import('../src/pago/chain/index.ts');
       const pago = await verificarPago(net, normalizado, plan);
       amount = pago.amount.toString();
       at = pago.at;
@@ -184,7 +184,7 @@ try {
   const token = `KLR1.${toBase64Url(bytes)}.${toBase64Url(firma)}`;
 
   if (verificar) {
-    const { verifyToken } = await import('../src/license/token.ts');
+    const { verifyToken } = await import('../src/referidos/token.ts');
     const publica = createPublicKey(privada).export({ format: 'jwk' });
     await verifyToken(token, {
       pubkey: publica,

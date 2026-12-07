@@ -51,6 +51,17 @@ export type Nodos = {
   dlStatus: HTMLElement;
   progress: HTMLElement;
   progressText: HTMLElement;
+  scriptPanel: HTMLElement;
+  scriptEstado: HTMLElement;
+  scriptToggle: HTMLButtonElement;
+  scriptCuerpo: HTMLElement;
+  scriptLead: HTMLElement;
+  scriptJson: HTMLTextAreaElement;
+  scriptEjemplo: HTMLButtonElement;
+  scriptAplicar: HTMLButtonElement;
+  scriptLimpiar: HTMLButtonElement;
+  scriptResumen: HTMLElement;
+  scriptLista: HTMLElement;
   toast: HTMLElement;
   pwaUpdate: HTMLElement;
   pwaUpdateBtn: HTMLButtonElement;
@@ -120,6 +131,17 @@ export function crearNodos(doc: DocLike = document): Nodos {
     dlStatus: id('dlStatus'),
     progress: id('progress'),
     progressText: id('progressText'),
+    scriptPanel: id('scriptPanel'),
+    scriptEstado: id('scriptEstado'),
+    scriptToggle: id<HTMLButtonElement>('scriptToggle'),
+    scriptCuerpo: id('scriptCuerpo'),
+    scriptLead: id('scriptLead'),
+    scriptJson: id<HTMLTextAreaElement>('scriptJson'),
+    scriptEjemplo: id<HTMLButtonElement>('scriptEjemplo'),
+    scriptAplicar: id<HTMLButtonElement>('scriptAplicar'),
+    scriptLimpiar: id<HTMLButtonElement>('scriptLimpiar'),
+    scriptResumen: id('scriptResumen'),
+    scriptLista: id('scriptLista'),
     toast: id('toast'),
     pwaUpdate: id('pwaUpdate'),
     pwaUpdateBtn: id<HTMLButtonElement>('pwaUpdateBtn'),

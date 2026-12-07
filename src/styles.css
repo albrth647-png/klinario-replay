@@ -186,7 +186,9 @@ nav { display: flex; gap: 4px; flex: 0 0 auto; }
   text-align: center;
 }
 
-#chart { flex: 1 1 auto; min-height: 0; position: relative; }
+#chart { flex: 1 1 auto; min-height: 0; position: relative; background: var(--bg, #0b0e13); }
+/* Nada de fondo en los canvas: el widget apila dos capas y la superior (leyenda,
+   z-index 1) debe quedar transparente para no tapar las velas de la de abajo. */
 
 #empty {
   position: absolute;
@@ -382,6 +384,72 @@ dialog#license input[type="text"]:focus {
 .lic-card .primary { margin-top: 6px; }
 .lic-list { margin: 0; padding: 0 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .lic-list li { margin: 4px 0; }
+
+/* Panel del script sobre el replay */
+.script-panel[hidden] { display: none; }
+.script-panel {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0)), #0f131a;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+.script-head { display: flex; align-items: center; gap: 8px; }
+.script-head strong { font-size: 13px; font-weight: 600; margin-right: auto; }
+.script-head .icon { width: 30px; height: 30px; }
+.script-panel[data-abierto='true'] .script-head .icon svg { transform: rotate(180deg); }
+.script-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent, #d99b26);
+}
+.script-kicker i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent, #d99b26);
+  box-shadow: 0 0 0 3px rgba(217, 155, 38, 0.18);
+}
+.script-body { display: flex; flex-direction: column; gap: 8px; }
+.script-body textarea {
+  width: 100%;
+  min-height: 64px;
+  max-height: 120px;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+.script-acciones { display: flex; gap: 6px; }
+.script-acciones button { flex: 1 1 auto; }
+.script-resumen { margin: 0; font-size: 12px; color: var(--muted); }
+.script-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 96px;
+  overflow-y: auto;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+.script-lista .script-descartada { color: var(--accent, #d99b26); }
 
 .corporate { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
 .corp-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

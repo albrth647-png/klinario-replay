@@ -30,6 +30,9 @@ jobs:
       - name: Generar proyecto Android
         run: npx cap add android
 
+      - name: Instalar el plugin de atestación
+        run: node tools/instalar-plugin-android.mjs
+
       - name: Sincronizar
         run: npx cap sync android
 

@@ -6,7 +6,7 @@
  */
 
 import type { DatasetRecord } from '../data/db';
-import type { Entitlement } from '../license/entitlement';
+import type { Entitlement } from '../pago/entitlement';
 
 export type MotivoDataset = 'carga' | 'import' | 'descarga' | 'borrado';
 

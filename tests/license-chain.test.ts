@@ -1,14 +1,14 @@
-import { type ChainErrorCode, ChainError } from '../src/license/chain/errors';
+import { type ChainErrorCode, ChainError } from '../src/pago/chain/errors';
 import {
   CONTRATO_BEP20,
   URL_BSC,
   verificarBep20,
-} from '../src/license/chain/bep20';
-import { CONTRATO_TRC20, URL_TRON, verificarTrc20 } from '../src/license/chain/trc20';
-import { verificarPago } from '../src/license/chain/index';
-import { DIRECCIONES } from '../src/license/config';
-import { tronDireccionHex } from '../src/license/chain/base58';
-import { ultimos40, temaDireccion } from '../src/license/chain/hex';
+} from '../src/pago/chain/bep20';
+import { CONTRATO_TRC20, URL_TRON, verificarTrc20 } from '../src/pago/chain/trc20';
+import { verificarPago } from '../src/pago/chain/index';
+import { DIRECCIONES } from '../src/pago/config';
+import { tronDireccionHex } from '../src/pago/chain/base58';
+import { ultimos40, temaDireccion } from '../src/pago/chain/hex';
 
 import { describe, expect, test } from 'vitest';
 

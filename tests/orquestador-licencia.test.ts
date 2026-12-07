@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-vi.mock('../src/features/license/view', () => ({
+vi.mock('../src/features/pago/view', () => ({
   estadoLicencia: vi.fn(async () => ({ estado: 'lectura' })),
   abrirLicencia: vi.fn(async (_onCambio?: () => void) => null),
 }));
 
-import type { Entitlement } from '../src/license/entitlement';
-import * as vista from '../src/features/license/view';
-import { crearLicencia } from '../src/features/license/orchestrator';
+import type { Entitlement } from '../src/pago/entitlement';
+import * as vista from '../src/features/pago/view';
+import { crearLicencia } from '../src/features/pago/orchestrator';
 import { ctxFalso, instalarGlobales, type NodoFalso } from './ayuda/fakes';
 
 type Espias = Record<string, ReturnType<typeof vi.fn>>;

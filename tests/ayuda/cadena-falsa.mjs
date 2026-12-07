@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { DIRECCIONES } from '../../src/license/config.ts';
+import { DIRECCIONES } from '../../src/pago/config.ts';
 
 const CONTRATO_BEP20 = '0x55d398326f99059ff775485246999027b3197955';
 const TEMA_TRANSFER = 'ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';

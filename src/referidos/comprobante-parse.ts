@@ -8,8 +8,8 @@
  * Módulo puro. No valida contra la cadena: eso lo hace el libro y `auditar`.
  */
 
-import { PLANES } from '../license/plans.ts';
-import type { Net, PlanId } from '../license/types.ts';
+import { PLANES } from '../pago/plans.ts';
+import type { Net, PlanId } from '../pago/types.ts';
 import { validar } from './codigo.ts';
 
 export type ComprobanteLeido = {

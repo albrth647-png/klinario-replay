@@ -50,11 +50,19 @@ vi.mock('../src/features/chart', () => ({
 }));
 vi.mock('../src/features/journal', () => ({ crearDiario: feature('journal') }));
 vi.mock('../src/features/library', () => ({ crearBiblioteca: feature('library') }));
-vi.mock('../src/features/license', () => ({ crearLicencia: feature('license') }));
+vi.mock('../src/features/pago', () => ({ crearLicencia: feature('license') }));
 vi.mock('../src/features/shell', () => ({
   crearShell: feature('shell', { iniciar: vi.fn(async () => undefined) }),
 }));
 vi.mock('../src/features/sources', () => ({ crearFuentes: feature('sources') }));
+vi.mock('../src/features/script', () => ({
+  crearScript: feature('script', {
+    abrir: vi.fn(),
+    aplicar: vi.fn(),
+    ejemplo: vi.fn(),
+    limpiar: vi.fn(),
+  }),
+}));
 
 import { createApp } from '../src/app/orchestrator';
 
@@ -67,7 +75,7 @@ describe('composition root', () => {
     for (const clave of Object.keys(piezas.creadas)) delete piezas.creadas[clave];
   });
 
-  test('crea las seis features, las monta y arranca el marco', async () => {
+  test('crea las siete features, las monta y arranca el marco', async () => {
     vi.stubGlobal('location', { href: 'http://localhost/?lang=en&e2e=1' });
 
     await createApp();
@@ -77,6 +85,7 @@ describe('composition root', () => {
       'journal',
       'library',
       'license',
+      'script',
       'shell',
       'sources',
     ]);
@@ -133,6 +142,7 @@ describe('composition root', () => {
       expect(ctx.chart).toBe(piezas.creadas.chart);
       expect(ctx.shell).toBe(piezas.creadas.shell);
       expect(ctx.license).toBe(piezas.creadas.license);
+      expect(ctx.script).toBe(piezas.creadas.script);
     }
   });
 });

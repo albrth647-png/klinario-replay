@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resumenToken } from '../src/license/token-resumen';
-import type { TokenPayload } from '../src/license/types';
+import { resumenToken } from '../src/referidos/token-resumen';
+import type { TokenPayload } from '../src/pago/types';
 
 const PAGO = { net: 'bep20' as const, txid: `0x${'a'.repeat(64)}`, amount: '1', at: 100 };
 

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 
-import { toBase64Url } from '../src/license/base64url.ts';
+import { toBase64Url } from '../src/pago/base64url.ts';
 import { generar } from '../src/referidos/codigo.ts';
 
 const GUION = join(process.cwd(), 'tools', 'referidos.mjs');

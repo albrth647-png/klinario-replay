@@ -1,0 +1,25 @@
+name = "klinario-saas"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Reemplazar por el id real que devuelve:
+#   npx wrangler d1 create klinario-db
+[[d1_databases]]
+binding = "DB"
+database_name = "klinario-db"
+database_id = "04d7bf61-379c-44ea-bf9c-b5e590f535e2"
+
+# Reemplazar por el id real que devuelve:
+#   npx wrangler kv namespace create CHALLENGES
+[[kv_namespaces]]
+binding = "CHALLENGES"
+id = "30c616f6d5a44d39bdc9a9f94a478774"
+
+[vars]
+ENVIRONMENT = "production"
+ATLOS_POSTBACK_URL = "https://klinario-saas.yurislay9.workers.dev/webhook/atlos"
+RESEND_FROM = "Klinario <onboarding@resend.dev>"
+
+[triggers]
+crons = ["0 * * * *"]

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { afterAll, describe, expect, test } from 'vitest';
 
-import { verifyToken } from '../src/license/token';
+import { verifyToken } from '../src/referidos/token';
 
 const GUION = join(process.cwd(), 'tools', 'generar-licencia.mjs');
 const DIR = mkdtempSync(join(tmpdir(), 'klr-lic-'));

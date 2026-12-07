@@ -12,8 +12,8 @@ import type { FillEvent, OHLCBar, PaperExecutionAdapter, TradingPosition } from 
 import type * as Db from '../data/db';
 import type { CorporateAction, DatasetRecord } from '../data/db';
 import type { InstrumentSpec } from '../data/instruments';
-import type { Entitlement } from '../license/entitlement';
-import type { Permisos } from '../license/gates';
+import type { Entitlement } from '../pago/entitlement';
+import type { Permisos } from '../pago/gates';
 
 import type { Bus } from './bus';
 import type { Nodos } from './dom';
@@ -94,6 +94,19 @@ export type LibraryApi = {
   borrar(symbol: string): Promise<void>;
 };
 
+export type ScriptApi = {
+  /** Engancha el panel del script en la página de replay. */
+  montar(): void;
+  /** Despliega el panel sobre el gráfico. */
+  abrir(): void;
+  /** Valida y simula el script; el resultado se pinta en el panel. */
+  aplicar(texto: string): void;
+  /** Carga el ejemplo en el panel y lo aplica. */
+  ejemplo(): void;
+  /** Quita las operaciones dibujadas y limpia el panel. */
+  limpiar(): void;
+};
+
 export type SourcesApi = {
   montar(): void;
   importar(files: FileList): Promise<void>;
@@ -134,6 +147,7 @@ export type AppCtx = {
   library: LibraryApi;
   sources: SourcesApi;
   license: LicenseApi;
+  script: ScriptApi;
 };
 
 /**

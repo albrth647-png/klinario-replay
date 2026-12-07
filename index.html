@@ -17,6 +17,13 @@
         margin: 0;
         color: #e6e9ee;
       }
+      /* Sin fondo en `#chart canvas`: el widget apila dos canvas (velas debajo,
+           leyenda encima) y un fondo opaco en el de arriba taparía las velas. */
+      #chart,
+      #empty,
+      #progress {
+        background: #0b0e13;
+      }
     </style>
     <!-- CSP: solo los orígenes que la app usa de verdad. Si se añade una fuente
          de datos, una cadena de licencias o un puente nuevo, esta lista se
@@ -116,6 +123,26 @@
           </div>
         </section>
         <div id="progress" hidden><span id="progressText" data-i18n="empty.leyendo">Leyendo…</span><div class="bar"><i></i></div></div>
+        <section id="scriptPanel" class="script-panel" data-abierto="false" aria-label="Script">
+          <header class="script-head">
+            <span class="script-kicker"><i aria-hidden="true"></i><span data-i18n="script.kicker">Script</span></span>
+            <strong id="scriptEstado" data-i18n="script.sinAplicar">Sin aplicar</strong>
+            <button id="scriptToggle" class="icon" type="button" aria-expanded="false" aria-controls="scriptCuerpo" aria-label="Abrir script" data-i18n-aria="script.abrir">
+              <svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+            </button>
+          </header>
+          <div id="scriptCuerpo" class="script-body" hidden>
+            <p id="scriptLead" class="empty-note" data-i18n="script.lead">Pega el JSON del script de 8 campos y aplícalo sobre este replay.</p>
+            <textarea id="scriptJson" spellcheck="false" placeholder="Pega aquí el JSON del script" data-i18n-placeholder="script.placeholder"></textarea>
+            <div class="script-acciones">
+              <button id="scriptEjemplo" class="ghost" type="button" data-i18n="script.ejemplo">Ejemplo</button>
+              <button id="scriptAplicar" class="primary" type="button" data-i18n="script.aplicar">Aplicar</button>
+              <button id="scriptLimpiar" class="ghost danger" type="button" data-i18n="script.quitar">Quitar</button>
+            </div>
+            <p id="scriptResumen" class="script-resumen" role="status" aria-live="polite"></p>
+            <div id="scriptLista" class="script-lista"></div>
+          </div>
+        </section>
       </section>
 
       <section id="view-diario" class="view" hidden>
