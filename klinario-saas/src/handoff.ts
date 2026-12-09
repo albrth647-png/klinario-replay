@@ -197,12 +197,16 @@ export async function handoffPoll(request: Request, env: Env): Promise<Response>
     familyId,
   );
   const accessToken = await crearAccessToken(env, handoff.user_id, sessionId);
+  const usuario = await env.DB.prepare('SELECT email FROM users WHERE id = ?')
+    .bind(handoff.user_id)
+    .first<{ email: string | null }>();
 
   return json(
     {
       data: {
         status: 'approved',
         user_id: handoff.user_id,
+        email: usuario?.email ?? null,
         access_token: accessToken,
         refresh_token: refreshToken,
         expires_in: 900,

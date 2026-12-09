@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { montoEsperado } from '../src/pago/plans';
+import { montoEsperado } from '../src/shared/pago/plans';
 import { auditarLibro } from '../src/referidos/auditoria.ts';
 import type { Evento, Referidor, Venta } from '../src/referidos/libro.ts';
 import { snapshotDe, verificarSnapshot } from '../src/referidos/snapshot.ts';

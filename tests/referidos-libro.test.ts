@@ -181,9 +181,11 @@ describe('libro de referidos', () => {
       });
     });
 
-    test('de pago en modo dias da 30 y corta a 90 al anio', () => {
+    test('de pago en modo dias da 5 y corta a 90 al anio', () => {
       const ref = referidor({ estado: 'pago', modo: 'dias' });
-      const eventos: Evento[] = [devengoDias('ev-1', 30), devengoDias('ev-2', 30), devengoDias('ev-3', 30)];
+      const eventos: Evento[] = Array.from({ length: 18 }, (_, i) =>
+        devengoDias(`ev-${i + 1}`, 5),
+      );
       expect(diasDevengadosEnAnio(eventos, ref.codigo, 2026)).toBe(90);
       expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '3m', eventos, ts: AHORA })).toEqual({
         ok: false,

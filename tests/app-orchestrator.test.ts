@@ -7,7 +7,7 @@ const piezas = vi.hoisted(() => {
     creadas,
     deps,
     iniciarIdioma: null as null | ReturnType<typeof vi.fn>,
-    atribuir: null as null | ReturnType<typeof vi.fn>,
+    capturarRef: null as null | ReturnType<typeof vi.fn>,
     instalarTestApi: null as null | ReturnType<typeof vi.fn>,
     nodos: null as null | Record<string, unknown>,
   };
@@ -17,8 +17,9 @@ vi.mock('../src/i18n/t.ts', () => ({
   iniciarIdioma: (piezas.iniciarIdioma ??= vi.fn()),
 }));
 
-vi.mock('../src/referidos/atribucion', () => ({
-  atribuirDesdeEnlace: (piezas.atribuir ??= vi.fn(async () => undefined)),
+vi.mock('../src/features/referidos', () => ({
+  crearReferidos: feature('referidos'),
+  capturarRefDesdeUrl: (piezas.capturarRef ??= vi.fn(async () => undefined)),
 }));
 
 vi.mock('../src/app/dom', () => ({
@@ -50,7 +51,13 @@ vi.mock('../src/features/chart', () => ({
 }));
 vi.mock('../src/features/journal', () => ({ crearDiario: feature('journal') }));
 vi.mock('../src/features/library', () => ({ crearBiblioteca: feature('library') }));
-vi.mock('../src/features/pago', () => ({ crearLicencia: feature('license') }));
+vi.mock('../src/features/suscripcion', () => ({ crearSuscripcion: feature('entitlement') }));
+vi.mock('../src/features/auth', () => ({
+  crearAuth: feature('auth', {
+    estaRegistrado: vi.fn(async () => false),
+    montar: vi.fn(),
+  }),
+}));
 vi.mock('../src/features/shell', () => ({
   crearShell: feature('shell', { iniciar: vi.fn(async () => undefined) }),
 }));
@@ -70,21 +77,23 @@ describe('composition root', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    piezas.atribuir?.mockResolvedValue(undefined);
+    piezas.capturarRef?.mockResolvedValue(undefined);
     vi.clearAllMocks();
     for (const clave of Object.keys(piezas.creadas)) delete piezas.creadas[clave];
   });
 
-  test('crea las siete features, las monta y arranca el marco', async () => {
+  test('crea las nueve features, las monta y arranca el marco', async () => {
     vi.stubGlobal('location', { href: 'http://localhost/?lang=en&e2e=1' });
 
     await createApp();
 
     expect(Object.keys(piezas.creadas).sort()).toEqual([
+      'auth',
       'chart',
+      'entitlement',
       'journal',
       'library',
-      'license',
+      'referidos',
       'script',
       'shell',
       'sources',
@@ -98,16 +107,19 @@ describe('composition root', () => {
     expect(piezas.iniciarIdioma).toHaveBeenCalledWith('http://localhost/?lang=en&e2e=1');
   });
 
-  test('la atribución del referido no bloquea el arranque y avisa si falla', async () => {
+  test('la captura del referido no bloquea el arranque y avisa si falla', async () => {
     vi.stubGlobal('location', { href: 'http://localhost/?ref=ABC' });
-    piezas.atribuir!.mockRejectedValue(new Error('sin IndexedDB'));
+    piezas.capturarRef!.mockRejectedValue(new Error('sin IndexedDB'));
     const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     await expect(createApp()).resolves.toBeUndefined();
 
-    expect(piezas.atribuir).toHaveBeenCalledWith('http://localhost/?ref=ABC', expect.any(Number));
+    expect(piezas.capturarRef).toHaveBeenCalledWith(
+      'http://localhost/?ref=ABC',
+      expect.any(Number),
+    );
     expect(aviso).toHaveBeenCalledWith(
-      expect.stringContaining('atribución del referido'),
+      expect.stringContaining('código de referido para el checkout'),
       expect.any(Error),
     );
   });
@@ -141,7 +153,9 @@ describe('composition root', () => {
       expect(ctx.store).toBeDefined();
       expect(ctx.chart).toBe(piezas.creadas.chart);
       expect(ctx.shell).toBe(piezas.creadas.shell);
-      expect(ctx.license).toBe(piezas.creadas.license);
+      expect(ctx.entitlement).toBe(piezas.creadas.entitlement);
+      expect(ctx.referidos).toBe(piezas.creadas.referidos);
+      expect(ctx.auth).toBe(piezas.creadas.auth);
       expect(ctx.script).toBe(piezas.creadas.script);
     }
   });

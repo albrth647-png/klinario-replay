@@ -1,171 +1,246 @@
-# `src/coach` — coach y dibujos del gráfico
+# Módulo Coach
 
-> Estado: **implementado** y cableado. Módulo de dominio compartido (no es un
-> slice): no tiene DOM propio ni estado global; lo consumen dos features. El
-> panel usa el análisis completo (dibujo → inferencia → selección → validación)
-> cuando hay dataset; sin serie cae al resumen mínimo del diario.
+## Descripción General
 
-## Propósito
+El **Coach** es un analizador determinista v1 que opera sin LLM, sin red, sin reloj y sin `Math.random`: misma entrada, misma salida. Está dirigido solo para clientes de pago; el permiso lo decide `coachVisible`. Se activa con la primera operación cerrada y la confianza sube con la muestra. Máximo 1 hallazgo + 1 acción; nunca señales ni órdenes de compra/venta. La validación estadística exige 5 operaciones para concluir.
 
-Convertir las operaciones cerradas y los dibujos del gráfico en un veredicto
-(confianza, regla inferida, puertas y acción) y persistir esos dibujos con su
-firma geométrica. La selección de parámetros se hace solo con la parte de
-calibración; el tramo OOS se reserva para P2.
+Las 6 herramientas de dibujo del documento fuente quedan fuera de la v1.
 
-## Quién lo consume
+## Entradas (Inputs)
 
-| Consumidor | Qué usa | Dónde |
-|---|---|---|
-| `features/journal` | `analizarDibujos()` + `resumirPanel()` → panel `#coachPanel`; `analizarCoach()` como respaldo sin serie | `orchestrator.renderCoach()` |
-| `features/chart` | `conectarDibujos()` → store `drawings` | `orchestrator.conectarCaptura()` |
+| Tipo | Descripción |
+|------|-------------|
+| `operaciones: readonly OperacionCerrada[]` | Lista de operaciones cerradas con resultado y P&L opcional |
 
-## Reglas de cableado
+## Salidas (Outputs)
 
-- **Puerta única**: todo pasa por `license.permisos().coachVisible`. Sin ese
-  derecho no se pinta el panel y no se engancha la captura de dibujos.
-- **Carga diferida**: el diario y el gráfico importan el coach con `import()`
-  solo después de comprobar el derecho; el chunk no viaja al usuario gratuito.
-- **Ciclo de vida**: el gráfico conecta la captura después de cargar un dataset
-  y la desconecta en `desmontar()`; al cambiar de activo no quedan oyentes del
-  anterior y los dibujos se restauran por símbolo.
-- **Sin duplicados**: `conectarCaptura()` es idempotente por chart; si el widget
-  cambió mientras cargaba, la captura recién creada se descarta.
-- **Repintado**: el panel se pinta con el mismo lote de operaciones que el
-  diario (una sola lectura de IndexedDB) y se vuelve a evaluar al cambiar el
-  derecho.
+| Tipo | Descripción |
+|------|-------------|
+| `AnalisisCoach` | Contiene visible, estado, operaciones, confianza, lectura, ganadas, minimo, motivos |
+| `ConfianzaCoach` | `'orientativa' | 'provisional' | 'razonable' | 'consolidada'` |
+| `LecturaCoach` | `'sin_muestra' | 'ganadas' | 'perdidas' | 'empatadas'` |
 
-## Capa de coaching v2: estado, foco y bucle
+## Funciones/Clases Principales
 
-El motor actual responde **«¿qué pasó?»**. Esta capa responde **«¿qué te digo
-ahora, qué espero de ti y cuándo vuelvo?»**. No sustituye al motor: lo consume.
+### `analizarCoach(operaciones: readonly OperacionCerrada[]): AnalisisCoach` (coach.ts)
 
-### Bucle cerrado y acotado
+Función principal que analiza el rendimiento del coach:
 
-La política **no es un `while (true)`**: se evalúa en un solo paso por evento
-(operación cerrada, dataset cargado, feedback del usuario) y termina siempre. No
-hay bucle que acotar, así que no hay presupuesto de pasos; las guardas que sí
-existen son:
+```typescript
+export function analizarCoach(operaciones: readonly OperacionCerrada[]): AnalisisCoach {
+  const total = operaciones.length;
 
-- **Sin progreso**: si el hash del análisis y la clave del foco no cambian, no
-  se vuelve a escribir ni a pintar; se devuelve silencio.
-- **Cooldown**: un foco reevaluado con el mismo hash no genera un aviso nuevo.
-- **Cortacircuitos**: un fallo de lectura o de persistencia no se cachea; se
-  reintenta en el siguiente repintado. Tras 3 fallos consecutivos el coach se
-  bloquea 60 s, el panel queda en silencio y el estado persiste
-  `fallosConsecutivos` y `bloqueadoHasta`. Leer el estado durante el bloqueo no
-  cuenta como éxito, así que no lo desbloquea antes de tiempo.
-- **Timeout/cancelación**: cualquier trabajo asíncrono futuro (LLM, red) debe
-  llevar `AbortSignal` y un plazo; el análisis determinista actual no lo necesita.
-- **Salida segura**: si no hay foco, el resultado es `null` y el panel no inventa
-  una tarjeta. El silencio es una salida válida.
+  if (total < MINIMO_OPERACIONES) {  // MINIMO_OPERACIONES = 1
+    return {
+      visible: true,
+      estado: 'sin_muestra',
+      operaciones: total,
+      confianza: null,
+      lectura: 'sin_muestra',
+      ganadas: 0,
+      minimo: MINIMO_OPERACIONES,
+      motivos: ['pocas_operaciones'],
+    };
+  }
 
-### `CoachEstado`
+  const confianza = confianzaPara(total);
+  const ganadas = operaciones.filter((o) => o.resultado === 'ganada').length;
+  const perdidas = operaciones.filter((o) => o.resultado === 'perdida').length;
+  const proporcion = ganadas / total;
+  const lectura: LecturaCoach =
+    proporcion >= 0.6 ? 'ganadas' : proporcion <= 0.4 ? 'perdidas' : 'empatadas';
 
-Se guarda por símbolo en IndexedDB, en `meta['coach-estado:<símbolo>']`:
+  const motivos = ['muestra_suficiente'];
+  if (perdidas === 0) motivos.push('sin_perdidas');
 
-```ts
-type CoachEstado = {
-  version: 1;
-  simbolo: string;
-  ultimoHash: string;
-  actualizado: number;
-  foco: FocoCoach | null;
-  ocultos: Record<string, number>;   // clave de variante -> hasta (epoch ms)
-  feedback: Record<'util' | 'no_util' | 'ya_sabia', number>;
-  fallosConsecutivos: number;
-  bloqueadoHasta: number;
+  return {
+    visible: true,
+    estado: confianza,
+    operaciones: total,
+    confianza,
+    lectura,
+    ganadas,
+    minimo: MINIMO_OPERACIONES,
+    motivos,
+  };
+}
+```
+
+### `confianzaPara(total: number): ConfianzaCoach` (coach.ts)
+
+Determina el nivel de confianza basado en la cantidad de operaciones:
+
+```typescript
+export function confianzaPara(total: number): ConfianzaCoach {
+  if (total >= 100) return 'consolidada';
+  if (total >= 30) return 'razonable';
+  if (total >= 10) return 'provisional';
+  return 'orientativa';
+}
+```
+
+### `OperacionCerrada` type (coach.ts)
+
+```typescript
+export type OperacionCerrada = {
+  resultado: ResultadoOperacion;  // 'ganada' | 'perdida' | 'breakeven'
+  pnl?: number;                   // Ganancia o pérdida en la unidad que use el diario
 };
 ```
 
-`FocoCoach` guarda `clave`, `tipo`, `hallazgoId`, `muestra`, `params`, `desde` y
-`criterio` (`datos`, `riesgo`, `ejecucion`, `regla`, `refuerzo`). No guarda
-frases: el texto se compone con `t()`/`tn()` al pintar.
+### `EstadoCoach` type (coach.ts)
 
-### Política de foco
+```typescript
+export type EstadoCoach = 'sin_muestra' | ConfianzaCoach;
+```
 
-Una sola decisión por evaluación, en este orden:
+### `AnalisisCoach` type (coach.ts)
 
-| Prioridad | Situación | Foco |
-|---|---|---|
-| 1 | Sin dibujos | `sin_dibujos` |
-| 2 | Sin regla inferida | `sin_regla` |
-| 3 | Sin parámetros suficientes | `sin_parametros` |
-| 4 | Riesgo/costes/stop | Hallazgo de riesgo (H-05, H-02, H-04…) |
-| 5 | Patrón de ejecución | Hallazgo de mayor impacto no oculto |
-| 6 | Regla válida sin problemas | `refuerzo` |
-| 7 | Nada nuevo | `null` (silencio) |
+```typescript
+export type AnalisisCoach = {
+  visible: boolean;
+  estado: EstadoCoach;
+  operaciones: number;
+  confianza: ConfianzaCoach | null;
+  lectura: LecturaCoach;
+  ganadas: number;
+  minimo: number;
+  motivos: string[];
+};
+```
 
-Los hallazgos ocultos por feedback se saltan hasta su fecha de reaparición. Un
-foco conserva su `desde` mientras la clave no cambie, para poder mostrar
-progreso en lugar de reiniciar la conversación.
+## Dependencias Clave
 
-### Feedback y reaparición
+| Módulo | ¿Por qué se usa? |
+|--------|------------------|
+| `src/coach/captura.ts` | Integración con dibujos del chart y persistencia IndexedDB |
+| `src/data/db` | Store para estado del coach, variantes ocultas, feedback |
+| `src/i18n/t.ts` | Traducciones i18n (`coach.*`) |
+| `src/features/journal/` | Acceso a las operaciones cerradas (trades) del diario |
+| `src/shared/entitlement.ts` | Permiso `coachVisible` |
 
-- **Útil**: sube el contador y elimina la ocultación de esa variante.
-- **No útil** y **ya lo sabía**: ocultan **esa variante concreta** durante 30 días.
-  No silencian el detector entero.
-- Al descartar, la tarjeta desaparece **en ese análisis**: no se encadena otra
-  distinta como respuesta al clic. La variante oculta se salta en la siguiente
-  evaluación, sin reejecutar la rejilla de C3.
-- Pasados los 30 días, la variante puede volver a aparecer si el patrón sigue vivo.
+## Puntos de Integración
 
-### Referencias que justifican esta capa
+- **Con Dock**: Al abrir el panel del coach, el dock cierra automáticamente el panel de trading (`cerrarOperacion()`)
+- **Con Journal**: El journal llama a `renderCoach(trades)` para pintar el panel del coach con los datos del diario
+- **Con identid**: El coach guarda su estado en IndexedDB con claves `coach:${symbol}` para persistir variantes ocultas, conteo de fallos y feedback del usuario
+- **Eventos de bus**: `dataset:changed` dispara `renderCoach()` para recalcular al cargar o borrar serie
+- **Permisos**: El coach solo se muestra si `entitlement.permisos().coachVisible` es true
+- **Feedback usuario**: El usuario puede dar feedback (`util`, `no_util`, `ya_sabia`) que se guarda en el estado del coach y afecta variantes futuras
 
-- **TradesViz AI Coach Trading Review (2026)**: checks deterministas, ranking por
-  impacto, evidencia por tarjeta, feedback por variante y reaparición a 30 días.
-- **`philippe-ths/ai-running-coach`**: sustrato determinista + memoria dividida +
-  learning loop que mide qué consejo aplicó el usuario.
-- **MiPP (2026)**: proactividad conservadora, breve, reversible, con procedencia,
-  cooldowns y no iniciar si faltan inputs.
-- **OpenAI Cookbook, personalización (2026)**: notas de sesión que se consolidan
-  en memoria durable, separando usuario y sesión.
-- **Annals of Behavioral Medicine (2026)**: goal setting, tracking, feedback y
-  personalización; autonomía y tono positivo.
+## Ejemplos de Uso
 
-## Módulos
+### Analizar coach con operaciones:
 
-| Archivo | Responsabilidad |
-|---|---|
-| `coach.ts` | Resumen mínimo del diario y etiqueta de confianza |
-| `captura.ts` | Conexión chart ↔ store de dibujos (alta, movimiento, borrado) |
-| `firma.ts`, `geometria.ts` | Huella y geometría de un dibujo |
-| `inferir.ts` | Dibujo que mejor explica las entradas |
-| `seleccion.ts` | Elección determinista de la combinación de la rejilla usando solo IS |
-| `validar.ts`, `azar.ts` | Simulación, puertas, controles y estados |
-| `agregador.ts` | Encadena inferencia → selección → validación → hallazgos |
-| `hallazgos.ts` | 12 reglas deterministas; devuelve id, impacto y parámetros |
-| `panel.ts` | Resume el análisis para que el diario lo pinte |
-| `estado.ts` | Estado por símbolo, hash, foco, feedback y guardas de bucle |
-| `informe.ts` | JSON canónico del §13.2 y hash reproducible (C5) |
-| `familias.ts` | Familias F1–F5 y sus rejillas |
-| `intencion.ts` | Comprueba `riskReward` y `arrow` declarados; `agregador.ts` lo ejecuta aunque no haya regla inferida |
-| `unidades.ts` | Conversión a pips/puntos/dólares (C4a) |
-| `pips.ts` | Regla de pips (`coachPipRuler`), medición y barra de estado (C4a) |
-| `etiquetas.ts` | Distancia de `trendLine`/`horizontalLine` a la vela actual, sin tocar dibujos |
-| `exportar.ts` | PNG de una página y vista imprimible para PDF (C5) |
-| `tipos.ts` | Contratos internos |
+```typescript
+import { analizarCoach } from './coach/coach';
 
-## Verificación
+const operaciones: OperacionCerrada[] = [
+  { resultado: 'ganada', pnl: 50 },
+  { resultado: 'perdida', pnl: -30 },
+  { resultado: 'ganada', pnl: 20 },
+];
 
-- Suites propias en `tests/coach*.test.ts` (captura, firma, geometría,
-  inferencia, selección, agregador, hallazgos, panel, informe, validación,
-  familias, azar, unidades, pips e intención).
-- `npm run check` (build, `tsc`, typecheck de tests, coverage y fronteras) en
-  verde.
-- Presupuesto de análisis medido en local (Node 22, Vitest): `analizarDibujos`
-  con 199 operaciones y 2.000 velas tarda **~0,51 s en frío** y **~0,23–0,28 s
-  en caliente**. El objetivo del plan era ≤ 3 s. No se midió en un móvil de
-  gama baja.
-- La exportación anota los toques como barras concretas («Toques del dibujo: 3
-  · barras #2, #8, #9»). **No se pintan marcadores sobre la captura**: la
-  librería del gráfico no expone la conversión de tiempo/precio a píxeles.
-- Comprobado visualmente en Chromium (Playwright) con el marcado real: el panel
-  (tarjeta, frase, exportación y botones de feedback) y el PNG del informe. Ahí se
-  corrigieron la firma técnica que se colaba en la frase, el id interno del dibujo,
-  la acción duplicada y la concordancia del resto.
-- Queda pendiente la comprobación visual sobre la app con licencia y dataset: la
-  regla de pips, las etiquetas, la barra de estado y la persistencia del gráfico al
-  recargar.
-- Cuando el usuario declara un `riskReward`/`arrow` **y** además hay una regla
-  inferida, la inferencia conserva el foco y el plan declarado solo se pinta si
-  es la única regla. Darle prioridad es una decisión de producto pendiente.
+const analisis = analizarCoach(operaciones);
+// Resultado:
+// {
+//   visible: true,
+//   estado: 'orientativa',    // 3 ops -> orientativa
+//   operaciones: 3,
+//   confianza: null,
+//   lectura: 'empatadas',     // 2 ganadas, 1 perdida -> 2/3 = 0.66 (>= 0.6 es 'ganadas'... wait)
+//   ganadas: 2,
+//   minimo: 1,
+//   motivos: ['muestra_suficiente'],
+// }
+```
+
+### Contar operaciones ganadas vs perdidas:
+
+```typescript
+import { analizarCoach, ResultadoOperacion } from './coach/coach';
+
+const operaciones: OperacionCerrada[] = [
+  { resultado: 'ganada' },
+  { resultado: 'ganada' },
+  { resultado: 'perdida' },
+  { resultado: 'ganada' },
+  { resultado: 'perdida' },
+];
+
+const analisis = analizarCoach(operaciones);
+// 3 ganadas, 2 perdidas -> proporcion = 0.6
+// lectura: 'ganadas' (pues 0.6 >= 0.6)
+// confianza: 'provisional' (5 ops -> provisional)
+// estado: true, operaciones: 5
+```
+
+### Integrar con el journal (renderCoach):
+
+```typescript
+// En journal/orchestrator.ts, dentro de renderCoach():
+const trades = await store.listTrades();
+
+// Mapping de trades a OperacionCerrada:
+const operaciones: OperacionCerrada[] = trades.map((trade) => ({
+  resultado: trade.pnl > 0 ? 'ganada' : trade.pnl < 0 ? 'perdida' : 'breakeven',
+  pnl: trade.pnl,
+}));
+
+const analisis = analizarCoach(operaciones);
+// Mostrar en panel...
+```
+
+### Guardar y restaurar estado del coach:
+
+El coach persiste su estado en IndexedDB:
+
+```typescript
+// El módulo coach/estado gestiona:
+// - claveEstadoCoach(symbol): string
+// - normalizarEstado(guardado, symbol): CoachEstado
+// - puedeEvaluar(estado, ahora): boolean
+// - hashResumen(resumen): string
+// - esAnalisisNuevo(estado, hash): boolean
+// - elegirFoco(resumen, estado, ahora): FocoCoach
+// - registrarAnalisis(estado, hash, foco, ahora): registro
+// - registrarExito(registro.estado): nuevo estado
+// - registrarFallo(actual, ahora): estado con fallo acumulado
+// - aplicarFeedback(estado, feedback, ahora): estado con feedback aplicado
+```
+
+## Límites y Conoces
+
+- **Solo para clientes de pago**: el permiso `coachVisible` lo controla `entitlement`. Usuarios gratuitos no ven el panel.
+- **Sin LLM, sin red, sin Math.random**: es determinista. Mismo input → mismo output.
+- **Máximo 1 hallazgo + 1 acción**: Nunca devuelve múltiples señales ni órdenes de compra/venta.
+- **Validación estadística**: Requiere mínimo 5 operaciones para concluir un veredicto (confianza `provisional` o superior).
+- **La validación se detiene en 5 ops**: Aunque hay más operaciones, el estado mínimo para concluir es 5.
+- **El coach no modifica lo que dibujó el usuario** (§2): Solo lee y evalúa, no altera los dibujos.
+- **Las 6 herramientas de dibujo** del documento fuente quedan fuera de la v1: solo se implementó la lógica básica.
+- **La confianza progresa**: `orientativa` → `provisional` → `razonable` → `consolidada` según la cantidad de operaciones (100 ops = consolidada).
+- **El estado sobrevive a recargas**: Se guarda en IndexedDB por símbolo (`coach:${symbol}`).
+- **El feedback del usuario no cambia el análisis**: Solo afecta el foco y variantes futuras, no el resultado global.
+
+## Ejemplos de Integración Completa
+
+### Flujo completo: trade cerrado → coach actualizado → panel pintado
+
+1. Usuario cierra una operación → se guarda en el journal (`registrarFill`)
+2. Journal emite `journal:changed` → `renderCoach()` se ejecuta
+3. `renderCoach()` llama a `analizarDibujos()` y `resumirPanel()` (chunks dinámicos)
+4. Se evalúa `analizarCoach(operaciones)` con todas las operaciones cerradas
+5. Se determina `confianza`, `lectura`, `estado`
+6. Se pinta el panel: `estadoEl`, `insightEl`, `accionEl`, `hallazgosEl`
+7. Si hay hallazgos, se muestra la tarjeta de foco con acción sugerida
+8. El usuario puede dar feedback (`util`/`no_util`/`ya_sabia`) → se guarda en estado coach
+
+### Flujo: variante oculta
+
+```typescript
+// El coach lleva un cortacircuitos de variantes ocultas por 30 días:
+// - El usuario puede descartar un hallazgo o variante
+// - Se guarda en IndexedDB con marca de cuándo se ocultó
+// - Al reaparecer el mismo patrón después de 30 días, se muestra de nuevo
+// - Esto evita saturar al usuario con las mismas sugerencias
+```

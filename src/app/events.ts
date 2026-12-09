@@ -17,6 +17,10 @@ export type Hechos = {
   'active:changed': { symbol: string };
   /** Cambió la ficha del instrumento (sesión, multiplicador, costes). */
   'instrument:changed': { symbol: string };
+  /** Cambió la vista visible (navegación). */
+  'vista:changed': { vista: string };
+  /** El gráfico tiene un precio de marca nuevo (carga o paso de replay). */
+  'precio:changed': { precio: number };
   /** Se cambiaron o borraron los datos guardados. */
   'data:cleared': { motivo: 'biblioteca' | 'diario' };
   /** Cambió el derecho de uso (suscripción, expiración o fallo de lectura). */

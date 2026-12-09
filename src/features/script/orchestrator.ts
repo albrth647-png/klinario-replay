@@ -17,6 +17,7 @@ import { crearVistaScript, type VistaScript } from './view';
 export type ScriptFeature = {
   montar(): void;
   abrir(): void;
+  cerrar(): void;
   aplicar(texto: string): void;
   ejemplo(): void;
   limpiar(): void;
@@ -114,8 +115,8 @@ export function crearScript(dep: Dep): ScriptFeature {
         alLimpiar: limpiar,
       });
 
-      const panel = dep().dom.scriptPanel;
-      if (panel) panel.hidden = false;
+      // El panel se abre desde la barra flotante, no al montar: la barra es
+      // el único punto de entrada del script en la página del gráfico.
 
       // Al cambiar de activo, las operaciones dibujadas no son de estas velas.
       dep().bus.on('dataset:changed', () => {
@@ -125,7 +126,12 @@ export function crearScript(dep: Dep): ScriptFeature {
       });
     },
     abrir() {
+      dep().dom.scriptPanel.hidden = false;
       vista?.abrir();
+    },
+    cerrar() {
+      vista?.cerrar();
+      dep().dom.scriptPanel.hidden = true;
     },
     aplicar,
     ejemplo,

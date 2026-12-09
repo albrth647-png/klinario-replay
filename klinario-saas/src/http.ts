@@ -9,9 +9,18 @@ export function json(data: unknown, status = 200, extra: Record<string, string> 
 
 export function cors(request: Request, env: Env): Record<string, string> {
   const origin = request.headers.get('Origin');
-  if (origin === null || env.ALLOWED_ORIGIN === undefined || origin !== env.ALLOWED_ORIGIN) {
-    return {};
-  }
+  if (origin === null) return {};
+
+  const permitido =
+    (env.ALLOWED_ORIGIN !== undefined && origin === env.ALLOWED_ORIGIN) ||
+    // Desarrollo local (Vite), red privada de pruebas y WebView de Capacitor.
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
+    /^https?:\/\/(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$/.test(origin) ||
+    origin === 'capacitor://localhost' ||
+    origin === 'ionic://localhost';
+
+  if (!permitido) return {};
+
   return {
     'access-control-allow-origin': origin,
     'access-control-allow-methods': 'GET, POST, OPTIONS',

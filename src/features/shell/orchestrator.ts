@@ -40,10 +40,11 @@ export function crearShell(ctx: Dep): ShellApi {
   }
 
   function vista(nombre: string): void {
-    const { dom, estado, store, journal } = ctx();
+    const { dom, estado, store, journal, bus } = ctx();
     if (!VISTAS.has(nombre)) nombre = 'inicio';
     estado.set({ vista: nombre });
     aplicarVista(dom, nombre);
+    bus.emit('vista:changed', { vista: nombre });
     void store.setMeta('lastView', nombre).catch(() => undefined);
     if (window.location.hash !== `#${nombre}`) {
       window.location.hash = `#${nombre}`;

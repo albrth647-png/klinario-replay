@@ -14,7 +14,16 @@ import {
   deviceAuth as deviceAuthServidor,
 } from '../../auth/servidor';
 
-const BASE = String((import.meta.env.VITE_KLINARIO_API as string | undefined) ?? '').replace(/\/+$/, '');
+const API_CONFIGURADA = String((import.meta.env.VITE_KLINARIO_API as string | undefined) ?? '').replace(/\/+$/, '');
+// Igual que el cliente de auth: en producción se usa el worker desplegado
+// aunque el build no traiga VITE_KLINARIO_API. Sin este respaldo el
+// entitlement caía siempre en modo lectura dentro de la PWA/APK.
+const BASE =
+  API_CONFIGURADA !== ''
+    ? API_CONFIGURADA
+    : import.meta.env.PROD
+      ? 'https://klinario-saas.yurislay9.workers.dev'
+      : '';
 
 // Clave pública EdDSA embebida (SPKI base64). Debe coincidir con
 // ENTITLEMENT_PUBLIC_KEY del worker.
@@ -25,10 +34,21 @@ const LS_CACHE = 'klinario_entitlement_cache';
 type RespuestaEntitlement = {
   status?: string;
   plan?: string | null;
-  expires_at?: string | null;
+  /** El worker lo envía en segundos Unix (número). Se acepta string por compatibilidad. */
+  expires_at?: number | string | null;
   features?: string[];
   token?: string | null;
 };
+
+/** Normaliza el vencimiento a segundos Unix. */
+function segundosDeExpiracion(valor: number | string | null | undefined): number {
+  if (typeof valor === 'number' && Number.isFinite(valor)) return Math.floor(valor);
+  if (typeof valor === 'string' && valor !== '') {
+    const fecha = new Date(valor).getTime();
+    return Number.isFinite(fecha) ? Math.floor(fecha / 1000) : 0;
+  }
+  return 0;
+}
 
 async function importarClavePublica() {
   const pem = `-----BEGIN PUBLIC KEY-----\n${PUBLIC_KEY_SPKI}\n-----END PUBLIC KEY-----`;
@@ -64,11 +84,8 @@ function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlemen
     status === 'active' ? 'licencia' : status === 'trial' ? 'prueba' : 'lectura';
 
   const exp = typeof payload.exp === 'number' ? payload.exp : 0;
-  const expiresAt = datos.expires_at
-    ? Math.floor(new Date(datos.expires_at).getTime() / 1000)
-    : exp > 0
-      ? exp
-      : 0;
+  const delServidor = segundosDeExpiracion(datos.expires_at);
+  const expiresAt = delServidor > 0 ? delServidor : exp > 0 ? exp : 0;
 
   const seguro = Number.isFinite(expiresAt) ? expiresAt : 0;
   const diasRestantes = Math.max(0, Math.ceil((seguro - Date.now() / 1000) / 86_400));
@@ -99,9 +116,7 @@ async function leerRemoto(): Promise<Entitlement> {
 
   if (access === null || access === '') {
     const t = await deviceAuthServidor();
-    if (t !== null) {
-      access = t.access_token;
-    }
+    if (t !== null) access = t.access_token;
   }
 
   if (access === null || access === '') {

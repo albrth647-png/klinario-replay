@@ -235,7 +235,7 @@ describe('diario', () => {
     await diario.renderCoach([]);
     expect((entorno.doc.getElementById('coachPanel') as unknown as NodoFalso).hidden).toBe(true);
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue({
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
       replay: true,
       descargar: true,
       exportar: true,
@@ -260,7 +260,7 @@ describe('diario', () => {
     const ctx = ctxFalso();
     const store = ctx.store as unknown as Espias;
     const diario = crearDiario(() => ctx);
-    (ctx.license as unknown as Espias).permisos.mockReturnValue({
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
       replay: true,
       descargar: true,
       exportar: true,
@@ -406,7 +406,7 @@ describe('diario', () => {
     expect(ctx.shell.toast).toHaveBeenCalled();
     expect(entorno.creados).toHaveLength(0);
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue({
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
       replay: true,
       descargar: true,
       exportar: true,
@@ -476,7 +476,7 @@ describe('diario', () => {
     const diario = crearDiario(() => ctx);
     diario.montar();
 
-    ctx.bus.emit('license:changed', { derecho: null });
+    ctx.bus.emit('entitlement:changed', { derecho: null });
     expect((ctx.dom.exportBtn as unknown as NodoFalso).disabled).toBe(true);
 
     const capital = Object.assign(nodoFalso('cap'), {

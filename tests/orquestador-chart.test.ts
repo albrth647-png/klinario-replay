@@ -22,6 +22,7 @@ vi.mock('@tradecanvas/chart', () => {
   class PaperExecutionAdapter {
     manejadores = new Map<string, Manejador[]>();
     setMarkPrice = vi.fn();
+    placeOrder = vi.fn(async () => undefined);
     constructor(public opciones: unknown) {
       h.papers.push(this as unknown as Record<string, unknown>);
     }
@@ -265,7 +266,7 @@ describe('gráfico', () => {
 
   test('el rango visible alimenta el punto de arranque del replay', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const widget = h.widgets[0] as {
@@ -285,13 +286,13 @@ describe('gráfico', () => {
 
   test('el replay respeta el derecho y avisa si no hay datos', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos({ replay: false }));
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ replay: false }));
     const chart = crearChart(() => ctx);
 
     chart.replayDesdeVisible();
     expect(ctx.shell.toast).toHaveBeenCalledTimes(1);
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     chart.replayDesdeVisible();
     expect(ctx.shell.toast).toHaveBeenCalledTimes(2);
   });
@@ -365,7 +366,7 @@ describe('gráfico', () => {
 
   test('desmontar corta ejecución, alimentación y captura', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     h.fuente = {};
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
@@ -385,35 +386,36 @@ describe('gráfico', () => {
 
   test('montar escucha la licencia, la ficha y el botón de replay', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     chart.montar();
     await chart.cargar(dataset());
     await vi.waitFor(() => expect(h.captura.llamadas.length).toBe(1));
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(
       permisos({ replay: false, coachVisible: false }),
     );
-    ctx.bus.emit('license:changed', { derecho: null });
-    expect((ctx.dom.replay as unknown as NodoFalso).disabled).toBe(true);
+    ctx.bus.emit('entitlement:changed', { derecho: null });
     expect(h.captura.desconectar).toHaveBeenCalled();
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
-    ctx.bus.emit('license:changed', { derecho: null });
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
+    ctx.bus.emit('entitlement:changed', { derecho: null });
     await vi.waitFor(() => expect(h.captura.llamadas.length).toBe(2));
 
     ctx.bus.emit('instrument:changed', { symbol: 'EURUSD' });
     await vi.waitFor(() => expect(h.widgets.length).toBe(2));
 
     (ctx.dom.replay as unknown as NodoFalso).click();
-    expect(
-      (h.widgets[1] as { replayFrom: ReturnType<typeof vi.fn> }).replayFrom,
-    ).toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(
+        (h.widgets[1] as { replayFrom: ReturnType<typeof vi.fn> }).replayFrom,
+      ).toHaveBeenCalled(),
+    );
   });
 
   test('sin permiso de coach no conecta la captura de dibujos', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos({ coachVisible: false }));
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ coachVisible: false }));
     ctx.estado.set({ dataset: dataset() });
     const chart = crearChart(() => ctx);
 
@@ -435,7 +437,7 @@ describe('gráfico', () => {
 
   test('conecta una vez por widget y guarda los almacenes de dibujos', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     ctx.estado.set({ dataset: dataset() });
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
@@ -455,7 +457,7 @@ describe('gráfico', () => {
 
   test('si el chart cambia mientras carga la captura, no deja oyentes viejos', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     ctx.estado.set({ dataset: dataset() });
     let liberar: (captura: unknown) => void = () => undefined;
     const pendiente = new Promise<unknown>((resolver) => {
@@ -479,7 +481,7 @@ describe('gráfico', () => {
 
   test('cargar restaura la temporalidad y el rango guardados', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     vi.mocked(db.getMeta).mockResolvedValue({ timeframe: '5m', from: 1_500, to: 2_500 });
     const chart = crearChart(() => ctx);
 
@@ -497,7 +499,7 @@ describe('gráfico', () => {
     vi.useFakeTimers();
     try {
       const ctx = ctxFalso();
-      (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+      (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
       const chart = crearChart(() => ctx);
       await chart.cargar(dataset());
       // El rAF inicial marca la vista como restaurada antes de aceptar eventos.
@@ -536,7 +538,7 @@ describe('gráfico', () => {
 
   test('el almacén de dibujos lista y borra contra el puerto del contexto', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     await crearChart(() => ctx).cargar(dataset());
     await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
 
@@ -610,7 +612,7 @@ describe('gráfico', () => {
 
   test('un rango visible inválido no mueve el punto de arranque', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const widget = h.widgets[0] as {
@@ -639,7 +641,7 @@ describe('gráfico', () => {
 
   test('un cambio de símbolo vuelve a conectar la captura con el nuevo chart', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset('EURUSD'));
     await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
@@ -650,5 +652,108 @@ describe('gráfico', () => {
     await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(2));
     expect((h.captura.llamadas[1] as { symbol: string }).symbol).toBe('BTCUSDT');
     expect(ctx.journal.usarFicha).toHaveBeenCalledTimes(2);
+  });
+
+  test('colocarOrden sin paper devuelve no_dataset sin tocar la red', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'no_dataset',
+    });
+  });
+
+  test('colocarOrden valida cantidad y precio antes de llamar al adaptador', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 0 })).resolves.toEqual({
+      ok: false,
+      motivo: 'invalid_quantity',
+    });
+    await expect(chart.colocarOrden({ side: 'buy', quantity: -1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'invalid_quantity',
+    });
+    await expect(chart.colocarOrden({ side: 'buy', quantity: Number.NaN })).resolves.toEqual({
+      ok: false,
+      motivo: 'invalid_quantity',
+    });
+    expect(paper.placeOrder).not.toHaveBeenCalled();
+
+    chart.limpiar();
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'no_dataset',
+    });
+  });
+
+  test('colocarOrden ok incluye stopLoss/takeProfit solo cuando son números', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    await expect(
+      chart.colocarOrden({ side: 'buy', quantity: 2, stopLoss: 1.05, takeProfit: 1.2 }),
+    ).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenCalledWith({
+      side: 'buy',
+      type: 'market',
+      price: 1.14,
+      quantity: 2,
+      stopLoss: 1.05,
+      takeProfit: 1.2,
+    });
+
+    await expect(chart.colocarOrden({ side: 'sell', quantity: 1 })).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'sell',
+      type: 'market',
+      price: 1.14,
+      quantity: 1,
+    });
+  });
+
+  test('colocarOrden traduce el error del adaptador (Error y valor no-Error)', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    paper.placeOrder.mockRejectedValueOnce(new Error('orden rechazada'));
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'orden rechazada',
+    });
+
+    paper.placeOrder.mockRejectedValueOnce('fallo crudo');
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'fallo crudo',
+    });
+  });
+
+  test('colocarOrden con precio de marca cero devuelve no_price', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    // Sin velas vivas el precio de marca puede quedar en 0 tras un paso
+    // de replay fuera de rango no lo toca; forzamos el caso limpiando y
+    // volviendo a cargar con la serie vacía de precio 0 no es posible:
+    // el único camino real es que markPrice sea 0 con paper presente,
+    // que ocurre justo antes del primer replayStep con cierre 0.
+    h.barras = [vela(1_000, 0)];
+    await chart.cargar(dataset('BTCUSDT'));
+    const paper = h.papers[1] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'no_price',
+    });
+    expect(paper.placeOrder).not.toHaveBeenCalled();
   });
 });

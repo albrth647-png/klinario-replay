@@ -16,6 +16,7 @@ import { crearBiblioteca } from '../features/library';
 import { crearSuscripcion } from '../features/suscripcion';
 import { crearAuth } from '../features/auth';
 import { crearScript } from '../features/script';
+import { crearDock } from '../features/dock';
 import { crearShell } from '../features/shell';
 import { crearFuentes } from '../features/sources';
 import * as db from '../data/db';
@@ -61,6 +62,7 @@ export async function createApp(): Promise<void> {
   ctx.library = crearBiblioteca(() => ctx);
   ctx.sources = crearFuentes(() => ctx);
   ctx.script = crearScript(() => ctx);
+  ctx.dock = crearDock(() => ctx);
   ctx.shell = crearShell(() => ctx);
 
   // Suscripciones antes de arrancar: el primer `entitlement:changed` ya repinta.
@@ -72,6 +74,7 @@ export async function createApp(): Promise<void> {
   ctx.library.montar();
   ctx.sources.montar();
   ctx.script.montar();
+  ctx.dock.montar();
   ctx.shell.montar();
 
   instalarTestApi(() => ({

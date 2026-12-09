@@ -26,7 +26,7 @@ import {
 } from '@tradecanvas/chart/widget/locales';
 import { ChartWidget } from '@tradecanvas/chart/widget';
 
-import type { ChartApi, Dep } from '../../app/ports';
+import type { ChartApi, Dep, OrdenMercado, ResultadoOrden } from '../../app/ports';
 import type { Captura } from '../../coach/captura';
 import * as store from '../../data/db';
 import { toBars } from '../../data/csv';
@@ -134,6 +134,21 @@ export function crearChart(ctx: Dep): ChartApi {
         autoFib: false,
         symbolSearch: false,
         'toolbar.symbol': false,
+        // Las operaciones viven en la barra flotante (`features/dock`): el
+        // widget conserva las líneas y posiciones, pero no sus entradas
+        // duplicadas (Trade, ticket, bracket, menú contextual y cuenta).
+        'toolbar.replay': false,
+        'toolbar.trade': false,
+        'toolbar.bracketOrders': false,
+        'toolbar.accountPanel': false,
+        'toolbar.depthLadder': false,
+        'toolbar.screenshot': false,
+        orderTicket: false,
+        accountPanel: false,
+        bracketOrders: false,
+        'menu.chart.order': false,
+        'menu.chart.orderTicket': false,
+        'menu.drawing.order': false,
       },
     });
 
@@ -204,6 +219,7 @@ export function crearChart(ctx: Dep): ChartApi {
     });
 
     markPrice = last.close;
+    bus.emit('precio:changed', { precio: markPrice });
     paper = new PaperExecutionAdapter({ markPrice: last.close });
     widget.getChart().connectExecution(paper, { brackets: 'place' });
     paper.setMarkPrice(last.close, last.time);
@@ -217,6 +233,34 @@ export function crearChart(ctx: Dep): ChartApi {
     });
 
     const chart = widget.getChart();
+    // Un clic accidental sobre una vela no debe desplazar el punto del replay:
+    // el backtesting solo avanza con Play/Pausa o con el botón Replay.
+    try {
+      const c = chart as {
+        isReplayActive?: () => boolean;
+        replaySeekToBar?: (i: number) => void;
+        replaySeek?: (i: number) => void;
+        __origReplaySeekToBar?: (i: number) => void;
+        __origReplaySeek?: (i: number) => void;
+      };
+      if (c) {
+        if (!c.__origReplaySeekToBar && typeof c.replaySeekToBar === 'function') {
+          c.__origReplaySeekToBar = c.replaySeekToBar.bind(c);
+        }
+        if (!c.__origReplaySeek && typeof c.replaySeek === 'function') {
+          c.__origReplaySeek = c.replaySeek.bind(c);
+        }
+        // Solo se bloquea el seek por selección de barra (p. ej. clic sobre
+        // una vela durante el replay): el seek manual del scrubber del replay
+        // usa `replaySeek` y debe seguir funcionando para mover la posición.
+        c.replaySeekToBar = (i: number) => {
+          if (c.isReplayActive?.()) return;
+          c.__origReplaySeekToBar?.(i);
+        };
+      }
+    } catch {
+      // Si el chart no expone esos métodos, se conserva el comportamiento nativo.
+    }
     // La vista se guarda por símbolo con un pequeño retardo: panear y hacer zoom
     // dispara muchos eventos y no hace falta escribir en IndexedDB en cada uno.
     let estadoVista: EstadoGrafico = { ...(vistaGuardada ?? {}) };
@@ -251,7 +295,10 @@ export function crearChart(ctx: Dep): ChartApi {
       };
       const desde = tiempo(p.from ?? p.fromTime);
       const hasta = tiempo(p.to);
-      if (desde !== undefined) visibleFrom = desde;
+      // Mientras el replay está activo no se actualiza el ancla: así el botón
+      // de replay vuelve siempre al mismo punto y las velas no "saltan".
+      const enReplay = widget?.getChart()?.isReplayActive?.() === true;
+      if (!enReplay && desde !== undefined) visibleFrom = desde;
       if (listoParaGuardar && desde !== undefined && hasta !== undefined && hasta > desde) {
         guardarVista({ from: desde, to: hasta });
       }
@@ -262,7 +309,10 @@ export function crearChart(ctx: Dep): ChartApi {
       const p = payload as { barIndex?: number };
       const data = chart.getData();
       const bar = typeof p?.barIndex === 'number' ? data[p.barIndex] : data[data.length - 1];
-      if (bar) markPrice = bar.close;
+      if (bar) {
+        markPrice = bar.close;
+        bus.emit('precio:changed', { precio: markPrice });
+      }
       // Excursiones máximas (MFE/MAE) por posición abierta.
       if (bar) journal.actualizarExcursiones(bar);
       journal.renderLimitado();
@@ -374,17 +424,71 @@ export function crearChart(ctx: Dep): ChartApi {
     return found;
   }
 
+  async function colocarOrden(orden: OrdenMercado): Promise<ResultadoOrden> {
+    if (!paper) return { ok: false, motivo: 'no_dataset' };
+    if (!Number.isFinite(orden.quantity) || orden.quantity <= 0) {
+      return { ok: false, motivo: 'invalid_quantity' };
+    }
+    if (!Number.isFinite(markPrice) || markPrice <= 0) {
+      return { ok: false, motivo: 'no_price' };
+    }
+    try {
+      await paper.placeOrder({
+        side: orden.side,
+        type: 'market',
+        price: markPrice,
+        quantity: orden.quantity,
+        ...(typeof orden.stopLoss === 'number' ? { stopLoss: orden.stopLoss } : {}),
+        ...(typeof orden.takeProfit === 'number' ? { takeProfit: orden.takeProfit } : {}),
+      });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, motivo: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /** Busca el índice de la primera barra cuyo tiempo >= `time` en la serie visible. */
+  function indiceEnSerie(time: number): number {
+    const chart = widget?.getChart();
+    const serie = (chart?.getData?.() ?? []) as OHLCBar[];
+    if (!serie.length) return 0;
+    const objetivo = Number.isFinite(time) && time > 0 ? time : serie[Math.max(0, serie.length - 460)].time;
+    let lo = 0;
+    let hi = serie.length - 1;
+    let found = serie.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (serie[mid].time >= objetivo) {
+        found = mid;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    return Math.max(0, Math.min(found, serie.length - 1));
+  }
+
   function replayDesdeVisible(): void {
     const { shell, entitlement } = ctx();
     if (!entitlement.permisos().replay) {
       shell.toast(t('lectura.replay'));
+      ctx().auth?.montar?.();
       return;
     }
-    if (!widget || !bars.length) {
+    if (!widget) {
       shell.toast(t('lectura.cargaActivo'));
       return;
     }
-    const start = indiceDesde(visibleFrom || bars[Math.max(0, bars.length - 460)].time);
+    const chart = widget.getChart();
+    // Si el replay ya está activo, el botón sale del replay (no da play a
+    // las velas): el play/pausa lo gestiona la barra del replay. Así pulsar
+    // el botón de nuevo no reinicia el backtesting ni avanza las velas.
+    if (chart?.isReplayActive?.()) {
+      (widget as { toggleReplay?: () => void } | null)?.toggleReplay?.();
+      return;
+    }
+    const ancla = visibleFrom > 0 ? visibleFrom : (chart?.getVisibleTimeRange?.()?.from ?? 0);
+    const start = indiceEnSerie(ancla);
     widget.replayFrom(start, false);
   }
 
@@ -392,7 +496,6 @@ export function crearChart(ctx: Dep): ChartApi {
     const { dom, bus, entitlement } = ctx();
     // El replay y la captura dependen del derecho: se repintan al cambiar.
     bus.on('entitlement:changed', () => {
-      dom.replay.disabled = !entitlement.permisos().replay;
       if (!entitlement.permisos().coachVisible) {
         // Solo hay que rehacer el chart si de verdad había un plugin registrado
         // que no se puede retirar; sin pips, basta con cortar la captura.
@@ -417,7 +520,15 @@ export function crearChart(ctx: Dep): ChartApi {
     bus.on('instrument:changed', () => {
       void recargar().catch(() => undefined);
     });
-    dom.replay.addEventListener('click', () => replayDesdeVisible());
+    dom.replay.addEventListener('click', async () => {
+      const { entitlement } = ctx();
+      try {
+        await entitlement.refrescar();
+      } catch {
+        /* ignore */
+      }
+      replayDesdeVisible();
+    });
   }
 
   return {
@@ -430,6 +541,7 @@ export function crearChart(ctx: Dep): ChartApi {
     precioMarca: () => markPrice,
     indiceDesde,
     replayDesdeVisible,
+    colocarOrden,
     conectarCaptura,
     desconectarCaptura,
     actualizarSubtitulo,

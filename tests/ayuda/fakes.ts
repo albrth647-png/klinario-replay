@@ -222,22 +222,38 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     abrirDescarga: vi.fn(),
     abrirMt5: vi.fn(),
   };
-  const license = {
+  const entitlement = {
     montar: vi.fn(),
     permisos: vi.fn(() => ({
       replay: false,
       descargar: false,
       exportar: false,
       coachVisible: false,
+      lectura: true,
     })),
     derecho: vi.fn(() => null),
     estado: vi.fn(async () => ({ estado: 'lectura' })),
     refrescar: vi.fn(async () => undefined),
-    abrir: vi.fn(async () => null),
-    renderVista: vi.fn(async () => undefined),
+  };
+  const referidos = {
+    montar: vi.fn(),
+    abrir: vi.fn(),
   };
 
-  return { dom: nodos, store, bus, estado, shell, chart, journal, library, sources, license, ...extra } as AppCtx;
+  return {
+    dom: nodos,
+    store,
+    bus,
+    estado,
+    shell,
+    chart,
+    journal,
+    library,
+    sources,
+    entitlement,
+    referidos,
+    ...extra,
+  } as AppCtx;
 }
 
 export type DocumentoFalso = Document & {

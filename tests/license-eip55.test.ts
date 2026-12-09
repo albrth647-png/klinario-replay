@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { conChecksum, esChecksumValido } from '../src/pago/eip55.ts';
+import { conChecksum, esChecksumValido } from '../src/shared/pago/eip55.ts';
 
 describe('checksum EIP-55', () => {
   test('la dirección canónica del contrato de USDT es válida', () => {

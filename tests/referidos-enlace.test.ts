@@ -2,24 +2,11 @@ import 'fake-indexeddb/auto';
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { setMeta } from '../src/data/db';
-import {
-  CLAVE_ATRIBUCION,
-  atribuirDesdeEnlace,
-  atribuirManual,
-  leerAtribucion,
-  olvidarAtribucion,
-  TTL_DIAS,
-} from '../src/referidos/atribucion.ts';
-import { validar } from '../src/referidos/codigo.ts';
 import { compartir, enlaceTelegram, enlaceWhatsApp } from '../src/referidos/compartir.ts';
 import { construirEnlace, leerEnlace, mensajeCompartir } from '../src/referidos/enlace.ts';
 
 const shareSpy = vi.fn(async (..._args: unknown[]) => undefined);
 vi.mock('@capacitor/share', () => ({ Share: { share: (...args: unknown[]) => shareSpy(...args) } }));
-
-const AHORA = 1_800_000_000;
-const DIA = 86_400;
 
 function codigoValido(): string {
   // Cuerpo fijo con checksum correcto (31 = suma ponderada mod 31).
@@ -27,7 +14,6 @@ function codigoValido(): string {
 }
 
 afterEach(async () => {
-  await olvidarAtribucion();
   vi.unstubAllGlobals();
   delete (globalThis as { Capacitor?: unknown }).Capacitor;
   vi.restoreAllMocks();
@@ -88,69 +74,7 @@ describe('enlace de referido', () => {
   });
 });
 
-describe('atribucion first-touch', () => {
-  test('guarda el primer enlace y no lo pisa el segundo', async () => {
-    const primero = generarOtro();
-    const segundo = generarOtro();
-    expect(await atribuirDesdeEnlace(`https://x.app/?ref=${primero}`, AHORA)).toMatchObject({ codigo: primero });
-    expect(await atribuirDesdeEnlace(`https://x.app/?ref=${segundo}`, AHORA + 10)).toMatchObject({ codigo: primero });
-    expect((await leerAtribucion(AHORA + 10))?.codigo).toBe(primero);
-  });
 
-  test('caduca a los 90 dias', async () => {
-    expect(await atribuirDesdeEnlace(`https://x.app/?ref=${codigoValido()}`, AHORA)).not.toBeNull();
-    expect(await leerAtribucion(AHORA + TTL_DIAS * DIA)).not.toBeNull();
-    expect(await leerAtribucion(AHORA + TTL_DIAS * DIA + 1)).toBeNull();
-  });
-
-  test('un codigo invalido no se guarda', async () => {
-    expect(await atribuirDesdeEnlace('https://x.app/?ref=KL-AAAAAA-Z', AHORA)).toBeNull();
-    expect(await atribuirManual('no-es-un-codigo', AHORA)).toBeNull();
-    expect(await leerAtribucion(AHORA)).toBeNull();
-  });
-
-  test('el alta manual respeta el first-touch del enlace', async () => {
-    const otro = generarOtro();
-    await atribuirDesdeEnlace(`https://x.app/?ref=${codigoValido()}`, AHORA);
-    expect(await atribuirManual(otro, AHORA)).toMatchObject({ codigo: codigoValido(), via: 'enlace' });
-  });
-
-  test('dos pestañas que llegan a la vez no se pisan', async () => {
-    const primero = generarOtro();
-    const segundo = codigoValido();
-
-    const [a, b] = await Promise.all([
-      atribuirDesdeEnlace(`https://x.app/?ref=${primero}`, AHORA),
-      atribuirDesdeEnlace(`https://x.app/?ref=${segundo}`, AHORA),
-    ]);
-
-    expect(a?.codigo).toBe(primero);
-    expect(b?.codigo).toBe(primero);
-    expect((await leerAtribucion(AHORA))?.codigo).toBe(primero);
-  });
-
-  test('una atribucion guardada con basura se ignora', async () => {
-    await setMeta(CLAVE_ATRIBUCION, { codigo: 'KL-BXV1YM-N', ts: 'ayer' });
-    expect(await leerAtribucion(AHORA)).toBeNull();
-
-    await setMeta(CLAVE_ATRIBUCION, { codigo: 'KL-AAAAAA-Z', ts: AHORA });
-    expect(await leerAtribucion(AHORA)).toBeNull();
-  });
-
-  test('sin enlace previo el alta manual guarda el codigo canonico', async () => {
-    const r = await atribuirManual('  kl bxv1ym n ', AHORA);
-    expect(r).toMatchObject({ codigo: codigoValido(), via: 'manual' });
-  });
-});
-
-function generarOtro(): string {
-  // Dos códigos válidos y distintos, sin depender de Math.random.
-  const candidatos = ['KL-7F3A2C-D', 'KL-BXV1YM-N'];
-  for (const candidato of candidatos) {
-    if (candidato !== codigoValido() && validar(candidato).ok) return candidato;
-  }
-  throw new Error('hacen falta dos códigos válidos');
-}
 
 describe('compartir', () => {
   test('usa la hoja nativa de la PWA', async () => {

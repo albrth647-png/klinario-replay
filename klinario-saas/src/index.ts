@@ -24,7 +24,7 @@ type PlanRow = {
 };
 
 const SERVICE = 'klinario-saas';
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 
 const RUTAS_CONOCIDAS = new Set([
   '/api/health',
@@ -39,6 +39,7 @@ const RUTAS_CONOCIDAS = new Set([
   '/api/auth/passkey/recovery/verify',
   '/api/auth/otp/request',
   '/api/auth/otp/verify',
+  '/api/auth/me',
   '/api/auth/handoff/start',
   '/api/auth/handoff/approve',
   '/api/auth/handoff/poll',
@@ -219,6 +220,42 @@ export default {
           return fail(request, env, 405, 'method_not_allowed', 'Method not allowed');
         }
         return otpVerify(request, env);
+      }
+
+      if (url.pathname === '/api/auth/me') {
+        if (request.method !== 'GET') {
+          return fail(request, env, 405, 'method_not_allowed', 'Method not allowed');
+        }
+
+        const auth = await requireUser(request, env);
+        if (auth instanceof Response) return auth;
+
+        const row = await env.DB.prepare(
+          'SELECT id, email, created_at, trial_ends_at FROM users WHERE id = ?',
+        )
+          .bind(auth.userId)
+          .first<{
+            id: string;
+            email: string | null;
+            created_at: number;
+            trial_ends_at: number | null;
+          }>();
+        if (row === null) {
+          return fail(request, env, 404, 'not_found', 'User not found');
+        }
+
+        return json(
+          {
+            data: {
+              user_id: row.id,
+              email: row.email,
+              created_at: row.created_at,
+              trial_ends_at: row.trial_ends_at,
+            },
+          },
+          200,
+          cors(request, env),
+        );
       }
 
       if (url.pathname === '/api/entitlement') {

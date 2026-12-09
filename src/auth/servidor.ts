@@ -26,6 +26,11 @@ export type Tokens = { access_token: string; refresh_token: string };
 async function guardarTokens(t: Tokens): Promise<void> {
   await secureStorage.guardar('auth:access_token', t.access_token);
   await secureStorage.guardar('auth:refresh_token', t.refresh_token);
+  // Una sesión nueva (OTP, passkey, handoff, device o refresh) reabre la
+  // cuenta aunque antes se hubiera cerrado sesión: la bandera de cierre
+  // suave ya no aplica. Sin esto, volver a entrar con el mismo correo dejaba
+  // `tieneCuenta()` en false y la app seguía pidiendo login.
+  await secureStorage.borrar('auth:sesion_cerrada');
 }
 
 async function leerAccessToken(): Promise<string | null> {
@@ -41,6 +46,26 @@ async function borrarTokens(): Promise<void> {
   await secureStorage.borrar('auth:refresh_token');
   await secureStorage.borrar('auth:user_id');
   await secureStorage.borrar('auth:metodo');
+  await secureStorage.borrar('auth:email');
+  await secureStorage.borrar('auth:sesion_cerrada');
+}
+
+/** Cierra la sesión localmente pero conserva las credenciales del
+ * dispositivo para poder volver a entrar con el mismo correo sin código.
+ * No revoca el refresh token en el servidor: si lo revocáramos, al reentrar
+ * el refresh fallaría y se borrarían las credenciales, pidiendo código. */
+export async function cerrarSesionSuave(): Promise<void> {
+  await secureStorage.guardar('auth:sesion_cerrada', '1');
+}
+
+/** Indica si la sesión se cerró en este dispositivo (pero las credenciales se conservan). */
+export async function sesionCerrada(): Promise<boolean> {
+  return (await secureStorage.leer('auth:sesion_cerrada')) === '1';
+}
+
+/** Vuelve a habilitar la sesión conservada tras entrar con el correo guardado. */
+export async function desbloquear(): Promise<void> {
+  await secureStorage.borrar('auth:sesion_cerrada');
 }
 
 /** Indica si hay backend SaaS configurado en el build. */
@@ -63,6 +88,11 @@ export async function usuarioId(): Promise<string | null> {
   return secureStorage.leer('auth:user_id');
 }
 
+/** Correo con el que se inició sesión (si el método lo conoce). */
+export async function emailUsuario(): Promise<string | null> {
+  return secureStorage.leer('auth:email');
+}
+
 /** Método con el que se obtuvo la sesión: device | otp | passkey. */
 export async function metodoAuth(): Promise<string | null> {
   return secureStorage.leer('auth:metodo');
@@ -73,6 +103,7 @@ export async function metodoAuth(): Promise<string | null> {
  * dispositivo. El gate de la app se apoya en esto para pedir login.
  */
 export async function tieneCuenta(): Promise<boolean> {
+  if (await sesionCerrada()) return false;
   if (!(await estaAutenticado())) return false;
   const metodo = await metodoAuth();
   return metodo === 'otp' || metodo === 'passkey' || metodo === 'handoff';
@@ -155,32 +186,55 @@ export async function logout(): Promise<void> {
 
 // ── OTP ──────────────────────────────────────────────────────────────
 
-export async function otpRequest(email: string, token?: string): Promise<{ ok: boolean; user_id?: string; error?: string }> {
+export type OtpRequestResult = {
+  ok: boolean;
+  user_id?: string;
+  /** Solo en desarrollo: el código, cuando no hay proveedor de email. */
+  dev_code?: string;
+  /** Código máquina del error del worker (rate_limited, email_not_configured…). */
+  code?: string;
+  error?: string;
+};
+
+export async function otpRequest(email: string, token?: string): Promise<OtpRequestResult> {
   try {
     const res = await post('/api/auth/otp/request', { email }, token);
-    const body = (await res.json()) as { data?: { ok: boolean; user_id: string }; error?: { message: string } };
-    if (!res.ok) return { ok: false, error: body.error?.message ?? 'Error' };
-    return { ok: true, user_id: body.data?.user_id };
+    const body = (await res.json()) as {
+      data?: { ok: boolean; user_id: string; dev_code?: string };
+      error?: { code?: string; message: string };
+    };
+    if (!res.ok) return { ok: false, code: body.error?.code, error: body.error?.message ?? 'Error' };
+    return { ok: true, user_id: body.data?.user_id, dev_code: body.data?.dev_code };
   } catch {
-    return { ok: false, error: 'Sin conexión' };
+    return { ok: false, error: 'Sin conexión con el servidor.' };
   }
 }
 
-export async function otpVerify(email: string, code: string): Promise<Tokens | null> {
+export type OtpVerifyResult =
+  | { ok: true; tokens: Tokens }
+  | { ok: false; code?: string };
+
+export async function otpVerify(email: string, code: string): Promise<OtpVerifyResult> {
   try {
     const res = await post('/api/auth/otp/verify', { email, code });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { data?: Tokens & { user_id?: string } };
-    if (body.data !== undefined) {
-      await guardarTokens(body.data);
-      await secureStorage.guardar('auth:metodo', 'otp');
-      if (typeof body.data.user_id === 'string') {
-        await secureStorage.guardar('auth:user_id', body.data.user_id);
-      }
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: { code?: string };
+      };
+      return { ok: false, code: body.error?.code };
     }
-    return body.data ?? null;
+    const body = (await res.json()) as { data?: Tokens & { user_id?: string; email?: string } };
+    if (body.data === undefined) return { ok: false };
+
+    await guardarTokens(body.data);
+    await secureStorage.guardar('auth:metodo', 'otp');
+    await secureStorage.guardar('auth:email', body.data.email ?? email);
+    if (typeof body.data.user_id === 'string') {
+      await secureStorage.guardar('auth:user_id', body.data.user_id);
+    }
+    return { ok: true, tokens: body.data };
   } catch {
-    return null;
+    return { ok: false };
   }
 }
 
@@ -463,6 +517,7 @@ export async function consultarHandoff(): Promise<HandoffResultado> {
         access_token?: string;
         refresh_token?: string;
         user_id?: string;
+        email?: string | null;
       };
     };
     if (body.data?.status === 'pending') return { estado: 'pendiente' };
@@ -473,6 +528,9 @@ export async function consultarHandoff(): Promise<HandoffResultado> {
         refresh_token: body.data.refresh_token,
       });
       await secureStorage.guardar('auth:metodo', 'handoff');
+      if (typeof body.data.email === 'string') {
+        await secureStorage.guardar('auth:email', body.data.email);
+      }
       if (typeof body.data.user_id === 'string') {
         await secureStorage.guardar('auth:user_id', body.data.user_id);
       }

@@ -844,7 +844,6 @@ export function crearDiario(ctx: Dep): JournalApi {
       temporalidad: ultimaTemporalidadCoach,
       creado,
       referido: derecho?.codigoPropio,
-      motorLicencia: derecho?.motor,
       // El informe visible lleva los tres seleccionados; "otros" queda en el panel.
       hallazgos: resumen.hallazgos,
     });

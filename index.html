@@ -35,7 +35,7 @@
          necesario por los atributos `style` que pinta el diario. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https://data-api.binance.vision https://data.binance.vision https://fxabsolute.com; manifest-src 'self'; form-action 'self'"
+      content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https://klinario-saas.yurislay9.workers.dev https://*.workers.dev https://data-api.binance.vision https://data.binance.vision https://fxabsolute.com; manifest-src 'self'; form-action 'self'"
     />
     <meta name="description" content="Replay manual, diario de operaciones y 100% local para cualquier mercado" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -122,7 +122,7 @@
           </div>
         </section>
         <div id="progress" hidden><span id="progressText" data-i18n="empty.leyendo">Leyendo…</span><div class="bar"><i></i></div></div>
-        <section id="scriptPanel" class="script-panel" data-abierto="false" aria-label="Script">
+        <section id="scriptPanel" class="script-panel" data-abierto="false" aria-label="Script" hidden>
           <header class="script-head">
             <span class="script-kicker"><i aria-hidden="true"></i><span data-i18n="script.kicker">Script</span></span>
             <strong id="scriptEstado" data-i18n="script.sinAplicar">Sin aplicar</strong>

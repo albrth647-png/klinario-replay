@@ -19,8 +19,6 @@ export type Entitlement = {
   puedeExportar: boolean;
   puedeImportar: boolean;
   coachVisible: boolean;
-  /** Versión del motor, si el servidor la informa. */
-  motor?: number;
   /** Código propio del usuario, para el pie del informe y referidos. */
   codigoPropio?: string;
 };

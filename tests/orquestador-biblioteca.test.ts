@@ -250,8 +250,9 @@ describe('biblioteca', () => {
     const biblioteca = crearBiblioteca(() => ctx);
     biblioteca.montar();
 
-ctx.bus.emit('license:changed', { derecho: null });
-    expect((ctx.dom.libDownload as unknown as NodoFalso).disabled).toBe(true);
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, exportar: true, coachVisible: true, lectura: false,
+    });
 
     (ctx.dom.libBtn as unknown as NodoFalso).click();
     expect((ctx.dom.lib as unknown as NodoFalso).open).toBe(true);
@@ -260,7 +261,7 @@ ctx.bus.emit('license:changed', { derecho: null });
     expect((ctx.dom.file as unknown as NodoFalso).click).toBeTypeOf('function');
 
     (ctx.dom.libDownload as unknown as NodoFalso).click();
-    expect(ctx.sources.abrirDescarga).toHaveBeenCalled();
+    await vi.waitFor(() => expect(ctx.sources.abrirDescarga).toHaveBeenCalled());
 
     const borrar = nodoFalso('del');
     borrar.dataset.del = 'EURUSD';

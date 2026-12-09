@@ -172,35 +172,6 @@ describe('informe reproducible', () => {
     expect(con!.hash).toBe(sin!.hash);
   });
 
-  test('marca motor_distinto sin cambiar el hash del análisis', () => {
-    const bars = ciclo();
-    const analisis = analisisDe(bars);
-    const base = construirInforme({
-      analisis,
-      bars,
-      simbolo: 'EURUSD',
-      temporalidad: '1m',
-    });
-    const distinto = construirInforme({
-      analisis,
-      bars,
-      simbolo: 'EURUSD',
-      temporalidad: '1m',
-      motorLicencia: 2,
-    });
-    const igual = construirInforme({
-      analisis,
-      bars,
-      simbolo: 'EURUSD',
-      temporalidad: '1m',
-      motorLicencia: 1,
-    });
-
-    expect(distinto!.motor_distinto).toBe(true);
-    expect(igual!.motor_distinto).toBeUndefined();
-    expect(distinto!.hash).toBe(base!.hash);
-  });
-
   test('sin veredicto no hay informe que firmar', () => {
     const bars = ciclo();
     const sinDibujos = analizarDibujos({

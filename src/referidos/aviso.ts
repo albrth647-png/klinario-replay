@@ -25,7 +25,7 @@ export const USUARIO_COBRO = 'klinario_admin';
 /** Límite del borrador: `message_length_max` de Telegram. */
 export const LIMITE_TEXTO = 4_096;
 
-export type TipoAviso = 'pago' | 'acumulado' | 'lic' | 'soporte';
+export type TipoAviso = 'pago' | 'acumulado' | 'no-entra' | 'soporte';
 
 export type DatosAviso = {
   codigo?: string;
@@ -69,8 +69,8 @@ export function textoAviso(tipo: TipoAviso, datos: DatosAviso = {}): string {
   } else if (tipo === 'acumulado') {
     lineas.push('Hola, quiero reclamar mi acumulado de referidos.');
     if (codigo !== '') lineas.push(`Mi código: ${codigo}`);
-  } else if (tipo === 'lic') {
-    lineas.push('Hola, no puedo importar mi archivo .lic de licencia.');
+  } else if (tipo === 'no-entra') {
+    lineas.push('Hola, no puedo entrar a mi cuenta de Klinario Replay.');
     if (codigo !== '') lineas.push(`Mi código: ${codigo}`);
     if (detalle !== '') lineas.push(`Detalle: ${detalle}`);
   } else {

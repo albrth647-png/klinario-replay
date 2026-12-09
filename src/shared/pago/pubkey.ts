@@ -1,8 +1,8 @@
 /**
- * Clave pública del emisor de licencias.
+ * Clave pública para verificar snapshots firmados de referidos.
  *
  * Esto es **público**: vive en el binario a propósito y no hay que protegerla.
- * Solo sirve para verificar firmas; con ella no se puede emitir un `.lic`.
+ * Solo sirve para verificar firmas; con ella no se puede emitir un snapshot.
  *
  * Generada por el dueño con `npm run claves`. La privada correspondiente está
  * en su equipo, fuera del repositorio y del binario.

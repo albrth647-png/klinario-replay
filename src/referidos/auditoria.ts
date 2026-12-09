@@ -2,7 +2,7 @@
  * Auditoría del libro: comprueba los invariantes que el CLI no puede garantizar
  * cuando los archivos se tocan a mano o llegan de dos máquinas.
  *
- * Es la red de seguridad antes de firmar cualquier `.lic`: sin esto se puede
+ * Es la red de seguridad antes de acreditar cualquier pago: sin esto se puede
  * reutilizar el mismo saldo en dos compras y nadie lo ve.
  *
  * Módulo puro: recibe las tres listas y devuelve los problemas encontrados.

@@ -1,5 +1,6 @@
 # Aceptación de licencias — huecos #1-19
 
+> ⚠️ **Documento histórico — obsoleto (2026-12-09).** Evidencia del modelo de licencias `.lic` sin servidor, ya retirado (sistema vigente: SaaS en `klinario-saas/`, pagos ATLOS). Las rutas citadas (`src/license/**`, `tools/generar-licencia.mjs`) ya no existen; se conserva solo como registro histórico.
 > Evidencia ejecutable del cierre de `plan_implementacion_licencias.md`.
 > Última verificación: 27-11-2026 · `npm run check` 26 archivos / 267 tests ·
 > `tools/verificar.py` TODO OK.

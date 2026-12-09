@@ -129,10 +129,7 @@ export function crearBiblioteca(ctx: Dep): LibraryApi {
   }
 
   function montar(): void {
-    const { dom, sources, bus, entitlement } = ctx();
-    bus.on('entitlement:changed', () => {
-      dom.libDownload.disabled = !entitlement.permisos().descargar;
-    });
+    const { dom, sources, entitlement } = ctx();
     dom.libBtn.addEventListener('click', () => abrir());
     dom.libClose.addEventListener('click', () => dom.lib.close());
     dom.corporate.addEventListener('click', onCorporateClick);
@@ -140,7 +137,18 @@ export function crearBiblioteca(ctx: Dep): LibraryApi {
       dom.lib.close();
       dom.file.click();
     });
-    dom.libDownload.addEventListener('click', () => {
+    dom.libDownload.addEventListener('click', async () => {
+      try {
+        await entitlement.refrescar();
+      } catch {
+        /* ignore */
+      }
+      if (!entitlement.permisos().descargar) {
+        ctx().shell.toast(t('dl.modoLectura'));
+        dom.lib.close();
+        ctx().auth?.montar?.();
+        return;
+      }
       dom.lib.close();
       sources.abrirDescarga();
     });

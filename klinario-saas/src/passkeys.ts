@@ -311,14 +311,30 @@ export async function passkeyLoginVerify(request: Request, env: Env): Promise<Re
 type AuthenticatorTransport = 'ble' | 'cable' | 'hybrid' | 'internal' | 'nfc' | 'smart-card' | 'usb';
 
 const OTP_TTL_SECONDS = 10 * 60;
-const OTP_LIMIT = 5;
-const OTP_WINDOW_SECONDS = 60 * 60;
+const OTP_LIMIT = 10;
+const OTP_WINDOW_SECONDS = 10 * 60;
+// Un código de 6 dígitos tiene un millón de combinaciones: sin límite de
+// intentos, el rate limit del envío no impide probarlos todos. Tras 5 fallos
+// el código se invalida y hay que pedir uno nuevo.
+const OTP_MAX_ATTEMPTS = 5;
 
 function generarOtp(): string {
   const bytes = new Uint8Array(4);
   crypto.getRandomValues(bytes);
   const numero = (((bytes[0] ?? 0) << 24) >>> 0) % 1_000_000;
   return String(numero).padStart(6, '0');
+}
+
+/** Compara dos códigos sin filtrar por tiempo cuántos caracteres coinciden. */
+function igualesTiempoConstante(a: string, b: string): boolean {
+  const ba = new TextEncoder().encode(a);
+  const bb = new TextEncoder().encode(b);
+  let diferencia = ba.length ^ bb.length;
+  const largo = Math.max(ba.length, bb.length);
+  for (let i = 0; i < largo; i += 1) {
+    diferencia |= (ba[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diferencia === 0;
 }
 
 async function limitarOtp(env: Env, request: Request): Promise<boolean> {
@@ -333,6 +349,29 @@ async function limitarOtp(env: Env, request: Request): Promise<boolean> {
     expirationTtl: OTP_WINDOW_SECONDS * 2,
   });
   return true;
+}
+
+function correoOtpHtml(code: string): string {
+  return `<!doctype html>
+<html lang="es">
+  <body style="margin:0;padding:0;background:#0b0e13;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0e13;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:420px;background:#12161d;border:1px solid #1e242e;border-radius:18px;padding:30px;">
+            <tr><td style="font:700 13px/1.4 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif;color:#f2a93b;letter-spacing:.04em;text-transform:uppercase;">Klinario Replay</td></tr>
+            <tr><td style="font:700 21px/1.3 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif;color:#e7ecf3;padding-top:10px;">Tu código de acceso</td></tr>
+            <tr><td style="font:400 14px/1.6 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif;color:#8b97a8;padding-top:8px;">Escribe este código en la app para entrar. Caduca en 10 minutos.</td></tr>
+            <tr><td style="padding-top:22px;">
+              <div style="font:700 34px/1 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif;letter-spacing:10px;color:#e7ecf3;background:#0e1219;border:1px solid #1e242e;border-radius:12px;padding:18px 10px;text-align:center;">${code}</div>
+            </td></tr>
+            <tr><td style="font:400 12px/1.6 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif;color:#8b97a8;padding-top:20px;">Si no solicitaste este código, ignora este mensaje. Nadie puede entrar sin él.</td></tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
 }
 
 export async function otpRequest(request: Request, env: Env): Promise<Response> {
@@ -394,9 +433,18 @@ export async function otpRequest(request: Request, env: Env): Promise<Response> 
 
   const code = generarOtp();
   await env.CHALLENGES.put(`otp:${email}`, code, { expirationTtl: OTP_TTL_SECONDS });
+  // Un código nuevo empieza con el contador de intentos a cero.
+  await env.CHALLENGES.delete(`otp_attempts:${email}`);
 
   let enviado = false;
-  if (env.RESEND_API_KEY !== undefined && env.RESEND_API_KEY !== '') {
+  let errorEnvio: string | null = null;
+  const tieneResend = env.RESEND_API_KEY !== undefined && env.RESEND_API_KEY !== '';
+  if (!tieneResend && env.ENVIRONMENT === 'production') {
+    // Sin proveedor de email configurado: no podemos enviar el código.
+    console.error('otp_no_email_provider');
+    return fail(request, env, 503, 'email_not_configured', 'El envío de correo no está configurado en el servidor');
+  }
+  if (tieneResend) {
     try {
       const respuesta = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -405,22 +453,31 @@ export async function otpRequest(request: Request, env: Env): Promise<Response> 
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          from: env.RESEND_FROM ?? 'Klinario <noreply@klinario.app>',
+          from: env.RESEND_FROM ?? 'Klinario <onboarding@resend.dev>',
           to: [email],
-          subject: 'Tu código de acceso a Klinario Replay',
-          html: `<p>Tu código de acceso es <strong>${code}</strong>. Caduca en 10 minutos.</p>`,
+          subject: `${code} es tu código de acceso a Klinario Replay`,
+          html: correoOtpHtml(code),
+          text: `Tu código de acceso a Klinario Replay es ${code}. Caduca en 10 minutos.`,
         }),
       });
       enviado = respuesta.ok;
       if (!respuesta.ok) {
-        console.error('otp_email_failed', respuesta.status);
+        errorEnvio = `resend_${respuesta.status}`;
+        console.error('otp_email_failed', respuesta.status, await respuesta.text().catch(() => ''));
       }
     } catch (cause) {
+      errorEnvio = 'resend_network_error';
       console.error('otp_email_error', cause);
     }
   } else if (env.ENVIRONMENT === 'development') {
     // Solo en desarrollo: facilitar pruebas sin proveedor de email.
     console.log('otp_requested_dev', email, code);
+  }
+
+  // Si Resend está configurado pero falló el envío, no devolvemos ok:true
+  // silencioso: informamos al cliente para que pueda reintentar o avisar.
+  if (env.RESEND_API_KEY !== undefined && env.RESEND_API_KEY !== '' && !enviado) {
+    return fail(request, env, 502, 'email_delivery_failed', errorEnvio ?? 'No se pudo enviar el correo');
   }
 
   const payload: Record<string, unknown> = { ok: true, user_id: userId };
@@ -444,12 +501,27 @@ export async function otpVerify(request: Request, env: Env): Promise<Response> {
     return fail(request, env, 400, 'invalid_request', 'email and code are required');
   }
 
+  const claveIntentos = `otp_attempts:${email}`;
   const stored = await env.CHALLENGES.get(`otp:${email}`);
-  if (stored === null || stored !== code.trim()) {
+  if (stored === null || !igualesTiempoConstante(stored, code.trim())) {
+    const raw = await env.CHALLENGES.get(claveIntentos);
+    const previos = raw === null ? 0 : Number.parseInt(raw, 10);
+    const intentos = (Number.isFinite(previos) ? previos : 0) + 1;
+
+    if (intentos >= OTP_MAX_ATTEMPTS) {
+      await env.CHALLENGES.delete(`otp:${email}`);
+      await env.CHALLENGES.delete(claveIntentos);
+      return fail(request, env, 401, 'too_many_attempts', 'Too many attempts for this code');
+    }
+
+    await env.CHALLENGES.put(claveIntentos, String(intentos), {
+      expirationTtl: OTP_TTL_SECONDS,
+    });
     return fail(request, env, 401, 'invalid_otp', 'Invalid or expired code');
   }
 
   await env.CHALLENGES.delete(`otp:${email}`);
+  await env.CHALLENGES.delete(claveIntentos);
 
   const row = await env.DB.prepare('SELECT id FROM users WHERE email = ?')
     .bind(email)
@@ -467,6 +539,7 @@ export async function otpVerify(request: Request, env: Env): Promise<Response> {
     {
       data: {
         user_id: userId,
+        email,
         access_token: accessToken,
         refresh_token: refreshToken,
         expires_in: 900,

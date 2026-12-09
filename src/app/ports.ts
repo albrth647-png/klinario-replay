@@ -35,6 +35,18 @@ export type EstadoApp = {
 
 export type ChartHandle = ReturnType<ChartWidget['getChart']>;
 
+/** Orden a mercado de la cuenta simulada. `quantity` va en unidades del activo. */
+export type OrdenMercado = {
+  side: 'buy' | 'sell';
+  quantity: number;
+  stopLoss?: number;
+  takeProfit?: number;
+};
+
+export type ResultadoOrden =
+  | { ok: true }
+  | { ok: false; motivo: string };
+
 export type ChartApi = {
   /** Engancha los controles del gráfico (replay) y el redimensionado. */
   montar(): void;
@@ -54,6 +66,8 @@ export type ChartApi = {
   /** Precio y hora que usa el replay para la P&L de las abiertas. */
   indiceDesde(time: number): number;
   replayDesdeVisible(): void;
+  /** Envía una orden a mercado a la cuenta simulada del gráfico. */
+  colocarOrden(orden: OrdenMercado): Promise<ResultadoOrden>;
   conectarCaptura(): Promise<void>;
   desconectarCaptura(): void;
   actualizarSubtitulo(record: DatasetRecord): void;
@@ -93,11 +107,18 @@ export type LibraryApi = {
   borrar(symbol: string): Promise<void>;
 };
 
+export type DockApi = {
+  /** Engancha la barra flotante y su panel de operaciones. */
+  montar(): void;
+};
+
 export type ScriptApi = {
   /** Engancha el panel del script en la página de replay. */
   montar(): void;
   /** Despliega el panel sobre el gráfico. */
   abrir(): void;
+  /** Oculta el panel del script. */
+  cerrar(): void;
   /** Valida y simula el script; el resultado se pinta en el panel. */
   aplicar(texto: string): void;
   /** Carga el ejemplo en el panel y lo aplica. */
@@ -160,6 +181,7 @@ export type AppCtx = {
   entitlement: EntitlementApi;
   referidos: ReferidosApi;
   script: ScriptApi;
+  dock: DockApi;
   auth: AuthApi;
 };
 
