@@ -25,27 +25,6 @@ export async function crearSesion(claveDerivada: Uint8Array): Promise<string> {
   return jwt;
 }
 
-export async function verificarSesion(): Promise<boolean> {
-  const jwt = await secureStorage.leer('auth:sesion');
-  if (!jwt) return false;
-
-  // Necesitamos la clave derivada para verificar. Si no está disponible (sesión cerrada),
-  // intentamos con biometría o contraseña.
-  // Por ahora, solo verificamos que el JWT no esté expirado (sin verificar firma).
-  // La verificación completa se hace en login().
-  try {
-    // Decodificar sin verificar (solo para comprobar expiración)
-    const parts = jwt.split('.');
-    if (parts.length !== 3) return false;
-    const payload = JSON.parse(atob(parts[1]!));
-    const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function cerrarSesion(): Promise<void> {
   await secureStorage.borrar('auth:sesion');
 }

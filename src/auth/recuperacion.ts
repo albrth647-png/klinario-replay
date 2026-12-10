@@ -47,8 +47,11 @@ export async function recuperarConFrase(
       claveCrypto,
       base64ToBytes(tokenB64) as BufferSource
     );
-    // Contraseña nueva verificada, actualizar almacenamiento
-    await actualizarContraseña(nuevaContraseña, semilla.slice(0, 16));
+    // Contraseña nueva verificada, actualizar almacenamiento. S5-11: la
+    // frase presentada se re-cifra con la clave nueva; sin esto, tras una
+    // recuperación, auth:frase seguía cifrada con la contraseña vieja y una
+    // segunda recuperación (o cualquier lectura futura) quedaba imposible.
+    await actualizarContraseña(nuevaContraseña, semilla.slice(0, 16), frase);
     return true;
   } catch {
     return false;
@@ -57,7 +60,8 @@ export async function recuperarConFrase(
 
 async function actualizarContraseña(
   nuevaContraseña: string,
-  nuevoSalt: Uint8Array
+  nuevoSalt: Uint8Array,
+  frase: string
 ): Promise<void> {
   const claveDerivada = await derivarClave({
     password: nuevaContraseña,
@@ -78,4 +82,16 @@ async function actualizarContraseña(
   await secureStorage.guardar('auth:salt', bytesToBase64(nuevoSalt));
   await secureStorage.guardar('auth:token', bytesToBase64(new Uint8Array(tokenCifrado)));
   await secureStorage.guardar('auth:iv', bytesToBase64(iv));
+  // S5-11: re-cifrar la frase con la clave nueva (nuevo IV, como en registro).
+  const ivFrase = crypto.getRandomValues(new Uint8Array(12));
+  const fraseCifrada = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: ivFrase },
+    claveCrypto,
+    new TextEncoder().encode(frase) as BufferSource
+  );
+  await secureStorage.guardar('auth:frase', bytesToBase64(new Uint8Array(fraseCifrada)));
+  await secureStorage.guardar('auth:frase-iv', bytesToBase64(ivFrase));
+  // La clave biométrica derivada era de la contraseña vieja: no sirve.
+  await secureStorage.borrar('auth:clave-biometrica');
+  await secureStorage.borrar('auth:biometria-habilitada');
 }

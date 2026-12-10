@@ -48,6 +48,13 @@ async function borrarTokens(): Promise<void> {
   await secureStorage.borrar('auth:metodo');
   await secureStorage.borrar('auth:email');
   await secureStorage.borrar('auth:sesion_cerrada');
+  // S5-4: al olvidar el dispositivo (o al rechazar el refresh), la cache del
+  // derecho tampoco puede sobrevivir: un siguiente usuario heredaria la licencia.
+  try {
+    localStorage.removeItem('klinario_entitlement_cache');
+  } catch {
+    /* almacenamiento no disponible */
+  }
 }
 
 /** Cierra la sesión localmente pero conserva las credenciales del

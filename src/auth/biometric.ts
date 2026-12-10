@@ -71,17 +71,19 @@ export async function biometriaHabilitada(): Promise<boolean> {
 // ── Helpers (placeholder para implementación nativa) ─────────────────
 
 async function cifrarConBiometria(clave: Uint8Array): Promise<Uint8Array | null> {
-  // TODO: Implementar cifrado con clave biométrica del OS.
-  // En Android: usar Keystore con setUserAuthenticationRequired(true)
-  // En Electron: usar safeStorage + Touch ID/Windows Hello
-  // Por ahora, devolver la clave sin cifrar (INSEGURO, solo para desarrollo)
-  console.warn('[biometric] cifrarConBiometria no implementado, usando fallback inseguro');
-  return clave;
+  // S5-8 (fail-closed): sin clave biométrica del SO no hay cifrado real.
+  // Guardar la clave derivada en claro (el fallback anterior) era peor que
+  // no habilitar la biometría. Android: Keystore con
+  // setUserAuthenticationRequired(true); Electron: safeStorage + Touch ID/
+  // Windows Hello. Hasta que una plataforma lo exponga: no se guarda nada.
+  console.warn('[biometric] cifrado biométrico no disponible en esta plataforma');
+  void clave;
+  return null;
 }
 
 async function descifrarConBiometria(claveCifradaB64: string): Promise<Uint8Array | null> {
-  // TODO: Implementar descifrado con clave biométrica del OS.
-  // Por ahora, decodificar base64 (INSEGURO, solo para desarrollo)
-  console.warn('[biometric] descifrarConBiometria no implementado, usando fallback inseguro');
-  return base64ToBytes(claveCifradaB64);
+  // S5-8: ver cifrarConBiometria. Sin plataforma, nada que descifrar.
+  console.warn('[biometric] descifrado biométrico no disponible en esta plataforma');
+  void claveCifradaB64;
+  return null;
 }
