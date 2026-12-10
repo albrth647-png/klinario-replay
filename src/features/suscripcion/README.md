@@ -10,7 +10,7 @@ El módulo **suscripcion** implementa el derecho de uso (entitlement) en el mode
 |---------|-----------------|
 | `api.ts` | Lectura del entitlement desde el servidor (`leerEntitlement`) |
 | `model.ts` | Permisos vigentes (`permisosVigentes`), derecho vigente (`derechoVigente`), lectura de estado (`leerEstado`), refresco (`refrescarDerecho`) |
-| `orchestrator.ts` | Factory del módulo (`crearSuscripcion`) que retorna `EntitlementApi` |
+| `orchestrator.ts` | Factory del módulo (`crearSuscripcion`) que retorna `EntitlementApi`; su `montar()` instala el refresco periódico (6 h, primer plano y `online`) |
 | `index.ts` | Re-exports de la superficie pública |
 
 ## Exports Principales
@@ -53,3 +53,5 @@ export async function leerEntitlement(): Promise<Entitlement>;
 - **El servidor puede devolver 429**: en ese caso, cae a modo lectura
 - **Los permisos se leen en tiempo de ejecución**: nunca se fotografían al montar
 - **El refresco es asíncrono**: puede tardar si el endpoint es lento
+- **B2 (decidido)**: «descargar datos» es el permiso único, ligado a la feature `export` del Worker; no se separa `download`
+- **B3 (decidido)**: primer arranque con red (Gmail + código); sin red inicial, lectura hasta registrarse

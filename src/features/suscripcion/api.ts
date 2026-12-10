@@ -107,9 +107,10 @@ function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlemen
     expiresAt: seguro,
     diasRestantes,
     puedeReplay: tiene('replay'),
-    // B2: el Worker no está en este repo y no emite una feature 'download'
-    // conocida; se acepta 'download' si aparece y se conserva 'export' como
-    // respaldo sin inventar el catálogo del servidor.
+    // B2 (decidido): «descargar datos» es el permiso único de descarga. El
+    // Worker emite 'export' (no 'download'); descargar y exportar comparten
+    // puerta y no se separan en dos features. Se acepta 'download' si algún
+    // día aparece, sin depender de ello.
     puedeDescargar: tiene('download') || tiene('export'),
     puedeExportar: tiene('export'),
     puedeImportar: tiene('import'),

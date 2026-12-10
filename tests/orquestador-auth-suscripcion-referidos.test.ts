@@ -47,7 +47,7 @@ vi.mock('../src/features/suscripcion/model', () => modeloSuscripcion);
 
 import { crearAuth } from '../src/features/auth/orchestrator';
 import { crearReferidos } from '../src/features/referidos/orchestrator';
-import { crearSuscripcion } from '../src/features/suscripcion/orchestrator';
+import { crearSuscripcion, INTERVALO_REFRESCO_MS } from '../src/features/suscripcion/orchestrator';
 
 function depDe(ctx: AppCtx) {
   return () => ctx;
@@ -118,11 +118,68 @@ describe('orquestador de referidos', () => {
 });
 
 describe('orquestador de suscripción', () => {
-  test('montar es no-op (el arranque llama a refrescar)', () => {
-    const ctx = ctxFalso();
-    const suscripcion = crearSuscripcion(depDe(ctx));
+  test('montar instala el refresco periódico y es idempotente', async () => {
+    vi.useFakeTimers();
+    const oyentes = new Map<string, Array<() => void>>();
+    vi.stubGlobal('document', {
+      visibilityState: 'visible',
+      addEventListener: (tipo: string, oyente: () => void) => {
+        oyentes.set(tipo, [...(oyentes.get(tipo) ?? []), oyente]);
+      },
+    });
+    vi.stubGlobal('window', {
+      addEventListener: (tipo: string, oyente: () => void) => {
+        oyentes.set(tipo, [...(oyentes.get(tipo) ?? []), oyente]);
+      },
+    });
+    try {
+      const ctx = ctxFalso();
+      const suscripcion = crearSuscripcion(depDe(ctx));
 
-    expect(() => suscripcion.montar()).not.toThrow();
+      expect(() => suscripcion.montar()).not.toThrow();
+      suscripcion.montar(); // segunda vez: no duplica temporizador ni listeners
+      expect(oyentes.get('visibilitychange')).toHaveLength(1);
+      expect(oyentes.get('online')).toHaveLength(1);
+      expect(modeloSuscripcion.refrescarDerecho).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(INTERVALO_REFRESCO_MS);
+      expect(modeloSuscripcion.refrescarDerecho).toHaveBeenCalledTimes(1);
+
+      modeloSuscripcion.refrescarDerecho.mockClear();
+      for (const oyente of oyentes.get('visibilitychange') ?? []) oyente();
+      expect(modeloSuscripcion.refrescarDerecho).toHaveBeenCalledTimes(1);
+
+      modeloSuscripcion.refrescarDerecho.mockClear();
+      for (const oyente of oyentes.get('online') ?? []) oyente();
+      expect(modeloSuscripcion.refrescarDerecho).toHaveBeenCalledTimes(1);
+
+      // Oculta: visibilitychange no refresca.
+      (document as unknown as { visibilityState: string }).visibilityState = 'hidden';
+      modeloSuscripcion.refrescarDerecho.mockClear();
+      for (const oyente of oyentes.get('visibilitychange') ?? []) oyente();
+      expect(modeloSuscripcion.refrescarDerecho).not.toHaveBeenCalled();
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('montar sin document ni window no lanza y el temporizador sigue activo', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', undefined);
+    try {
+      const ctx = ctxFalso();
+      const suscripcion = crearSuscripcion(depDe(ctx));
+
+      expect(() => suscripcion.montar()).not.toThrow();
+      await vi.advanceTimersByTimeAsync(INTERVALO_REFRESCO_MS);
+      expect(modeloSuscripcion.refrescarDerecho).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   test('permisos y derecho leen el model con el contexto vivo', () => {
