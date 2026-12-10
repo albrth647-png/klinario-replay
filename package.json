@@ -14,6 +14,7 @@
     "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "check": "npm run build && npm run typecheck:tests && npm run test:coverage && npm run fronteras",
     "fronteras": "depcruise src --config .dependency-cruiser.cjs",
+    "presupuesto": "node tools/presupuesto.mjs",
     "raices:actualizar": "node tools/panel/actualizar-raices.mjs"
   },
   "dependencies": {
@@ -24,7 +25,9 @@
     "@capacitor/status-bar": "^7.0.6",
     "@noble/hashes": "^2.4.0",
     "@scure/bip39": "^2.4.0",
-    "@tradecanvas/chart": "2.17.1",
+    "@tradecanvas/chart": "3.13.0",
+    "@tradecanvas/commons": "3.13.0",
+    "@tradecanvas/core": "3.13.0",
     "hash-wasm": "^4.13.0",
     "jose": "^6.3.0"
   },
@@ -39,5 +42,10 @@
     "typescript": "~5.9.3",
     "vite": "^7.1.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "cross-spawn": ">=7.0.6",
+    "tar": ">=7.5.23",
+    "minimatch": ">=11.0.9"
   }
 }

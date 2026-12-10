@@ -56,6 +56,10 @@ El servidor emite un entitlement firmado con su vencimiento. La app lo guarda y
 lo verifica en el dispositivo:
 
 - Si está vigente, mantienes el acceso aunque no haya red.
+- Pasado el vencimiento hay una **gracia de 24 h**: el derecho se sigue
+  respetando hasta 24 horas después del `exp` firmado (decisión de
+  `desdeToken` en `src/features/suscripcion/api.ts` y reevaluada en cada
+  llamada a `permisosDe` en `src/shared/entitlement.ts`).
 - Si vence y no hay conexión, la app pasa a **modo lectura** hasta que se renueve.
 - Al recuperar conexión, refresca el estado con el servidor.
 
