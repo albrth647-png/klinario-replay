@@ -54,8 +54,17 @@ export function entitlementActivo(codigoPropio?: string): Entitlement {
 }
 
 export function permisosDe(derecho: Entitlement | null): Permisos {
-  if (derecho === null || derecho.estado === 'lectura') {
-    return { replay: false, descargar: false, exportar: false, coachVisible: false, lectura: true };
-  }
-  return { replay: true, descargar: true, exportar: true, coachVisible: true, lectura: false };
+  const cerrado: Permisos = { replay: false, descargar: false, exportar: false, coachVisible: false, lectura: true };
+  if (derecho === null || derecho.estado === 'lectura') return cerrado;
+  // Caducidad con la misma gracia de 24 h que aplica desdeToken al construir
+  // el derecho (api.ts): más allá de la gracia, todo cerrado aunque el objeto
+  // todavía diga 'licencia' (S5-5: se reevalúa en cada llamada a permisos()).
+  if (derecho.expiresAt <= Date.now() / 1000 - 86_400) return cerrado;
+  return {
+    replay: derecho.puedeReplay,
+    descargar: derecho.puedeDescargar,
+    exportar: derecho.puedeExportar,
+    coachVisible: derecho.coachVisible,
+    lectura: false,
+  };
 }

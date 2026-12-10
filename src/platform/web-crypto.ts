@@ -140,6 +140,9 @@ export class WebCryptoStorage implements SecureStorage {
         tx.onerror = () => reject(tx.error);
       });
       db.close();
+      // S5-3(a): la escritura cifrada tuvo éxito — la copia en claro del
+      // respaldo ya no hace falta y no debe sobrevivir en localStorage.
+      borrarRespaldo(clave);
     } catch {
       // IndexedDB bloqueado o contexto restringido: no perder la sesión.
       guardarRespaldo(clave, valor);

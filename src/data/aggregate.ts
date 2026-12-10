@@ -48,7 +48,9 @@ export function inicioDeBucket(time: number, tf: string): number {
 
   if (p.unidad === 'M') {
     const d = new Date(time);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+    // D6-1: el multiplicador sí cuenta — 3M agrupa ene-mar, abr-jun…
+    const mes = Math.floor(d.getUTCMonth() / p.n) * p.n;
+    return Date.UTC(d.getUTCFullYear(), mes, 1);
   }
 
   if (p.unidad === 'w') {
@@ -58,8 +60,12 @@ export function inicioDeBucket(time: number, tf: string): number {
     const diaSemana = (((dia + 4) % 7) + 7) % 7;
     const lunes = dia - ((diaSemana + 6) % 7);
     if (p.n === 1) return lunes * 86_400_000;
-    const semanas = Math.floor(lunes / 7);
-    return Math.floor(semanas / p.n) * p.n * 7 * 86_400_000;
+    // D6-1: para n>1 el bloque se ancla en un lunes, no en el origen del día
+    // (el origen 1970-01-01 fue jueves y 2w caía en jueves). Índice de
+    // semanas desde el lunes 1969-12-29 (día -3): múltiplo de n ⇒ lunes.
+    const indice = Math.floor((lunes + 3) / 7);
+    const inicio = Math.floor(indice / p.n) * p.n * 7 - 3;
+    return inicio * 86_400_000;
   }
 
   const paso = p.n * FACTOR[p.unidad] * MIN;

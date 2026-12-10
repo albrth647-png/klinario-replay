@@ -30,6 +30,20 @@ export type FeedResult = {
 /** Tope de peticiones seguidas al pedir historia: acota el trabajo por scroll. */
 const PAGINAS_MAX = 16;
 
+/**
+ * D6-3: minutos M1 a pedir en una temporalidad mensual (`NM`, sin duración
+ * fija). Se deriva del calendario: desde el inicio del bloque más antiguo
+ * que podría hacer falta (con un bloque de margen) hasta `before`.
+ */
+function minutosVisiblesDelMes(before: number, tf: string, limit: number): number {
+  const m = /^(\d+)M$/.exec(tf.trim());
+  const n = m ? Math.max(1, Number(m[1])) : 1;
+  const d = new Date(before);
+  const mesAncla = Math.floor(d.getUTCMonth() / n) * n;
+  const desde = Date.UTC(d.getUTCFullYear(), mesAncla - limit * n, 1);
+  return Math.max(1440, Math.ceil((before - desde) / 60_000));
+}
+
 /** Opciones del cargador de historial. */
 export type HistoryLoaderOptions = {
   /** Temporalidad que el gráfico está mostrando ahora mismo. */
@@ -158,12 +172,15 @@ export class DataFeed {
       if (!source || !(limit > 0)) return [];
 
       const tf = opciones.timeframe();
-      const minutos = minutosDe(tf) ?? 1440;
+      const minutos = minutosDe(tf);
       const since = opciones.since?.();
       if (since !== undefined && before <= since) return [];
 
       const tope = Math.max(1, source.capabilities().maxPerCall || 1000);
-      const necesarias = limit * minutos;
+      // D6-3: en temporalidades mensuales (minutosDe = null) la cota se deriva
+      // del calendario visible — desde el inicio del bucket más antiguo pedido
+      // hasta `before` — no de un día fijo (1440 pedía ~1/30 de la historia).
+      const necesarias = minutos !== null ? limit * minutos : minutosVisiblesDelMes(before, tf, limit);
 
       let recogidas: Bar[] = [];
       let cursor = before;

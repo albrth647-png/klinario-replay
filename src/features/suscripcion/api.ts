@@ -12,6 +12,7 @@ import {
   obtenerAccessToken,
   refreshTokens as refreshTokensServidor,
   deviceAuth as deviceAuthServidor,
+  sesionCerrada,
 } from '../../auth/servidor';
 
 const API_CONFIGURADA = String((import.meta.env.VITE_KLINARIO_API as string | undefined) ?? '').replace(/\/+$/, '');
@@ -84,8 +85,10 @@ function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlemen
     status === 'active' ? 'licencia' : status === 'trial' ? 'prueba' : 'lectura';
 
   const exp = typeof payload.exp === 'number' ? payload.exp : 0;
+  // S5-6: manda el JWT verificado. El cuerpo HTTP solo rellena si el token no
+  // trae exp (no al revés: el cuerpo no está firmado).
   const delServidor = segundosDeExpiracion(datos.expires_at);
-  const expiresAt = delServidor > 0 ? delServidor : exp > 0 ? exp : 0;
+  const expiresAt = exp > 0 ? exp : delServidor > 0 ? delServidor : 0;
 
   const seguro = Number.isFinite(expiresAt) ? expiresAt : 0;
   const diasRestantes = Math.max(0, Math.ceil((seguro - Date.now() / 1000) / 86_400));
@@ -104,7 +107,10 @@ function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlemen
     expiresAt: seguro,
     diasRestantes,
     puedeReplay: tiene('replay'),
-    puedeDescargar: tiene('export'),
+    // B2: el Worker no está en este repo y no emite una feature 'download'
+    // conocida; se acepta 'download' si aparece y se conserva 'export' como
+    // respaldo sin inventar el catálogo del servidor.
+    puedeDescargar: tiene('download') || tiene('export'),
     puedeExportar: tiene('export'),
     puedeImportar: tiene('import'),
     coachVisible: tiene('coach'),
@@ -183,6 +189,16 @@ async function leerCache(): Promise<Entitlement> {
 
 /** Lee el derecho vigente. */
 export async function leerEntitlement(): Promise<Entitlement> {
+  // S5-4: con la sesion cerrada en este dispositivo (cierre suave), el derecho
+  // no se resucita ni desde la red ni desde la cache: lectura inmediata.
+  // Las credenciales se conservan para reentrar sin codigo, pero el acceso
+  // queda cerrado hasta que el usuario vuelva a entrar (desbloquear).
+  try {
+    if (await sesionCerrada()) return lecturaEntitlement();
+  } catch {
+    /* si secureStorage no responde, se sigue el camino normal (fail-closed abajo) */
+  }
+
   // Sin backend configurado solo el build de desarrollo mantiene el acceso;
   // un APK de producción sin URL cae en modo lectura (fail-closed).
   if (BASE === '') {

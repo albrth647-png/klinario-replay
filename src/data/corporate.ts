@@ -12,7 +12,15 @@ import type { Parsed } from './csv';
 export function applyCorporateActions(parsed: Parsed, actions: CorporateAction[]): Parsed {
   if (actions.length === 0) return parsed;
   const sorted = [...actions].sort((a, b) => a.date - b.date);
-  const columns = parsed.columns;
+  // D6-4: se clonan las columnas mutables; la entrada no se toca.
+  const columns = {
+    time: parsed.columns.time,
+    open: Float64Array.from(parsed.columns.open),
+    high: Float64Array.from(parsed.columns.high),
+    low: Float64Array.from(parsed.columns.low),
+    close: Float64Array.from(parsed.columns.close),
+    volume: Float64Array.from(parsed.columns.volume),
+  };
 
   for (const action of sorted) {
     for (let i = 0; i < columns.time.length; i++) {

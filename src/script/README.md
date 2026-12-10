@@ -150,7 +150,12 @@ const r = resumen(simulacion.resultados);
 
 - **Con Journal**: Los trades simulados pueden registrarse en el diario mediante `journal.registrarFill()`
 - **Con Coach**: El coach analiza operaciones reales cerradas; el script simula estrategias pasadas sobre datos históricos
-- **Permisos**: El acceso al script depende de `entitlement.permisos().scriptVisible`
+- **Permisos**: no existe un permiso `scriptVisible` en el tipo `Permisos`
+  (`src/shared/entitlement.ts`) y el panel no se gobierna por entitlement:
+  la barra flotante lo abre siempre (`alScript` en `features/dock/view.ts` →
+  `script.abrir()`), sin consultar `coachVisible` ni `replay`. El propio
+  orquestador lo declara: «Nada de aquí toca el diario ni la licencia»
+  (`features/script/orchestrator.ts`).
 - **CSV import**: Las reglas se evalúan sobre los datos importados vía `toBars()` desde `src/data/csv`
 
 ## Ejemplo de Uso
