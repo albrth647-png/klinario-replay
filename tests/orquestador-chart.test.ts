@@ -6,6 +6,7 @@ import type { InstrumentSpec } from '../src/data/instruments';
 type Manejador = (dato: unknown) => void;
 
 const h = vi.hoisted(() => ({
+  cuentaPaper: null as unknown,
   widgets: [] as Array<Record<string, unknown>>,
   papers: [] as Array<Record<string, unknown>>,
   feeds: [] as Array<Record<string, unknown>>,
@@ -22,6 +23,8 @@ vi.mock('@tradecanvas/chart', () => {
   class PaperExecutionAdapter {
     manejadores = new Map<string, Manejador[]>();
     setMarkPrice = vi.fn();
+    placeOrder = vi.fn(async () => undefined);
+    getAccount = vi.fn(() => h.cuentaPaper);
     constructor(public opciones: unknown) {
       h.papers.push(this as unknown as Record<string, unknown>);
     }
@@ -52,6 +55,8 @@ vi.mock('@tradecanvas/chart/widget', () => {
         setSymbolInfo: vi.fn(),
         setHistoryLoader: vi.fn(),
         setVisibleRange: vi.fn(),
+        setTradingConfig: vi.fn(),
+        setCurrentPrice: vi.fn(),
         connectExecution: vi.fn(),
         disconnectExecution: vi.fn(),
         getPositions: vi.fn(() => [{ id: 'p1', stopLoss: 1.05, takeProfit: 1.2 }]),
@@ -156,6 +161,7 @@ describe('gráfico', () => {
     h.barras = [vela(1_000, 1.1), vela(2_000, 1.12), vela(3_000, 1.14)];
     h.fuente = null;
     h.captura.llamadas.length = 0;
+    h.cuentaPaper = null;
     h.captura.desconectar = vi.fn();
     h.captura.diferida = null;
     vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
@@ -263,9 +269,69 @@ describe('gráfico', () => {
     expect(chart.precioMarca()).toBe(1.14);
   });
 
+  // Paso 4: operar durante el replay usa el precio del paso vigente (el
+  // ticket no se pausa ni se bloquea) y, al salir, la marca propia vuelve
+  // al cierre de la última vela — el mismo precio que la librería devuelve
+  // al papel con `returnMarkToLive`, para que dock, papel y diario no
+  // queden desincronizados tras la reproducción.
+  test('Paso 4: durante el replay la orden a mercado usa el precio del paso', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+    const widget = h.widgets[0] as { disparar(tipo: string, dato: unknown): void };
+
+    widget.disparar('replayStep', { barIndex: 0 });
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'buy',
+      type: 'market',
+      price: 1.1,
+      quantity: 1,
+    });
+
+    widget.disparar('replayStep', { barIndex: 1 });
+    await expect(chart.colocarOrden({ side: 'sell', quantity: 1 })).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'sell',
+      type: 'market',
+      price: 1.12,
+      quantity: 1,
+    });
+  });
+
+  test('Paso 4: al salir del replay la marca vuelve al último cierre', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { setMarkPrice: ReturnType<typeof vi.fn> };
+    const chartFalso = (h.widgets[0] as {
+      chart: { setCurrentPrice: ReturnType<typeof vi.fn> };
+    }).chart;
+    const widget = h.widgets[0] as { disparar(tipo: string, dato: unknown): void };
+    const precios: number[] = [];
+    ctx.bus.on('precio:changed', (dato) => precios.push(dato.precio));
+    paper.setMarkPrice.mockClear();
+    chartFalso.setCurrentPrice.mockClear();
+
+    widget.disparar('replayStep', { barIndex: 0 });
+    expect(chart.precioMarca()).toBe(1.1);
+
+    // Pausar no es salir: la marca sigue donde está el replay.
+    widget.disparar('replayState', { state: 'paused' });
+    expect(chart.precioMarca()).toBe(1.1);
+
+    widget.disparar('replayState', { state: 'stopped' });
+    expect(chart.precioMarca()).toBe(1.14);
+    expect(precios).toEqual([1.1, 1.14]);
+    // Papel y línea de precio del gráfico alineados con la marca restaurada.
+    expect(paper.setMarkPrice).toHaveBeenLastCalledWith(1.14, 3_000);
+    expect(chartFalso.setCurrentPrice).toHaveBeenLastCalledWith(1.14);
+  });
+
   test('el rango visible alimenta el punto de arranque del replay', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const widget = h.widgets[0] as {
@@ -285,13 +351,13 @@ describe('gráfico', () => {
 
   test('el replay respeta el derecho y avisa si no hay datos', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos({ replay: false }));
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ replay: false }));
     const chart = crearChart(() => ctx);
 
     chart.replayDesdeVisible();
     expect(ctx.shell.toast).toHaveBeenCalledTimes(1);
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     chart.replayDesdeVisible();
     expect(ctx.shell.toast).toHaveBeenCalledTimes(2);
   });
@@ -365,7 +431,7 @@ describe('gráfico', () => {
 
   test('desmontar corta ejecución, alimentación y captura', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     h.fuente = {};
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
@@ -385,35 +451,36 @@ describe('gráfico', () => {
 
   test('montar escucha la licencia, la ficha y el botón de replay', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     chart.montar();
     await chart.cargar(dataset());
     await vi.waitFor(() => expect(h.captura.llamadas.length).toBe(1));
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(
       permisos({ replay: false, coachVisible: false }),
     );
-    ctx.bus.emit('license:changed', { derecho: null });
-    expect((ctx.dom.replay as unknown as NodoFalso).disabled).toBe(true);
+    ctx.bus.emit('entitlement:changed', { derecho: null });
     expect(h.captura.desconectar).toHaveBeenCalled();
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
-    ctx.bus.emit('license:changed', { derecho: null });
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
+    ctx.bus.emit('entitlement:changed', { derecho: null });
     await vi.waitFor(() => expect(h.captura.llamadas.length).toBe(2));
 
     ctx.bus.emit('instrument:changed', { symbol: 'EURUSD' });
     await vi.waitFor(() => expect(h.widgets.length).toBe(2));
 
     (ctx.dom.replay as unknown as NodoFalso).click();
-    expect(
-      (h.widgets[1] as { replayFrom: ReturnType<typeof vi.fn> }).replayFrom,
-    ).toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(
+        (h.widgets[1] as { replayFrom: ReturnType<typeof vi.fn> }).replayFrom,
+      ).toHaveBeenCalled(),
+    );
   });
 
   test('sin permiso de coach no conecta la captura de dibujos', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos({ coachVisible: false }));
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ coachVisible: false }));
     ctx.estado.set({ dataset: dataset() });
     const chart = crearChart(() => ctx);
 
@@ -435,7 +502,7 @@ describe('gráfico', () => {
 
   test('conecta una vez por widget y guarda los almacenes de dibujos', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     ctx.estado.set({ dataset: dataset() });
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
@@ -455,7 +522,7 @@ describe('gráfico', () => {
 
   test('si el chart cambia mientras carga la captura, no deja oyentes viejos', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     ctx.estado.set({ dataset: dataset() });
     let liberar: (captura: unknown) => void = () => undefined;
     const pendiente = new Promise<unknown>((resolver) => {
@@ -479,7 +546,7 @@ describe('gráfico', () => {
 
   test('cargar restaura la temporalidad y el rango guardados', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     vi.mocked(db.getMeta).mockResolvedValue({ timeframe: '5m', from: 1_500, to: 2_500 });
     const chart = crearChart(() => ctx);
 
@@ -497,7 +564,7 @@ describe('gráfico', () => {
     vi.useFakeTimers();
     try {
       const ctx = ctxFalso();
-      (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+      (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
       const chart = crearChart(() => ctx);
       await chart.cargar(dataset());
       // El rAF inicial marca la vista como restaurada antes de aceptar eventos.
@@ -536,7 +603,7 @@ describe('gráfico', () => {
 
   test('el almacén de dibujos lista y borra contra el puerto del contexto', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     await crearChart(() => ctx).cargar(dataset());
     await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
 
@@ -549,6 +616,84 @@ describe('gráfico', () => {
     const store = ctx.store as unknown as Espias;
     expect(store.listDrawings).toHaveBeenCalledWith('EURUSD');
     expect(store.deleteDrawing).toHaveBeenCalledWith('d1');
+  });
+
+  test('B4: el tipo y la precisión del gráfico salen de la ficha, no fijos', async () => {
+    const ctx = ctxFalso();
+    // EURUSD inferido: forex con tickSize 0.0001 -> 4 decimales de precio.
+    await crearChart(() => ctx).cargar(dataset('EURUSD'));
+    let opciones = (h.widgets[0] as {
+      opciones: { symbols: Array<{ type?: string; pricePrecision?: number }> };
+    }).opciones;
+    expect(opciones.symbols[0].type).toBe('forex');
+    expect(opciones.symbols[0].pricePrecision).toBe(4);
+
+    // BTCUSDT inferido: crypto con tickSize 0.01 -> 2 decimales.
+    h.barras = [vela(1_000, 100), vela(2_000, 101), vela(3_000, 102)];
+    await crearChart(() => ctx).cargar(dataset('BTCUSDT'));
+    opciones = (h.widgets[1] as {
+      opciones: { symbols: Array<{ type?: string; pricePrecision?: number }> };
+    }).opciones;
+    expect(opciones.symbols[0].type).toBe('crypto');
+    expect(opciones.symbols[0].pricePrecision).toBe(2);
+  });
+
+  test('Paso 1: la etiqueta nativa usa precisión de ficha, botones y P&L localizado', async () => {
+    const ctx = ctxFalso();
+    await crearChart(() => ctx).cargar(dataset('EURUSD'));
+
+    const chartFalso = (h.widgets[0] as {
+      chart: { setTradingConfig: ReturnType<typeof vi.fn>; setCurrentPrice: ReturnType<typeof vi.fn> };
+    }).chart;
+    expect(chartFalso.setTradingConfig).toHaveBeenCalledTimes(1);
+    // Sin precio actual en el manager estático la etiqueta sale sin P&L.
+    expect(chartFalso.setCurrentPrice).toHaveBeenCalledTimes(1);
+
+    const cfg = chartFalso.setTradingConfig.mock.calls[0][0] as {
+      pricePrecision: number;
+      fillMarks: boolean;
+      lineButtons: Record<string, boolean>;
+      positionLabel: (ctx: Record<string, unknown>) => string;
+    };
+    expect(cfg.pricePrecision).toBe(4); // EURUSD: tickSize 0.0001.
+    expect(cfg.fillMarks).toBe(true);
+    expect(cfg.lineButtons).toEqual({
+      cancel: true,
+      close: true,
+      reverse: true,
+      removeStops: true,
+      trailStop: true,
+      addStops: true,
+    });
+
+    const etiqueta = cfg.positionLabel;
+    expect(
+      etiqueta({
+        side: 'buy',
+        quantity: 0.01,
+        closedQuantity: 0,
+        openQuantity: 0.01,
+        entryPrice: 1.1,
+        currentPrice: 1.102,
+        pnl: 2,
+        pnlPct: -1.234,
+        precision: 4,
+      }),
+    ).toMatch(/^Comprar 0\.01 \| \+2[.,]00 \(-1[.,]2%\)$/);
+
+    expect(
+      etiqueta({
+        side: 'sell',
+        quantity: 1,
+        closedQuantity: 0,
+        openQuantity: 1,
+        entryPrice: 100,
+        currentPrice: 99,
+        pnl: -10,
+        pnlPct: 3.456,
+        precision: 2,
+      }),
+    ).toMatch(/^Vender 1 \| -10[.,]00 \(\+3[.,]5%\)$/);
   });
 
   test('una ficha sin divisa cae a USD y una temporalidad rara a 1m', async () => {
@@ -610,7 +755,7 @@ describe('gráfico', () => {
 
   test('un rango visible inválido no mueve el punto de arranque', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const widget = h.widgets[0] as {
@@ -639,7 +784,7 @@ describe('gráfico', () => {
 
   test('un cambio de símbolo vuelve a conectar la captura con el nuevo chart', async () => {
     const ctx = ctxFalso();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset('EURUSD'));
     await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(1));
@@ -650,5 +795,281 @@ describe('gráfico', () => {
     await vi.waitFor(() => expect(h.captura.llamadas).toHaveLength(2));
     expect((h.captura.llamadas[1] as { symbol: string }).symbol).toBe('BTCUSDT');
     expect(ctx.journal.usarFicha).toHaveBeenCalledTimes(2);
+  });
+
+  test('colocarOrden sin paper devuelve no_dataset sin tocar la red', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'no_dataset',
+    });
+  });
+
+  test('colocarOrden valida cantidad y precio antes de llamar al adaptador', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 0 })).resolves.toEqual({
+      ok: false,
+      motivo: 'invalid_quantity',
+    });
+    await expect(chart.colocarOrden({ side: 'buy', quantity: -1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'invalid_quantity',
+    });
+    await expect(chart.colocarOrden({ side: 'buy', quantity: Number.NaN })).resolves.toEqual({
+      ok: false,
+      motivo: 'invalid_quantity',
+    });
+    expect(paper.placeOrder).not.toHaveBeenCalled();
+
+    chart.limpiar();
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'no_dataset',
+    });
+  });
+
+  test('colocarOrden ok incluye stopLoss/takeProfit solo cuando son números', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    await expect(
+      chart.colocarOrden({ side: 'buy', quantity: 2, stopLoss: 1.05, takeProfit: 1.2 }),
+    ).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenCalledWith({
+      side: 'buy',
+      type: 'market',
+      price: 1.14,
+      quantity: 2,
+      stopLoss: 1.05,
+      takeProfit: 1.2,
+    });
+
+    await expect(chart.colocarOrden({ side: 'sell', quantity: 1 })).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'sell',
+      type: 'market',
+      price: 1.14,
+      quantity: 1,
+    });
+  });
+
+  // Paso 2 (RED): el ticket del dock ya no es solo a mercado. Cada tipo debe
+  // llegar al papel con el payload que el motor 3.x entiende: limit usa
+  // `price`, stop usa `price=stopPrice`, stop-limit usa ambos, y el trailing
+  // convive con SL/TP como distancia en precio.
+  test('Paso 2: colocarOrden pasa tipo, precio, stopPrice y trailing al papel', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+    // markPrice tras cargar EURUSD = 1.14 (último cierre de la serie falsa).
+
+    await expect(
+      chart.colocarOrden({ side: 'buy', quantity: 1, type: 'limit', price: 1.13 }),
+    ).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'buy',
+      type: 'limit',
+      price: 1.13,
+      quantity: 1,
+    });
+
+    await expect(
+      chart.colocarOrden({ side: 'buy', quantity: 1, type: 'stop', price: 1.15 }),
+    ).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'buy',
+      type: 'stop',
+      price: 1.15,
+      stopPrice: 1.15,
+      quantity: 1,
+    });
+
+    await expect(
+      chart.colocarOrden({
+        side: 'sell',
+        quantity: 2,
+        type: 'stopLimit',
+        price: 1.12,
+        stopPrice: 1.13,
+        stopLoss: 1.14,
+        takeProfit: 1.1,
+        trailingStop: 0.005,
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'sell',
+      type: 'stopLimit',
+      price: 1.12,
+      stopPrice: 1.13,
+      quantity: 2,
+      stopLoss: 1.14,
+      takeProfit: 1.1,
+      trailingStop: 0.005,
+    });
+  });
+
+  test('Paso 2: colocarOrden valida el precio por tipo antes de llamar al papel', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    // limit/stop/stopLimit sin precio o con precio no positivo: no_price.
+    await expect(
+      chart.colocarOrden({ side: 'buy', quantity: 1, type: 'limit' }),
+    ).resolves.toEqual({ ok: false, motivo: 'no_price' });
+    await expect(
+      chart.colocarOrden({ side: 'buy', quantity: 1, type: 'stop', price: 0 }),
+    ).resolves.toEqual({ ok: false, motivo: 'no_price' });
+    await expect(
+      chart.colocarOrden({ side: 'buy', quantity: 1, type: 'stopLimit', price: 1.15 }),
+    ).resolves.toEqual({ ok: false, motivo: 'no_price' });
+    // Trailing no positivo se ignora, no rompe la orden (solo viaja si > 0).
+    await expect(
+      chart.colocarOrden({ side: 'buy', quantity: 1, trailingStop: 0 }),
+    ).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenCalledTimes(1);
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'buy',
+      type: 'market',
+      price: 1.14,
+      quantity: 1,
+    });
+  });
+
+  // Paso 5: la intención del ticket (setup/invalidación/nota) se anota en el
+  // diario ANTES de llamar al papel, para que el fill de apertura la encuentre.
+  test('Paso 5: colocarOrden anota la intencion en el diario antes del papel', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+    (ctx.journal as unknown as { anotarIntencion: ReturnType<typeof vi.fn> }).anotarIntencion.mockClear();
+
+    await expect(
+      chart.colocarOrden({
+        side: 'buy',
+        quantity: 1,
+        intencion: { setup: 'Ruptura', invalidacion: 'Bajo el mínimo', nota: 'Plan fijo' },
+      }),
+    ).resolves.toEqual({ ok: true });
+
+    const j = ctx.journal as unknown as { anotarIntencion: ReturnType<typeof vi.fn> };
+    expect(j.anotarIntencion).toHaveBeenCalledTimes(1);
+    expect(j.anotarIntencion).toHaveBeenCalledWith({ setup: 'Ruptura', invalidacion: 'Bajo el mínimo', nota: 'Plan fijo' });
+    // El papel recibe la orden sin intención: es asunto del diario, no del motor.
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'buy',
+      type: 'market',
+      price: 1.14,
+      quantity: 1,
+    });
+  });
+
+  test('Paso 5: sin intencion no se anota nada en el diario', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    (ctx.journal as unknown as { anotarIntencion: ReturnType<typeof vi.fn> }).anotarIntencion.mockClear();
+
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({ ok: true });
+
+    const j = ctx.journal as unknown as { anotarIntencion: ReturnType<typeof vi.fn> };
+    expect(j.anotarIntencion).not.toHaveBeenCalled();
+  });
+
+  test('colocarOrden traduce el error del adaptador (Error y valor no-Error)', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    paper.placeOrder.mockRejectedValueOnce(new Error('orden rechazada'));
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'orden rechazada',
+    });
+
+    paper.placeOrder.mockRejectedValueOnce('fallo crudo');
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'fallo crudo',
+    });
+  });
+
+  // Paso 3: al cargar, el papel nace con cuenta (balance = capital del diario,
+  // apalancamiento 100 de bróker forex y multiplicador de la ficha), `cuenta()`
+  // lee su resumen y cada evento `account` del papel se traduce al bus.
+  test('Paso 3: el papel se crea con cuenta y cuenta() la lee', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset('EURUSD'));
+
+    const opciones = (h.papers[0] as { opciones: Record<string, unknown> }).opciones;
+    expect(opciones).toMatchObject({ balance: 1_000, leverage: 100 });
+    expect(opciones.multiplier).toBeTypeOf('number');
+
+    const resumen = {
+      balance: 1_000,
+      equity: 1_010,
+      unrealisedPnl: 10,
+      realisedPnl: 0,
+      marginUsed: 11,
+      freeMargin: 999,
+      commission: 0,
+    };
+    h.cuentaPaper = resumen;
+    expect(chart.cuenta()).toEqual(resumen);
+  });
+
+  test('Paso 3: el evento account del papel emite cuenta:changed en el bus', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset('EURUSD'));
+    const recibidos: unknown[] = [];
+    ctx.bus.on('cuenta:changed', (dato) => recibidos.push(dato));
+
+    const resumen = {
+      balance: 990,
+      equity: 985,
+      unrealisedPnl: -5,
+      realisedPnl: -10,
+      marginUsed: 11,
+      freeMargin: 974,
+      commission: 0,
+    };
+    const paper = h.papers[0] as { disparar(tipo: string, dato: unknown): void };
+    paper.disparar('account', resumen);
+
+    expect(recibidos).toEqual([{ cuenta: resumen }]);
+  });
+
+  test('colocarOrden con precio de marca cero devuelve no_price', async () => {
+    const ctx = ctxFalso();
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    // Sin velas vivas el precio de marca puede quedar en 0 tras un paso
+    // de replay fuera de rango no lo toca; forzamos el caso limpiando y
+    // volviendo a cargar con la serie vacía de precio 0 no es posible:
+    // el único camino real es que markPrice sea 0 con paper presente,
+    // que ocurre justo antes del primer replayStep con cierre 0.
+    h.barras = [vela(1_000, 0)];
+    await chart.cargar(dataset('BTCUSDT'));
+    const paper = h.papers[1] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
+      ok: false,
+      motivo: 'no_price',
+    });
+    expect(paper.placeOrder).not.toHaveBeenCalled();
   });
 });

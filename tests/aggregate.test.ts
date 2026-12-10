@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { agregar, minutosDe } from '../src/data/aggregate';
+import { agregar, inicioDeBucket, minutosDe } from '../src/data/aggregate';
 import type { Bar } from '../src/data/sources/types';
 
 const MIN = 60_000;
@@ -88,5 +88,47 @@ describe('agregar', () => {
     // de en medio. Rellenar el hueco sería inventar precio.
     expect(velas).toHaveLength(2);
     expect(velas[1]!.time - velas[0]!.time).toBeGreaterThan(9 * 24 * 60 * MIN);
+  });
+});
+
+describe('inicioDeBucket semanal y mensual (D6-1/T4-5)', () => {
+  const utc = (y: number, m: number, d: number): number => Date.UTC(y, m, d);
+
+  test('1w: el domingo pertenece a la semana que empezó el lunes anterior', () => {
+    // 2024-01-07 fue domingo; su semana empezó el lunes 2024-01-01.
+    expect(inicioDeBucket(utc(2024, 0, 7), '1w')).toBe(utc(2024, 0, 1));
+    // Un miércoles cualquiera cae en el mismo lunes.
+    expect(inicioDeBucket(utc(2024, 0, 3), '1w')).toBe(utc(2024, 0, 1));
+  });
+
+  test('2w: ancla en lunes, no en jueves', () => {
+    // Contrato: bloques de 2 semanas desde el lunes 1969-12-29 (semana ISO 1
+    // de 1970). El lunes 2024-01-01 abre bloque; por tanto 01-08 y 01-10 caen
+    // en el bloque del 01-01, y el siguiente abre el lunes 01-15.
+    expect(inicioDeBucket(utc(2024, 0, 8), '2w')).toBe(utc(2024, 0, 1));
+    expect(inicioDeBucket(utc(2024, 0, 10), '2w')).toBe(utc(2024, 0, 1));
+    expect(inicioDeBucket(utc(2024, 0, 3), '2w')).toBe(utc(2024, 0, 1));
+    expect(inicioDeBucket(utc(2024, 0, 15), '2w')).toBe(utc(2024, 0, 15));
+  });
+
+  test('1M: febrero completo es un bucket de febrero y marzo abre el 1 de marzo', () => {
+    // Febrero de 2024 (bisiesto, 29 días): el 28 cae en su bucket.
+    expect(inicioDeBucket(utc(2024, 1, 28), '1M')).toBe(utc(2024, 1, 1));
+    expect(inicioDeBucket(utc(2024, 2, 1), '1M')).toBe(utc(2024, 2, 1));
+  });
+
+  test('3M: el multiplicador sí cuenta (trimestres ene-mar, abr-jun…)', () => {
+    // Mayo pertenece al trimestre que empezó el 1 de abril, no al 1 de mayo.
+    expect(inicioDeBucket(utc(2024, 4, 20), '3M')).toBe(utc(2024, 3, 1));
+    // Febrero pertenece al trimestre que empezó el 1 de enero.
+    expect(inicioDeBucket(utc(2024, 1, 28), '3M')).toBe(utc(2024, 0, 1));
+    // Agosto pertenece al que empezó el 1 de julio.
+    expect(inicioDeBucket(utc(2024, 7, 15), '3M')).toBe(utc(2024, 6, 1));
+  });
+
+  test('agregar en 3M junta el trimestre en una sola vela', () => {
+    const velas = agregar(m1(3, utc(2024, 3, 10)), '3M');
+    expect(velas).toHaveLength(1);
+    expect(velas[0]!.time).toBe(utc(2024, 3, 1));
   });
 });

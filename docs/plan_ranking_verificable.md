@@ -49,7 +49,7 @@ Revisado: `src/coach/{informe,tipos,validar,azar,exportar}.ts`, `src/data/db.ts`
 | Hash de la serie completa | `InformeCoach.datos.hash` (`hashCanonico` de la serie) | ✅ existe |
 | Hash del dibujo | `InformeCoach.dibujo.hash` + `dibujo.anclas[{bar, precio}]` | ✅ existe |
 | Motor | `InformeCoach.motor` (= `veredicto.version`) | ✅ existe |
-| Motor distinto | `InformeCoach.motor_distinto` | ✅ existe |
+| Motor distinto | `InformeCoach.motor_distinto` (retirado con `.lic`; ver §1.1) | ⚠️ retirado |
 | Semilla del bootstrap | `InformeCoach.seed` (= `veredicto.semillas.bootstrap`) | ✅ existe |
 | Métricas | `metricas.{is,oos,total}` (`operaciones`, `expectancy`, `profitFactor`, `aciertos`) | ✅ existe |
 | Puertas y controles | `puertas.{p1,p2,p3}`, `controles.percentil95` | ✅ existe |
@@ -156,7 +156,7 @@ Se elige **1**: el repo ya tiene el precedente y así el verificador corre con `
    (`tools/claves/registro.json`), nunca una clave del sobre. El registro se mergea con revisión
    y branch protection.
 3. **Firma.** Verificar `payload_b64` con `firma_equipo` y la clave del registro.
-4. **Hash del informe.** Se recalcula sobre el objeto sin `creado`, `referido`, `motor_distinto`
+4. **Hash del informe.** Se recalcula sobre el objeto sin `creado` ni `referido`
    ni `hash` (los mismos campos que usa `construirInforme` para `base`) y se compara con
    `informe.hash`. Es prueba de integridad, no de autoría: el hash es público.
 5. **Dataset.** `informe.datos.ref` → descarga con **allowlist, tope de 20 MB, timeout 20 s y sin

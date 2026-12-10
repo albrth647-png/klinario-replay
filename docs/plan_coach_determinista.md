@@ -855,9 +855,11 @@ Eso evita reemitir los `.lic` que ya existen y mantiene la regla del §14.4. El 
 ```
 
 - `plan` de pago → el panel se monta. `plan` no puede faltar: el token no verifica sin él.
-- `motor` (opcional) → versión del motor con la que se emitieron; si la app tiene un motor más nuevo,
-  el informe viejo se marca `motor_distinto` en lugar de recalcularse en silencio. Sin `motor`, se asume `1`.
-  Ya se firma con `tools/generar-licencia.mjs --motor` y se guarda en `Entitlement`.
+- `motor` → versión del motor con la que se emitió el **informe** (`InformeCoach.motor` =
+  `veredicto.version`). El campo de licencia `motor`/`motor_distinto` **se retiró con la migración
+  SaaS**: el servidor ya no emite `motor` y el orquestador fija `motor: 1`, por lo que hoy no hay
+  comparación licencia↔app que hacer. (Era el campo opcional del `.lic` que firmaba
+  `tools/generar-licencia.mjs --motor`.)
 - `ref`, `dias_extra` y `codigo_propio` son los campos de `plan_referidos.md`; no cambian el gate.
 
 Un solo punto de decisión en `main.ts` (API real):

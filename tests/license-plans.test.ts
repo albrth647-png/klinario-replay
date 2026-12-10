@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { montoEsperado, PLANES, precioUsdt } from '../src/pago/plans';
-import type { Net, PlanId } from '../src/pago/types';
+import { montoEsperado, PLANES } from '../src/shared/pago/plans';
+import type { Net, PlanId } from '../src/shared/pago/types';
 
 const DOC: Record<PlanId, { trc20: string; bep20: string }> = {
   '1m': { trc20: '9990000', bep20: '9990000000000000000' },
@@ -26,10 +26,4 @@ describe('planes', () => {
     expect(PLANES['12m'].dias).toBe(365);
   });
 
-  test('el precio legible lleva dos decimales', () => {
-    expect(precioUsdt('1m')).toBe('9.99');
-    expect(precioUsdt('3m')).toBe('25.47');
-    expect(precioUsdt('6m')).toBe('44.96');
-    expect(precioUsdt('12m')).toBe('77.92');
-  });
 });

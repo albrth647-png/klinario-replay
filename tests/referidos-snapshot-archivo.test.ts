@@ -2,8 +2,7 @@ import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 
 import { describe, expect, test } from 'vitest';
 
-import { toBase64Url } from '../src/pago/base64url';
-import { canonicalJson } from '../src/pago/canonical';
+import { toBase64Url } from '../src/shared/pago/base64url';
 import { generar } from '../src/referidos/codigo';
 import { snapshotDe, type Snapshot } from '../src/referidos/snapshot';
 import type { Evento } from '../src/referidos/libro';
@@ -36,7 +35,7 @@ function eventos(): Evento[] {
 }
 
 function archivo(contenido: Snapshot, privada: KeyObject): string {
-  const bytes = Buffer.from(canonicalJson(contenido as never), 'utf8');
+  const bytes = Buffer.from(JSON.stringify(contenido), 'utf8');
   const firma = sign('sha256', bytes, { key: privada, dsaEncoding: 'ieee-p1363' });
   return `KLRSNP1.${toBase64Url(new Uint8Array(bytes))}.${toBase64Url(new Uint8Array(firma))}`;
 }

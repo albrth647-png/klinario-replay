@@ -2,15 +2,15 @@
  * Acumulado firmado (`.klrsnap`) que el referidor carga en la app.
  *
  * El dueño lo genera con `tools/referidos.mjs snapshot <codigo>` y se lo envía
- * por Telegram. La app comprueba la firma con la misma clave pública P-256 que
- * ya usa para los `.lic`, recalcula el saldo desde los eventos y solo entonces
+ * por Telegram. La app comprueba la firma con la clave pública P-256
+ * compartida, recalcula el saldo desde los eventos y solo entonces
  * lo muestra: un archivo alterado no puede inflar lo que se debe.
  *
  * La firma usa WebCrypto, igual que `token.ts`; el resto es puro.
  */
 
-import { fromBase64Url } from '../pago/base64url.ts';
-import { PUBKEY_JWK } from '../pago/pubkey.ts';
+import { fromBase64Url } from '../shared/pago/base64url.ts';
+import { PUBKEY_JWK } from '../shared/pago/pubkey.ts';
 import { validar } from './codigo.ts';
 import type { Saldo } from './libro.ts';
 import { verificarSnapshot, type Snapshot } from './snapshot.ts';

@@ -20,7 +20,7 @@ import { computeTradePnl } from '../../shared/pnl';
 import { computeStats, formatDate, formatMoney, formatPrice, formatSigned } from './model';
 
 function statCard(label: string, value: string, tone?: 'pos' | 'neg'): string {
-  return `<div><span>${label}</span><strong class="${tone ?? ''}">${value}</strong></div>`;
+  return `<div><span>${escapeHtml(label)}</span><strong class="${tone ?? ''}">${escapeHtml(value)}</strong></div>`;
 }
 
 type SpecField =
@@ -140,6 +140,12 @@ export function renderDiario(dom: Nodos, datos: DatosDiario): void {
     statCard('Neto', formatSigned(s.net), s.net >= 0 ? 'pos' : 'neg'),
     statCard('Costes', s.fees > 0 ? formatMoney(-s.fees) : '—', s.fees > 0 ? 'neg' : undefined),
     statCard(t('stat.rentab'), `${formatSigned(s.returnPct, 1)}%`, s.returnPct >= 0 ? 'pos' : 'neg'),
+    // Paso 5: R total junto a R medio — el total cuenta la historia, el medio el ritmo.
+    statCard(
+      t('stat.rTotal'),
+      s.rTotal === null ? '—' : formatSigned(s.rTotal, 2),
+      (s.rTotal ?? 0) >= 0 ? 'pos' : 'neg',
+    ),
     statCard('Ops', String(s.trades)),
     statCard(t('stat.aciertos'), `${s.winRate.toFixed(0)}%`),
     statCard(t('stat.pf'), pf),
@@ -214,11 +220,20 @@ export function renderDiario(dom: Nodos, datos: DatosDiario): void {
         const mfe = trade.mfe !== undefined ? ` · MFE ${formatSigned(trade.mfe * cuenta.rate)}` : '';
         const mae =
           trade.mae !== undefined ? ` · MAE ${formatSigned(-(trade.mae * cuenta.rate))}` : '';
+        const intentParts = [
+          ...(trade.setup ? [`${t('trade.setup')}: ${trade.setup}`] : []),
+          ...(trade.invalidacion ? [`${t('trade.invalidacion')}: ${trade.invalidacion}`] : []),
+          ...(trade.nota ? [`${t('trade.nota')}: ${trade.nota}`] : []),
+        ];
+        const intent = intentParts.length
+          ? `<p class="intent">${intentParts.map((x) => escapeHtml(x)).join(' · ')}</p>`
+          : '';
         return `<article class="trade">
         <div><b>${trade.side === 'buy' ? 'Compra' : 'Venta'}</b> <span class="meta">${formatPrice(trade.entry)} → ${formatPrice(trade.exit)}${r}${fees}${mfe}${mae}</span></div>
         <div class="pnl ${tone}">${formatSigned(cuenta.net)}</div>
         <span class="tag">${escapeHtml(trade.reason)}</span>
         <span class="meta" style="text-align:right">${formatDate(trade.closedAt)}</span>
+        ${intent}
       </article>`;
       })
       .join('');

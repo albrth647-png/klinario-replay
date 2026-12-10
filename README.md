@@ -1,7 +1,9 @@
 # Klinario Replay
 
-Replay manual de mercados y diario de operaciones para Android. 100 % local: no hay
-cuentas, no hay servidores y no se envía nada a internet.
+Replay manual de mercados y diario de operaciones para Android. El replay y el
+diario funcionan sin conexión y tus históricos se quedan en el móvil. La cuenta
+y el estado de la suscripción se validan en el servidor; el replay y el diario
+siguen funcionando sin conexión.
 
 La app no opera sola. Tú colocas la entrada, el stop loss y el take profit, avanzas
 vela a vela y el diario registra el resultado.
@@ -19,22 +21,60 @@ vela a vela y el diario registra el resultado.
   capital inicial seleccionable (50 a 10.000 USD), equity, rentabilidad, aciertos, profit factor,
   R medio y mejor racha.
 - **Exportación del diario a JSON**.
+- **Cuenta y suscripción**: el acceso se gestiona desde el servidor; la app solo
+  obedece el derecho de uso que recibe y lo cachea para funcionar sin red.
 
 ## Instalación
 
-El APK se publica en **Releases**. En el móvil se instala desde el archivo descargado
-(Android pedirá permitir la instalación desde esa fuente).
+El APK se publica en **Releases**. En el móvil se instala desde el archivo
+descargado (Android pedirá permitir la instalación desde esa fuente). **No se
+distribuye por Google Play** y no usa Google Play Billing.
 
-## Desarrollo
+## Cuenta y suscripción
 
-La suite de verificación comprueba las 17 temporalidades, los precios, el P&L y la detección de
-formatos sobre datos generados (no necesita tus históricos):
+El modelo SaaS funciona así: la app no vende licencias offline ni guarda
+archivos `.lic`. El servidor confirma el pago y emite un **entitlement**
+firmado; la app lo verifica y lo cachea. No hay direcciones de wallet en el APK
+ni que pegar un TXID a mano.
 
-```bash
-npm run build
-python3 -m http.server 4187 --directory dist &
-python3 tools/verificar.py --url http://127.0.0.1:4187
-```
+### Planes
+
+| Plan | Duración | Precio |
+|---|---|---|
+| 1 mes | 30 días | 9,99 USDT |
+| 3 meses | 90 días | 25,47 USDT |
+| 6 meses | 180 días | 44,96 USDT |
+| 12 meses | 365 días | 77,92 USDT |
+
+Los precios están en USDT y se cobran a través del checkout de **ATLOS**, que no
+exige KYC y cobra un 1 % de comisión al comercio. El pago se completa en el
+checkout; la app no verifica pagos on-chain ni guarda direcciones de cobro.
+
+### Sin conexión
+
+El servidor emite un entitlement firmado con su vencimiento. La app lo guarda y
+lo verifica en el dispositivo:
+
+- Si está vigente, mantienes el acceso aunque no haya red.
+- Pasado el vencimiento hay una **gracia de 24 h**: el derecho se sigue
+  respetando hasta 24 horas después del `exp` firmado (decisión de
+  `desdeToken` en `src/features/suscripcion/api.ts` y reevaluada en cada
+  llamada a `permisosDe` en `src/shared/entitlement.ts`).
+- Si vence y no hay conexión, la app pasa a **modo lectura** hasta que se renueve.
+- Al recuperar conexión, refresca el estado con el servidor.
+
+En el modelo SaaS, el acceso sin red se limita al entitlement firmado vigente:
+la app no se abre por defecto ni inventa permisos.
+
+## Privacidad
+
+- Los históricos, el diario y los ajustes se guardan en el dispositivo.
+- La app no sube tus operaciones ni tus históricos.
+- Las descargas de datos de mercado (Binance, FX Absolute) y el puente MT5 son
+  conexiones que tú inicias; el puente MT5 corre en `localhost`.
+- La cuenta y la suscripción solo se consultan cuando el backend está
+  configurado.
+- No hay analítica de terceros ni publicidad.
 
 ## Desarrollo
 
@@ -47,23 +87,62 @@ npm run build    # dist/
 El APK se genera con el workflow **APK Android** (`.github/workflows/apk.yml`), que se
 lanza a mano desde la pestaña Actions.
 
-## Licencias
+## Verificación
 
-La app es gratuita durante 7 días (prueba completa). Al vencer, pasa a modo lectura:
-sin replay, sin descarga, sin exportación y sin coach. Para seguir usándola se
-paga una licencia en USDT (TRC-20 o BEP-20) a las direcciones fijas de la app;
-el pago se verifica on-chain y la licencia se guarda en el dispositivo. No hay
-servidor ni cuentas.
+La suite comprueba las 17 temporalidades, los precios, el P&L y la detección de
+formatos sobre datos generados (no necesita tus históricos):
 
-Direcciones de cobro (no cambian nunca):
+```bash
+npm run build
+python3 -m http.server 4187 --directory dist &
+python3 tools/verificar.py --url http://127.0.0.1:4187
+```
 
-- TRC-20: `TKfYKV9XQAzNDUBAHPzawYvb9fnTpnoJzi`
-- BEP-20: `0xe44B1391AbbcDF7579265B93AaA024810a5ECdcb` (recomendada: comisión más baja)
+Para los tests unitarios:
 
-Hay que enviar el **monto exacto** del plan. La comisión de red la paga quien envía y
-no se devuelve; un pago por debajo del monto se rechaza y un excedente tampoco se
-reembolsa. Cada TXID se acepta una sola vez por equipo (se normaliza a minúsculas y se
-compara con o sin prefijo de red), así que un error de copiado no genera dos licencias.
+```bash
+npm test
+```
+
+## Módulos (documentación técnica)
+
+Cada módulo tiene su propio `README.md` con entradas, salidas, funciones principales,
+dependencias e integraciones. La fuente de verdad es el código; los READMEs se
+mantienen alineados con los exports reales.
+
+| Módulo | Ruta | Descripción |
+|---|---|---|
+| app | `src/app/` | Contratos (`ports.ts`), bus de eventos (`bus.ts`, `events.ts`), estado y orquestador raíz |
+| chart | `src/features/chart/` | Gráfico (Lightweight Charts), velas, órdenes, replay, captura |
+| journal | `src/features/journal/` | Diario de operaciones, P&L, estadísticas, coach de journal |
+| dock | `src/features/dock/` | Panel de operaciones (entrada/stop/TP, riesgo, lote, captura) |
+| script | `src/features/script/` + `src/script/` | Simulador de reglas sobre velas, parser, indicadores |
+| shell | `src/features/shell/` | Shell de la app, vistas, toasts, progreso |
+| library | `src/features/library/` | Biblioteca de datasets guardados |
+| sources | `src/features/sources/` | Importación de CSV, descargas, puente MT5 |
+| auth | `src/auth/` | Argon2, biometría, login, registro, sesión, servidor, recuperación, almacenamiento |
+| auth (feature) | `src/features/auth/` | Registro/login, contraseña, sesión (UI y gates) |
+| entitlement | `src/shared/entitlement.ts` + `src/features/suscripcion/` | Derecho de uso, permisos, refresco con el servidor |
+| suscripcion | `src/features/suscripcion/` | Entitlement SaaS, permisos vigentes, refresco de derecho |
+| i18n | `src/i18n/` | 8 idiomas (es, en, pt, zh, ja, ko, de, fr), claves, traducciones |
+| referidos | `src/referidos/` | Códigos de referido, devengo, vesting, snapshots |
+| brand | `src/brand/` | Identidad visual, hero 3D, escena de marca |
+| identidad | `src/identidad/` | Atestación de dispositivo (strongbox/TEE), panel |
+| platform | `src/platform/` | Adaptador de plataforma (storage seguro, biometría) |
+| pwa | `src/pwa/` | Service worker, actualización, recuperación de chunks |
+| coach | `src/coach/` | Coach de operaciones (análisis, estado, captura) |
+| shared | `src/shared/` | P&L, temporalidades, calidad CSV, entitlements, escape HTML, pago (legacy) |
+| data | `src/data/` | CSV, IndexedDB, instrumentos, agregación, acciones corporativas |
+
+## Estado del proyecto
+
+El replay, el diario y la importación están completos. El backend vive en
+`klinario-saas/` y está en **fase 3**: Worker con salud, planes, cuenta de
+dispositivo, sesiones rotativas, entitlement firmado con Ed25519, checkout de
+ATLOS y webhook idempotente. Passkeys y el cron de reconciliación todavía no
+están desplegados. Hasta que se configure
+`VITE_KLINARIO_API`, el APK funciona con el almacenamiento local y no consulta
+un servidor. La arquitectura completa está en `docs/proyectid/`.
 
 ## Aviso
 

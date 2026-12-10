@@ -67,11 +67,12 @@ export function crearMt5(ctx: Dep): { abrir(): void } {
         <input id="mt5Server" type="text" value="${escapeAttr(cfg?.server ?? '')}" placeholder="Weltrade-Real" />
       </label>
       <label>Login
-        <input id="mt5Login" type="text" value="${escapeAttr(cfg?.login ?? '')}" placeholder="12345678" />
+        <input id="mt5Login" type="text" value="" placeholder="12345678" />
       </label>
       <label>Contraseña
-        <input id="mt5Password" type="password" value="${escapeAttr(cfg?.password ?? '')}" placeholder="••••••••" />
+        <input id="mt5Password" type="password" value="" placeholder="••••••••" />
       </label>
+      <p class="empty-note">Las credenciales se guardan cifradas en este dispositivo (secureStorage). Vuelve a escribirlas si quieres cambiar de cuenta.</p>
       <p class="empty-note">💡 Usa la contraseña de inversor (solo lectura) por seguridad.</p>
       <div class="mt5-actions">
         <button id="mt5Test" class="ghost">Probar conexión</button>
@@ -118,7 +119,7 @@ export function crearMt5(ctx: Dep): { abrir(): void } {
         return;
       }
 
-      source.setConfig({ bridgeUrl, server, login, password });
+      await source.setConfig({ bridgeUrl, server, login, password });
       statusEl.textContent = t('mt5.conectando');
       statusEl.style.color = '';
 

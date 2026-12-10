@@ -254,6 +254,47 @@ export function evaluar(expresion: string, vars: Readonly<Record<string, number>
   return valor;
 }
 
+/**
+ * Caché de tokens por expresión (R7-4).
+ *
+ * `simular()` evalúa las mismas expresiones regla a regla sobre cada vela:
+ * tokenizar en cada llamada dominaba el coste (200 000 llamadas ≈ 2,2 s solo
+ * de parseo). Los tokens no guardan estado (el cursor vive en `Lector`), así
+ * que reutilizarlos no cambia la semántica; la caché se acota a las últimas
+ * 64 expresiones para no crecer sin límite en sesiones largas.
+ */
+const TOKENS_CACHE = new Map<string, Token[]>();
+const TOKENS_CACHE_MAX = 64;
+
+function tokensDe(expresion: string): Token[] {
+  const enCache = TOKENS_CACHE.get(expresion);
+  if (enCache) return enCache;
+  const tokens = tokenizar(expresion);
+  if (TOKENS_CACHE.size >= TOKENS_CACHE_MAX) {
+    const primera = TOKENS_CACHE.keys().next().value;
+    if (primera !== undefined) TOKENS_CACHE.delete(primera);
+  }
+  TOKENS_CACHE.set(expresion, tokens);
+  return tokens;
+}
+
+/**
+ * Como `evaluar`, pero reutiliza los tokens de la expresión (R7-4).
+ *
+ * Pensado para bucles largos sobre muchas velas con las mismas expresiones
+ * (`simular`): el parseo se paga una vez por expresión. La gramática, los
+ * errores y las posiciones son los mismos que en `evaluar`.
+ */
+export function evaluarConCache(expresion: string, vars: Readonly<Record<string, number>>): number {
+  const tokens = tokensDe(expresion);
+  if (tokens.length === 0) throw new ErrorExpresion('Expresión vacía', 0);
+
+  const lector = new Lector(tokens, vars);
+  const valor = lector.or();
+  lector.comprobarFinal();
+  return valor;
+}
+
 /** Los nombres que la expresión usa como variables (no como funciones), sin repetir. */
 export function identificadoresDe(expresion: string): string[] {
   const tokens = tokenizar(expresion);

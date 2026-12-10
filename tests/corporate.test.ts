@@ -93,4 +93,13 @@ describe('applyCorporateActions', () => {
     expect(r.count).toBe(3);
     expect(r.quality.duplicates).toBe(0);
   });
+
+  test('D6-4: no muta las columnas de la entrada', () => {
+    const p = parsed();
+    const r = applyCorporateActions(p, [{ id: 'a', type: 'split', date: T0 + 1.5 * DIA, ratio: 2 }]);
+    expect(r.columns.open[0]).toBe(50);
+    expect(p.columns.open[0]).toBe(100); // la entrada queda intacta
+    expect(p.columns.volume[0]).toBe(1000);
+    expect(r.columns).not.toBe(p.columns);
+  });
 });

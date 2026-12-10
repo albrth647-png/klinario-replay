@@ -91,7 +91,9 @@ describe('t()', () => {
     iniciarIdioma('https://klinario.app/?lang=es');
     expect(t('ops.cierra')).toBe('Cierra la operación para que quede en el diario.');
     expect(t('dl.guardado', { symbol: 'EURUSD' })).toContain('EURUSD');
-    expect(t('lp.mesUno', { plan: '3', n: 3, dias: 92 })).toBe('3 — 3 mes (92 días)');
+    expect(t('rf.usdt', { disponible: 10, pendiente: 2, pagado: 3 })).toBe(
+      'Disponible 10 USDT · en espera 2 USDT · ya cobrado 3 USDT.',
+    );
   });
 
   it('no toca los huecos que no recibe', () => {

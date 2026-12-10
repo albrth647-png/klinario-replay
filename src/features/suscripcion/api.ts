@@ -12,9 +12,19 @@ import {
   obtenerAccessToken,
   refreshTokens as refreshTokensServidor,
   deviceAuth as deviceAuthServidor,
+  sesionCerrada,
 } from '../../auth/servidor';
 
-const BASE = String((import.meta.env.VITE_KLINARIO_API as string | undefined) ?? '').replace(/\/+$/, '');
+const API_CONFIGURADA = String((import.meta.env.VITE_KLINARIO_API as string | undefined) ?? '').replace(/\/+$/, '');
+// Igual que el cliente de auth: en producción se usa el worker desplegado
+// aunque el build no traiga VITE_KLINARIO_API. Sin este respaldo el
+// entitlement caía siempre en modo lectura dentro de la PWA/APK.
+const BASE =
+  API_CONFIGURADA !== ''
+    ? API_CONFIGURADA
+    : import.meta.env.PROD
+      ? 'https://klinario-saas.yurislay9.workers.dev'
+      : '';
 
 // Clave pública EdDSA embebida (SPKI base64). Debe coincidir con
 // ENTITLEMENT_PUBLIC_KEY del worker.
@@ -25,10 +35,21 @@ const LS_CACHE = 'klinario_entitlement_cache';
 type RespuestaEntitlement = {
   status?: string;
   plan?: string | null;
-  expires_at?: string | null;
+  /** El worker lo envía en segundos Unix (número). Se acepta string por compatibilidad. */
+  expires_at?: number | string | null;
   features?: string[];
   token?: string | null;
 };
+
+/** Normaliza el vencimiento a segundos Unix. */
+function segundosDeExpiracion(valor: number | string | null | undefined): number {
+  if (typeof valor === 'number' && Number.isFinite(valor)) return Math.floor(valor);
+  if (typeof valor === 'string' && valor !== '') {
+    const fecha = new Date(valor).getTime();
+    return Number.isFinite(fecha) ? Math.floor(fecha / 1000) : 0;
+  }
+  return 0;
+}
 
 async function importarClavePublica() {
   const pem = `-----BEGIN PUBLIC KEY-----\n${PUBLIC_KEY_SPKI}\n-----END PUBLIC KEY-----`;
@@ -64,11 +85,10 @@ function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlemen
     status === 'active' ? 'licencia' : status === 'trial' ? 'prueba' : 'lectura';
 
   const exp = typeof payload.exp === 'number' ? payload.exp : 0;
-  const expiresAt = datos.expires_at
-    ? Math.floor(new Date(datos.expires_at).getTime() / 1000)
-    : exp > 0
-      ? exp
-      : 0;
+  // S5-6: manda el JWT verificado. El cuerpo HTTP solo rellena si el token no
+  // trae exp (no al revés: el cuerpo no está firmado).
+  const delServidor = segundosDeExpiracion(datos.expires_at);
+  const expiresAt = exp > 0 ? exp : delServidor > 0 ? delServidor : 0;
 
   const seguro = Number.isFinite(expiresAt) ? expiresAt : 0;
   const diasRestantes = Math.max(0, Math.ceil((seguro - Date.now() / 1000) / 86_400));
@@ -87,7 +107,10 @@ function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlemen
     expiresAt: seguro,
     diasRestantes,
     puedeReplay: tiene('replay'),
-    puedeDescargar: tiene('export'),
+    // B2: el Worker no está en este repo y no emite una feature 'download'
+    // conocida; se acepta 'download' si aparece y se conserva 'export' como
+    // respaldo sin inventar el catálogo del servidor.
+    puedeDescargar: tiene('download') || tiene('export'),
     puedeExportar: tiene('export'),
     puedeImportar: tiene('import'),
     coachVisible: tiene('coach'),
@@ -99,9 +122,7 @@ async function leerRemoto(): Promise<Entitlement> {
 
   if (access === null || access === '') {
     const t = await deviceAuthServidor();
-    if (t !== null) {
-      access = t.access_token;
-    }
+    if (t !== null) access = t.access_token;
   }
 
   if (access === null || access === '') {
@@ -168,6 +189,16 @@ async function leerCache(): Promise<Entitlement> {
 
 /** Lee el derecho vigente. */
 export async function leerEntitlement(): Promise<Entitlement> {
+  // S5-4: con la sesion cerrada en este dispositivo (cierre suave), el derecho
+  // no se resucita ni desde la red ni desde la cache: lectura inmediata.
+  // Las credenciales se conservan para reentrar sin codigo, pero el acceso
+  // queda cerrado hasta que el usuario vuelva a entrar (desbloquear).
+  try {
+    if (await sesionCerrada()) return lecturaEntitlement();
+  } catch {
+    /* si secureStorage no responde, se sigue el camino normal (fail-closed abajo) */
+  }
+
   // Sin backend configurado solo el build de desarrollo mantiene el acceso;
   // un APK de producción sin URL cae en modo lectura (fail-closed).
   if (BASE === '') {

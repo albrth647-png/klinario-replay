@@ -17,6 +17,11 @@ licencias/
 # Tests
 coverage/
 
+# Artefactos de CI (APKs generados, no se versionan): sin borrar, solo ignorar.
+.ci-artifact/
+.ci-artifact2/
+.ci-artifact-new/
+
 # Python
 __pycache__/
 *.pyc

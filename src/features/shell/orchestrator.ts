@@ -10,7 +10,7 @@ import type { CorporateAction } from '../../data/db';
 import type { Dep, ShellApi } from '../../app/ports';
 import { iniciarHero3D } from '../../brand/hero3d';
 import { registrarRecuperacionDeChunks, registrarServiceWorker } from '../../pwa/actualizacion';
-import { cambiarIdioma, fecha, idioma, t } from '../../i18n/t.ts';
+import { cambiarIdioma, idioma, t } from '../../i18n/t.ts';
 import { IDIOMAS, type Idioma } from '../../i18n/claves.ts';
 import { computeStats, formatSigned } from '../journal';
 import {
@@ -40,10 +40,11 @@ export function crearShell(ctx: Dep): ShellApi {
   }
 
   function vista(nombre: string): void {
-    const { dom, estado, store, journal, license } = ctx();
+    const { dom, estado, store, journal, bus } = ctx();
     if (!VISTAS.has(nombre)) nombre = 'inicio';
     estado.set({ vista: nombre });
     aplicarVista(dom, nombre);
+    bus.emit('vista:changed', { vista: nombre });
     void store.setMeta('lastView', nombre).catch(() => undefined);
     if (window.location.hash !== `#${nombre}`) {
       window.location.hash = `#${nombre}`;
@@ -53,12 +54,11 @@ export function crearShell(ctx: Dep): ShellApi {
       window.setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
     }
     if (nombre === 'inicio') void renderHome();
-    if (nombre === 'licencia') void license.renderVista();
     if (nombre === 'diario') void journal.renderCoach();
   }
 
   async function renderHome(): Promise<void> {
-    const { store, journal, license } = ctx();
+    const { store, journal } = ctx();
     const datasets = await store.listDatasets();
     const activeMeta = await store.getMeta<string>('active');
     const chosen =
@@ -68,37 +68,24 @@ export function crearShell(ctx: Dep): ShellApi {
     const trades = await store.listTrades();
     const s = computeStats(trades, journal.capital());
 
-    let licText = t('coach.sinDatos');
-    try {
-      const e = await license.estado();
-      if (e.estado === 'prueba') licText = t('coach.prueba', { n: e.diasRestantes });
-      else if (e.estado === 'licencia')
-        licText = t('coach.licenciaHasta', { fecha: fecha(e.expiresAt) });
-      else licText = t('coach.modoLectura');
-    } catch {
-      licText = t('coach.sinDatos');
-    }
-
     const storedAccount = await store.getMeta<string>('accountCurrency');
     pintarHome({
       chosen,
       datasets: datasets.length,
       trades: trades.length,
       neto: formatSigned(s.net),
-      licText,
       account: storedAccount || 'USD',
     });
   }
 
   async function populateCmdk(): Promise<void> {
-    const { store, license, library } = ctx();
+    const { store, library } = ctx();
     const datasets = await store.listDatasets();
     const sections: ItemCmdk[] = [
       { label: t('nav.inicio'), hint: t('cmdk.inicioHint'), run: () => vista('inicio') },
       { label: t('nav.grafico'), hint: t('cmdk.graficoHint'), run: () => vista('grafico') },
       { label: t('nav.diario'), hint: t('cmdk.diarioHint'), run: () => vista('diario') },
       { label: t('nav.biblioteca'), hint: t('cmdk.bibliotecaHint'), run: () => vista('biblioteca') },
-      { label: t('card.licencia'), hint: t('cmdk.licenciaHint'), run: () => void license.abrir() },
       { label: t('nav.mas'), hint: t('cmdk.ajustesHint'), run: () => vista('ajustes') },
     ];
     const assets: ItemCmdk[] = datasets.map((d) => ({
@@ -148,14 +135,13 @@ export function crearShell(ctx: Dep): ShellApi {
       cambiarIdioma(select.value as Idioma);
     });
     // Cambiar de idioma repinta el HTML estático y, aquí, lo que se genera por
-    // código: tarjetas de inicio, buscador rápido, diario, licencia y gráfico.
+    // código: tarjetas de inicio, buscador rápido, diario y gráfico.
     document.addEventListener('idioma', () => {
-      const { chart, journal, license, estado } = ctx();
+      const { chart, journal, estado } = ctx();
       pintarIdiomas(select, IDIOMAS, idioma());
       void renderHome();
       void populateCmdk();
       void journal.render();
-      void license.renderVista();
       const subtitulo = estado.get().dataset;
       if (subtitulo) chart.actualizarSubtitulo(subtitulo);
     });
@@ -177,7 +163,7 @@ export function crearShell(ctx: Dep): ShellApi {
   }
 
   function montar(): void {
-    const { dom, journal, license, library, sources } = ctx();
+    const { dom, journal, library, sources, referidos } = ctx();
 
     document.querySelectorAll<HTMLButtonElement>('.bn-item[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -190,19 +176,12 @@ export function crearShell(ctx: Dep): ShellApi {
     });
     dom.masMenu.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const action = btn.dataset.action;
-        if (action === 'license') {
-          dom.masMenu.hidden = true;
-          void license.abrir();
-          return;
-        }
         const view = btn.dataset.view;
         if (view) vista(view);
       });
     });
-    dom.licenseBtn.addEventListener('click', () => void license.abrir());
+    dom.btnOpenReferidos.addEventListener('click', () => referidos.abrir());
     dom.btnOpenBiblioteca.addEventListener('click', () => library.abrir());
-    dom.btnOpenLicencia.addEventListener('click', () => void license.abrir());
     dom.btnOpenDiario.addEventListener('click', () => journal.abrir());
 
     window.addEventListener('hashchange', () => {
@@ -237,8 +216,6 @@ export function crearShell(ctx: Dep): ShellApi {
       if (action === 'download') {
         dom.lib.close();
         sources.abrirDescarga();
-      } else if (action === 'license') {
-        void license.abrir();
       }
     });
 
@@ -289,7 +266,7 @@ export function crearShell(ctx: Dep): ShellApi {
   }
 
   async function iniciar(): Promise<void> {
-    const { dom, estado, store, chart, journal, license } = ctx();
+    const { dom, estado, store, chart, journal, entitlement } = ctx();
     registrarRecuperacionDeChunks();
     void setupNativeShell();
 
@@ -305,9 +282,9 @@ export function crearShell(ctx: Dep): ShellApi {
     if (chosen) await chart.cargar(chosen);
     else dom.empty.hidden = false;
 
-    // Gating por derecho de uso: fail-closed. Si el registro no se puede leer,
-    // la app sigue abierta pero sin replay, descarga, exportación ni coach.
-    await license.refrescar();
+    // Gating por derecho de uso: fail-closed. Si el entitlement no se puede
+    // leer, la app sigue abierta pero sin replay, descarga, exportación ni coach.
+    await entitlement.refrescar();
 
     // Vista inicial: hash > última vista guardada > inicio.
     const storedLastView = await store.getMeta<string>('lastView');

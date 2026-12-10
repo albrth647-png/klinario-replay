@@ -1,5 +1,7 @@
 # Pagos, suscripción y licencias — arquitectura definitiva
 
+> ⚠️ **Documento histórico — obsoleto (2026-12-09).** Describe el modelo de licencias `.lic` sin servidor, ya retirado. El sistema vigente es SaaS (cuenta + servidor en `klinario-saas/`, pagos ATLOS). Se conserva como registro histórico; no seguir sus instrucciones ni rutas (`src/license/**` ya no existe).
+>
 > Estado: **núcleo, emisor y UI de licencias implementados** (fases A-C de
 > `docs/plan_implementacion_licencias.md`); quedan pruebas E2E y pulido de documentación.
 > Este documento sigue siendo la especificación de referencia.

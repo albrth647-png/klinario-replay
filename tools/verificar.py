@@ -274,14 +274,17 @@ def main() -> int:
         )
         pg.click("#opsClose")
 
-        pg.click("#btnLicense")
-        pg.wait_for_selector("#license", state="visible")
+        pg.click("#btnMas")
+        pg.click('#masMenu button[data-view="ajustes"]')
+        pg.wait_for_selector("#view-ajustes", state="visible")
+        pg.click("#btnOpenReferidos")
+        pg.wait_for_selector("#referidos", state="visible")
         comprobar(
-            "licencia sin etiquetas inyectadas",
-            pg.evaluate("() => document.querySelectorAll('#license img').length"),
+            "referidos sin etiquetas inyectadas",
+            pg.evaluate("() => document.querySelectorAll('#referidos img').length"),
             0,
         )
-        pg.click("#licClose")
+        pg.click("#refCerrar")
 
         pg.keyboard.press("Control+k")
         pg.wait_for_timeout(400)
@@ -371,12 +374,15 @@ def main() -> int:
         # visible aunque `open` sea false. Esta comprobación lo impide volver.
         comprobar("MT5 cierra", pg.is_visible("#mt5Wizard"), False)
 
-        pg.click("#btnLicense")
-        pg.wait_for_selector("dialog#license")
-        comprobar("licencia abre", pg.is_visible("dialog#license"), True)
+        pg.click("#btnMas")
+        pg.click('#masMenu button[data-view="ajustes"]')
+        pg.wait_for_selector("#view-ajustes", state="visible")
+        pg.click("#btnOpenReferidos")
+        pg.wait_for_selector("dialog#referidos")
+        comprobar("referidos abre", pg.is_visible("dialog#referidos"), True)
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(300)
-        comprobar("licencia cierra", pg.is_visible("dialog#license"), False)
+        comprobar("referidos cierra", pg.is_visible("dialog#referidos"), False)
 
         comprobar(
             "CSP declarada",

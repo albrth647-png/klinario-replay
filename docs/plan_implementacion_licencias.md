@@ -1,5 +1,7 @@
 # Cómo se va a hacer — cerrar los 19 huecos de pagos/licencias
 
+> ⚠️ **Documento histórico — obsoleto (2026-12-09).** Plan del modelo de licencias `.lic` sin servidor, ya retirado. El sistema vigente es SaaS (`klinario-saas/`, pagos ATLOS). Se conserva como registro; no ejecutar sus fases ni referenciar `src/license/**` (ya no existe).
+
 > **Objetivo:** completar todo lo de `docs/plan_pagos_licencias.md` que quedaba sin implementar
 > (lista de huecos #1-19). **No se toca lo que ya está correcto.** Sin arquitectura nueva,
 > **sin servidor**, sin libs nuevas salvo justificación. **TDD obligatorio**, cobertura ≥85.

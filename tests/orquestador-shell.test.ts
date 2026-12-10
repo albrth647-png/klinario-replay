@@ -60,17 +60,15 @@ describe('marco', () => {
     expect(shell.vistaActual()).toBe('inicio');
   });
 
-  test('grafico fuerza un resize y licencia/diario refrescan su panel', () => {
+  test('grafico fuerza un resize y diario refresca su panel', () => {
     const ctx = ctxFalso();
     const shell = crearShell(() => ctx);
     const disparos = vi.spyOn(entorno.win, 'dispatchEvent' as never);
     (entorno.win.location as { hash: string }).hash = '#grafico';
 
     shell.vista('grafico');
-    shell.vista('licencia');
     shell.vista('diario');
 
-    expect(ctx.license.renderVista).toHaveBeenCalled();
     expect(ctx.journal.renderCoach).toHaveBeenCalled();
     expect(disparos).toBeDefined();
   });
@@ -105,27 +103,6 @@ describe('marco', () => {
     expect((entorno.doc.getElementById('homeCards') as unknown as NodoFalso).innerHTML).toContain(
       'home-card',
     );
-  });
-
-  test('pinta la licencia de prueba, vigente y de lectura en la home', async () => {
-    const ctx = ctxFalso();
-    const store = ctx.store as unknown as Espias;
-    store.getMeta.mockResolvedValue(undefined);
-    const license = ctx.license as unknown as Espias;
-    const shell = crearShell(() => ctx);
-
-    license.estado.mockResolvedValue({ estado: 'prueba', diasRestantes: 3 });
-    await shell.iniciar();
-    await vi.waitFor(() => expect(license.estado).toHaveBeenCalled());
-    expect(store.listTrades).toHaveBeenCalled();
-
-    license.estado.mockResolvedValue({ estado: 'licencia', expiresAt: 1_900_000_000 });
-    shell.vista('inicio');
-    await vi.waitFor(() => expect(license.estado).toHaveBeenCalledTimes(2));
-
-    license.estado.mockRejectedValue(new Error('sin registro'));
-    shell.vista('inicio');
-    await vi.waitFor(() => expect(license.estado).toHaveBeenCalledTimes(3));
   });
 
   test('el buscador se abre, filtra, navega y ejecuta la sección elegida', async () => {
@@ -205,7 +182,7 @@ describe('marco', () => {
     expect(shell.vistaActual()).toBe('inicio');
   });
 
-  test('montar cablea menú, botones de licencia, biblioteca y diario', () => {
+  test('montar cablea menú, referidos, biblioteca y diario', () => {
     const ctx = ctxFalso();
     (ctx.dom.masMenu as unknown as NodoFalso).hidden = true;
     crearShell(() => ctx).montar();
@@ -215,9 +192,8 @@ describe('marco', () => {
     (ctx.dom.btnMas as unknown as NodoFalso).click();
     expect((ctx.dom.masMenu as unknown as NodoFalso).hidden).toBe(true);
 
-    (ctx.dom.licenseBtn as unknown as NodoFalso).click();
-    (ctx.dom.btnOpenLicencia as unknown as NodoFalso).click();
-    expect(ctx.license.abrir).toHaveBeenCalledTimes(2);
+    (ctx.dom.btnOpenReferidos as unknown as NodoFalso).click();
+    expect(ctx.referidos.abrir).toHaveBeenCalled();
 
     (ctx.dom.btnOpenBiblioteca as unknown as NodoFalso).click();
     expect(ctx.library.abrir).toHaveBeenCalled();
@@ -249,12 +225,6 @@ describe('marco', () => {
     });
     expect(ctx.sources.abrirDescarga).toHaveBeenCalled();
 
-    const aLicencia = Object.assign(nodoFalso('l'), { dataset: { action: 'license' } });
-    (entorno.doc.getElementById('homeCards') as unknown as NodoFalso).dispatch('click', {
-      target: { closest: () => aLicencia },
-    });
-    expect(ctx.license.abrir).toHaveBeenCalled();
-
     (entorno.doc.getElementById('homeCards') as unknown as NodoFalso).dispatch('click', {
       target: { closest: () => null },
     });
@@ -283,7 +253,7 @@ describe('marco', () => {
 
     expect(ctx.chart.cargar).not.toHaveBeenCalled();
     expect((ctx.dom.empty as unknown as NodoFalso).hidden).toBe(false);
-    expect(ctx.license.refrescar).toHaveBeenCalled();
+    expect(ctx.entitlement.refrescar).toHaveBeenCalled();
   });
 
   test('sin motor nativo no toca la barra de estado', async () => {
@@ -322,24 +292,19 @@ describe('marco: cableado profundo', () => {
     vi.restoreAllMocks();
   });
 
-  test('las pestañas y el menú Más navegan y abren licencia', () => {
+  test('las pestañas y el menú Más navegan', () => {
     const ctx = ctxFalso();
     const shell = crearShell(() => ctx);
     const tab = Object.assign(nodoFalso('tab'), { dataset: { view: 'diario' } });
     vi.spyOn(entorno.doc, 'querySelectorAll').mockReturnValue([tab] as never);
-    const aLicencia = Object.assign(nodoFalso('ml'), { dataset: { action: 'license' } });
     const aVista = Object.assign(nodoFalso('mv'), { dataset: { view: 'biblioteca' } });
     const sinDestino = Object.assign(nodoFalso('mn'), { dataset: {} });
     (ctx.dom.masMenu as unknown as NodoFalso).querySelectorAll = () =>
-      [aLicencia, aVista, sinDestino] as never;
+      [aVista, sinDestino] as never;
 
     shell.montar();
     tab.click();
     expect(shell.vistaActual()).toBe('diario');
-
-    aLicencia.click();
-    expect(ctx.license.abrir).toHaveBeenCalled();
-    expect((ctx.dom.masMenu as unknown as NodoFalso).hidden).toBe(true);
 
     aVista.click();
     expect(shell.vistaActual()).toBe('biblioteca');
@@ -378,7 +343,6 @@ describe('marco: cableado profundo', () => {
     entorno.doc.dispatch('idioma');
     await vi.waitFor(() => expect(ctx.journal.render).toHaveBeenCalled());
 
-    expect(ctx.license.renderVista).toHaveBeenCalled();
     expect(ctx.chart.actualizarSubtitulo).toHaveBeenCalled();
 
     ctx.estado.set({ dataset: null });
@@ -443,10 +407,8 @@ describe('marco: cableado profundo', () => {
     await elegir(3);
     expect(shell.vistaActual()).toBe('biblioteca');
     await elegir(4);
-    expect(ctx.license.abrir).toHaveBeenCalled();
-    await elegir(5);
     expect(shell.vistaActual()).toBe('ajustes');
-    await elegir(6);
+    await elegir(5);
     expect(ctx.library.activar).toHaveBeenCalledWith('EURUSD');
   });
 

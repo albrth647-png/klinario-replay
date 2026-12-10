@@ -10,7 +10,7 @@
  */
 
 import { comisionUsdt } from './dinero.ts';
-import type { PlanId } from '../pago/types.ts';
+import type { PlanId } from '../shared/pago/types.ts';
 
 export type Net = 'bep20' | 'trc20';
 export type Estado = 'prueba' | 'pago' | 'suspendido';
@@ -18,9 +18,9 @@ export type Modo = 'dias' | 'usdt';
 export type Origen = 'cli' | 'app';
 export type Moneda = 'dias' | 'usdt';
 
-/** Días que se devengan por cada referido que paga. */
+/** Días que se devengan por cada referido. */
 export const DIAS_PRUEBA = 5;
-export const DIAS_PAGO = 30;
+export const DIAS_PAGO = 5;
 
 /** Topes aprobados: 45 al año en prueba y 90 al año de pago. */
 export const TOPE_PRUEBA = 45;

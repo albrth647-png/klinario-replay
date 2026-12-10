@@ -24,6 +24,19 @@ const CLAVES_AUTH = [
   'auth:clave-biometrica',
 ] as const;
 
+// S5-9: claves SaaS que guarda el cliente de servidor (src/auth/servidor.ts)
+// y que una limpieza completa tampoco puede dejar atrás: sin esto, tras
+// limpiarDatosAuth sobrevivían el refresh token y la caché del entitlement.
+// Van aparte de CLAVES_AUTH a propósito: el backup no debe exportar tokens.
+const CLAVES_SAAS = [
+  'auth:access_token',
+  'auth:refresh_token',
+  'auth:user_id',
+  'auth:metodo',
+  'auth:email',
+  'auth:sesion_cerrada',
+] as const;
+
 export interface DatosAuthBackup {
   version: number;
   fecha: string;
@@ -92,14 +105,21 @@ export async function verificarIntegridadAuth(): Promise<{
 }
 
 /**
- * Limpia todos los datos de auth (logout definitivo).
- * Usa reintentos para asegurar que todo se borra.
+ * Limpia todos los datos de auth (logout definitivo), también los SaaS.
+ * Usa reintentos para asegurar que todo se borra. El id de dispositivo
+ * (klinario_device_id) se conserva: identifica el aparato, no es credencial,
+ * y el flujo de reentrada lo reutiliza. Sin red; todo en local.
  */
 export async function limpiarDatosAuth(): Promise<void> {
-  for (const clave of CLAVES_AUTH) {
+  for (const clave of [...CLAVES_AUTH, ...CLAVES_SAAS]) {
     await almacenarConReintento(async () => {
       await secureStorage.borrar(clave);
     });
+  }
+  try {
+    localStorage.removeItem('klinario_entitlement_cache');
+  } catch {
+    /* almacenamiento no disponible */
   }
 }
 

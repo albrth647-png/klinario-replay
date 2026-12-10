@@ -67,10 +67,14 @@ export type OpcionesCaptura = {
 
 function idDe(evento: unknown): string | null {
   if (!evento || typeof evento !== 'object') return null;
-  const datos = (evento as { data?: unknown }).data;
-  if (!datos || typeof datos !== 'object') return null;
-  const id = (datos as { id?: unknown }).id;
-  return typeof id === 'string' && id ? id : null;
+  const raiz = evento as { data?: unknown; payload?: unknown; id?: unknown };
+  const candidatos = [raiz.payload, raiz.data, raiz];
+  for (const candidato of candidatos) {
+    if (!candidato || typeof candidato !== 'object') continue;
+    const id = (candidato as { id?: unknown }).id;
+    if (typeof id === 'string' && id) return id;
+  }
+  return null;
 }
 
 const SIN_CAPTURA: Captura = {

@@ -13,7 +13,7 @@
 
 import type { Bar } from '../data/csv';
 
-import { evaluar } from './expresiones';
+import { evaluarConCache } from './expresiones';
 import { indicadoresDe, identificadoresDe } from './expresiones';
 import { atr, ema, sma } from './indicadores';
 import type { ConfigScript, MotivoSalidaScript, ReglaScript, ResultadoScript, Script, TradeScript } from './tipos';
@@ -149,7 +149,7 @@ function simularRegla(bars: readonly Bar[], regla: ReglaScript, cfg: ConfigScrip
 
     let dispara: number;
     try {
-      dispara = evaluar(regla.disparador, base);
+      dispara = evaluarConCache(regla.disparador, base);
     } catch {
       continue;
     }
@@ -158,7 +158,7 @@ function simularRegla(bars: readonly Bar[], regla: ReglaScript, cfg: ConfigScrip
     if (regla.contexto) {
       let contexto: number;
       try {
-        contexto = evaluar(regla.contexto, base);
+        contexto = evaluarConCache(regla.contexto, base);
       } catch {
         continue;
       }
@@ -173,8 +173,8 @@ function simularRegla(bars: readonly Bar[], regla: ReglaScript, cfg: ConfigScrip
     let stop: number;
     let objetivo: number;
     try {
-      stop = evaluar(regla.stop, { ...base, entrada });
-      objetivo = evaluar(regla.objetivo, { ...base, entrada, stop });
+      stop = evaluarConCache(regla.stop, { ...base, entrada });
+      objetivo = evaluarConCache(regla.objetivo, { ...base, entrada, stop });
     } catch {
       continue;
     }

@@ -103,8 +103,8 @@ function informe(extra: Record<string, unknown> = {}) {
 
 function preparar(opciones: { veredicto?: unknown; informe?: unknown } = {}) {
   const ctx = ctxFalso();
-  (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
-  (ctx.license as unknown as Espias).derecho.mockReturnValue(null);
+  (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
+  (ctx.entitlement as unknown as Espias).derecho.mockReturnValue(null);
   ctx.estado.set({ dataset: dataset() });
   (ctx.chart.barras as unknown as ReturnType<typeof vi.fn>).mockReturnValue(barras());
   (ctx.chart.chart as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
@@ -283,7 +283,7 @@ describe('diario · coach', () => {
   test('exportar coach incluye el código propio y sobrevive a un fallo de IndexedDB', async () => {
     const { ctx, diario } = preparar({ informe: informe({ referido: 'KL-ABC' }) });
     (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);
-    (ctx.license as unknown as Espias).derecho.mockReturnValue({ codigoPropio: 'KL-ABC', motor: 1 });
+    (ctx.entitlement as unknown as Espias).derecho.mockReturnValue({ codigoPropio: 'KL-ABC', motor: 1 });
     (
       ctx.store as unknown as { saveCoachInforme: ReturnType<typeof vi.fn> }
     ).saveCoachInforme.mockRejectedValue(new Error('sin espacio'));
@@ -297,12 +297,12 @@ describe('diario · coach', () => {
   test('exportar el diario exige derecho y descarga JSON cuando lo tiene', async () => {
     const { ctx, diario } = preparar();
     (ctx.store as unknown as Espias).listTrades.mockResolvedValue([trade()]);
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos({ exportar: false }));
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ exportar: false }));
 
     await diario.exportar();
     expect((ctx.shell as unknown as Espias).toast).toHaveBeenCalled();
 
-    (ctx.license as unknown as Espias).permisos.mockReturnValue(permisos());
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     await diario.exportar();
     expect(entorno.creados.some((creado) => creado.id === 'a')).toBe(true);
   });
@@ -367,7 +367,7 @@ describe('diario · coach', () => {
 
   test('el coach oculto no pinta el panel', async () => {
     const { ctx, diario } = preparar();
-    (ctx.license as unknown as Espias).permisos.mockReturnValue({ replay: true, descargar: true, exportar: true, coachVisible: false });
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({ replay: true, descargar: true, exportar: true, coachVisible: false });
     (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);
     await diario.renderCoach([trade()]);
     expect(nodo('coachPanel').hidden).toBe(true);
@@ -480,7 +480,7 @@ describe('diario · coach', () => {
     (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);
     await diario.renderCoach([trade()]);
     diario.montar();
-    (ctx.bus as unknown as { emit: (t: string, p?: unknown) => void }).emit('license:changed');
+    (ctx.bus as unknown as { emit: (t: string, p?: unknown) => void }).emit('entitlement:changed');
     (ctx.bus as unknown as { emit: (t: string, p?: unknown) => void }).emit('dataset:changed');
     await new Promise((resolve) => setTimeout(resolve, 0));
     const panel = nodo('coachHallazgos');

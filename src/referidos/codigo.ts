@@ -3,7 +3,7 @@
  *
  * Formato: `KL-XXXXXX-Y` (prefijo, 6 caracteres de cuerpo y 1 de control).
  * El código **no otorga nada**: solo identifica quién trajo una venta, para que
- * el dueño aplique el extra al firmar el `.lic`. Por eso no lleva firma.
+ * el dueño aplique el extra al acreditar el pago. Por eso no lleva firma.
  *
  * Módulo puro: sin DOM, sin disco, sin reloj. `generar` recibe la fuente de
  * azar para que las pruebas sean reproducibles.
@@ -43,7 +43,7 @@ function valorDe(caracter: string): number {
 
 /**
  * Valor canónico del cuerpo: `Z` vale 31 ≡ 0 (mod 31). Antes de excluirla del
- * cuerpo, `Z` era válida en el cuerpo y en el control, así que un `.lic` o un
+ * cuerpo, `Z` era válida en el cuerpo y en el control, así que un
  * snapshot ya emitido dejaría de validar (N-004). Se lee como `0`, nunca se
  * genera, y el checksum sale igual porque `(i+1)·31 ≡ (i+1)·0 (mod 31)`.
  */

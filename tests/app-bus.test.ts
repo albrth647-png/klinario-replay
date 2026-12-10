@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { crearBus } from '../src/app/bus';
 
 type Hechos = {
-  'license:changed': { estado: string };
+  'entitlement:changed': { estado: string };
   'dataset:changed': { symbol: string };
 };
 
@@ -12,10 +12,10 @@ describe('crearBus', () => {
     const bus = crearBus<Hechos>();
     const uno = vi.fn();
     const dos = vi.fn();
-    bus.on('license:changed', uno);
-    bus.on('license:changed', dos);
+    bus.on('entitlement:changed', uno);
+    bus.on('entitlement:changed', dos);
 
-    bus.emit('license:changed', { estado: 'prueba' });
+    bus.emit('entitlement:changed', { estado: 'prueba' });
 
     expect(uno).toHaveBeenCalledWith({ estado: 'prueba' });
     expect(dos).toHaveBeenCalledTimes(1);
@@ -25,7 +25,7 @@ describe('crearBus', () => {
     const bus = crearBus<Hechos>();
     const oyente = vi.fn();
     bus.on('dataset:changed', oyente);
-    bus.emit('license:changed', { estado: 'lectura' });
+    bus.emit('entitlement:changed', { estado: 'lectura' });
     expect(oyente).not.toHaveBeenCalled();
   });
 
@@ -56,9 +56,9 @@ describe('crearBus', () => {
 
   test('emitir sin oyentes no falla y clear los quita todos', () => {
     const bus = crearBus<Hechos>();
-    expect(() => bus.emit('license:changed', { estado: 'lectura' })).not.toThrow();
+    expect(() => bus.emit('entitlement:changed', { estado: 'lectura' })).not.toThrow();
 
-    bus.on('license:changed', vi.fn());
+    bus.on('entitlement:changed', vi.fn());
     bus.on('dataset:changed', vi.fn());
     expect(bus.oyentes()).toBe(2);
 

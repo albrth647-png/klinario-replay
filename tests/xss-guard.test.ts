@@ -83,9 +83,11 @@ const SUMIDEROS: Array<{ nombre: string; crudo: string; escapado: string }> = [
     escapado: 'value="${escapeAttr(cfg?.bridgeUrl',
   },
   {
+    // Tras S5-1 las credenciales nunca se interpolan en el HTML: los campos
+    // de login y contraseña se renderizan vacíos a propósito.
     nombre: 'credenciales del puente MT5',
     crudo: 'value="${cfg?.login',
-    escapado: 'value="${escapeAttr(cfg?.login',
+    escapado: 'id="mt5Password" type="password" value=""',
   },
   {
     nombre: 'símbolos del bróker en el paso 2',
@@ -106,6 +108,18 @@ const SUMIDEROS: Array<{ nombre: string; crudo: string; escapado: string }> = [
     nombre: 'etiqueta del buscador rápido',
     crudo: '">${it.label}<small>',
     escapado: '">${escapeHtml(it.label)}<small>',
+  },
+  {
+    // S5-12: statCard interpolaba label y value sin escapar; hoy son textos
+    // propios (i18n y números formateados), pero la tarjeta no debe fiarse.
+    nombre: 'tarjeta estadística del diario (etiqueta)',
+    crudo: '<span>${label}</span>',
+    escapado: '<span>${escapeHtml(label)}</span>',
+  },
+  {
+    nombre: 'tarjeta estadística del diario (valor)',
+    crudo: 'strong class="${tone ?? \'\'}">${value}</strong>',
+    escapado: 'strong class="${tone ?? \'\'}">${escapeHtml(value)}</strong>',
   },
 ];
 

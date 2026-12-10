@@ -56,7 +56,7 @@ describe('crearStore', () => {
     });
     store.subscribe(sano);
 
-    store.set({ vista: 'licencia' });
+    store.set({ vista: 'ajustes' });
 
     expect(sano).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledTimes(1);

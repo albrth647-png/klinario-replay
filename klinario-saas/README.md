@@ -5,8 +5,13 @@ Backend del modelo SaaS de Klinario Replay: Cloudflare Worker + D1 + KV.
 **Estado:** fase 3. Incluye salud, planes, cuenta de dispositivo con sesiones
 rotativas, `GET /api/entitlement` firmado con Ed25519 (con prueba de 7 días),
 checkout con `Invoice/Create` de ATLOS, webhook firmado e idempotente, passkeys
-(registro/login/recuperación), OTP por email con Resend, cron de expiración y
+(registro/login/recuperación), OTP por email con Resend (correo con marca y
+`GET /api/auth/me` para leer el correo de la sesión), cron de expiración y
 reconciliación con `Transaction/List`, y `/.well-known/assetlinks.json`.
+
+El login de la app es **email-first**: el primer código crea la cuenta (trial de
+7 días) y los siguientes inician sesión. CORS acepta el origen de `ALLOWED_ORIGIN`
+además de `localhost`, `127.0.0.1` y el WebView de Capacitor.
 
 Incluye **handoff de login al navegador** (`/login?h=...` + device code con
 PKCE), para que Android y PC usen passkeys en el navegador del sistema sin
@@ -87,7 +92,8 @@ curl http://127.0.0.1:8787/api/plans
 | `POST` | `/api/auth/passkey/login/verify` | Verifica la assertion y devuelve tokens |
 | `POST` | `/api/auth/passkey/recovery/verify` | Canjea un código de recuperación de un solo uso |
 | `POST` | `/api/auth/otp/request` | Envía OTP por email (Resend); con Bearer migra la cuenta de dispositivo |
-| `POST` | `/api/auth/otp/verify` | Verifica el OTP y devuelve tokens |
+| `POST` | `/api/auth/otp/verify` | Verifica el OTP y devuelve tokens + `email` |
+| `GET` | `/api/auth/me` | Requiere Bearer; devuelve `user_id`, `email`, `created_at` y `trial_ends_at` |
 | `GET` | `/login?h=<device_code>` | Página de acceso para el handoff (OTP o passkey) |
 | `POST` | `/api/auth/handoff/start` | Crea el device code y devuelve `login_url` |
 | `POST` | `/api/auth/handoff/approve` | Requiere Bearer del navegador; autoriza el device code |
@@ -102,7 +108,10 @@ refresh, 60 días y se rota en cada uso. Los tokens se guardan hasheados con
 SHA-256, nunca en claro. `/api/auth/device` está limitado a 10 cuentas por IP y
 hora usando el KV `CHALLENGES`.
 
-Los errores usan `{ error: { code, message } }` y códigos HTTP reales.
+Los errores usan `{ error: { code, message } }` y códigos HTTP reales. Si
+Resend no está configurado en producción, `otp/request` devuelve `503
+email_not_configured`; si está configurado pero el envío falla, `502
+email_delivery_failed` (nunca un `ok:true` silencioso).
 
 ## Pruebas
 

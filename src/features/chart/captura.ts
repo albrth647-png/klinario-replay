@@ -22,11 +22,11 @@ export async function conectarCaptura(
   bars: OHLCBar[],
 ): Promise<void> {
   const dep: AppCtx = ctx();
-  const { estado, license, store: db } = dep;
+  const { estado, entitlement, store: db } = dep;
   const widget = getWidget();
   const chart = widget?.getChart();
   const actual = estado.get().dataset;
-  if (!chart || !actual || !license.permisos().coachVisible) return;
+  if (!chart || !actual || !entitlement.permisos().coachVisible) return;
   if (state.capturaChart === chart && state.capturaDibujos) return;
 
   state.capturaDibujos?.desconectar();
@@ -45,7 +45,7 @@ export async function conectarCaptura(
   });
 
   // Si mientras cargaba cambió el chart o el derecho, no dejamos oyentes viejos.
-  if (getWidget()?.getChart() !== chart || !license.permisos().coachVisible) {
+  if (getWidget()?.getChart() !== chart || !entitlement.permisos().coachVisible) {
     captura.desconectar();
     return;
   }

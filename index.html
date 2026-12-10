@@ -26,17 +26,16 @@
       }
     </style>
     <!-- CSP: solo los orígenes que la app usa de verdad. Si se añade una fuente
-         de datos, una cadena de licencias o un puente nuevo, esta lista se
-         actualiza aquí y en `docs/sistema/00_arquitectura.md`.
+         de datos, un servicio nuevo o un puente nuevo, esta lista se actualiza
+         aquí y en `docs/sistema/00_arquitectura.md`.
          - datos: data-api.binance.vision, data.binance.vision, fxabsolute.com
-         - licencias: api.trongrid.io (TRC-20), bsc-dataseed.bnbchain.org (BEP-20)
          - puente MT5 local y HMR de Vite: localhost / 127.0.0.1 (http y ws)
          `worker-src blob:` e `img-src data: blob:` cubren el worker del gráfico
          y las imágenes generadas en memoria. `style-src 'unsafe-inline'` es
          necesario por los atributos `style` que pinta el diario. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https://api.trongrid.io https://bsc-dataseed.bnbchain.org https://data-api.binance.vision https://data.binance.vision https://fxabsolute.com; manifest-src 'self'; form-action 'self'"
+      content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* https://klinario-saas.yurislay9.workers.dev https://data-api.binance.vision https://data.binance.vision https://fxabsolute.com; manifest-src 'self'; form-action 'self'"
     />
     <meta name="description" content="Replay manual, diario de operaciones y 100% local para cualquier mercado" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -68,8 +67,8 @@
           <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="2" /><path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-width="2" /></svg>
           <b id="opsBadge" hidden>0</b>
         </button>
-        <button id="btnLicense" class="icon" title="Licencia" aria-label="Licencia" data-i18n-title="head.licencia" data-i18n-aria="head.licencia">
-          <svg viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm0 2a3 3 0 0 1 3 3v3H9V7a3 3 0 0 1 3-3z" fill="currentColor" /></svg>
+        <button id="btnAuth" class="icon" title="Cuenta" aria-label="Cuenta" data-i18n-title="head.cuenta" data-i18n-aria="head.cuenta">
+          <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z" fill="currentColor" /></svg>
         </button>
         <button id="btnImport" class="icon" title="Importar CSV" aria-label="Importar CSV" data-i18n-title="head.importar" data-i18n-aria="head.importar">
           <svg viewBox="0 0 24 24"><path d="M12 3v11m0 0l4-4m-4 4l-4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
@@ -87,7 +86,7 @@
             <div class="hero-copy">
               <span class="hero-eyebrow"><i aria-hidden="true"></i>Klinario Replay</span>
               <h1 data-i18n-html="hero.title">El mercado,<br />en tus manos.</h1>
-              <p data-i18n="hero.lead">Replay profesional, diario y licencia. Todo en tu dispositivo, sin servidores.</p>
+              <p data-i18n="hero.lead">Replay profesional y diario de operaciones. Todo en tu dispositivo.</p>
               <div class="hero-actions">
                 <button id="heroCta" type="button" class="hero-primary" data-action="pick" data-i18n="hero.cargar">Cargar activo</button>
                 <button type="button" class="hero-ghost" data-view="grafico" data-i18n="hero.verGrafico">Ver gráfico</button>
@@ -123,7 +122,7 @@
           </div>
         </section>
         <div id="progress" hidden><span id="progressText" data-i18n="empty.leyendo">Leyendo…</span><div class="bar"><i></i></div></div>
-        <section id="scriptPanel" class="script-panel" data-abierto="false" aria-label="Script">
+        <section id="scriptPanel" class="script-panel" data-abierto="false" aria-label="Script" hidden>
           <header class="script-head">
             <span class="script-kicker"><i aria-hidden="true"></i><span data-i18n="script.kicker">Script</span></span>
             <strong id="scriptEstado" data-i18n="script.sinAplicar">Sin aplicar</strong>
@@ -169,23 +168,6 @@
         </div>
       </section>
 
-      <section id="view-licencia" class="view" hidden>
-        <div class="view-inner lic-view">
-          <h1 data-i18n="lic.title">Licencia</h1>
-          <div class="lic-card">
-            <span class="lic-kicker"><i aria-hidden="true"></i><span data-i18n="lic.kicker">Tu licencia</span></span>
-            <strong id="licViewEstado" data-i18n="lic.comprobando">Comprobando…</strong>
-            <p id="licViewDetalle" data-i18n="lic.lead">Todo local, sin servidores.</p>
-            <button id="btnOpenLicencia" class="primary" data-i18n="lic.gestionar">Gestionar licencia</button>
-          </div>
-          <ul class="lic-list">
-            <li data-i18n="lic.li1">Prueba de 7 días con todas las funciones.</li>
-            <li data-i18n="lic.li2">Pago en USDT por TRC-20 o BEP-20.</li>
-            <li data-i18n="lic.li3">Al vencer, modo lectura: tus datos siguen en el móvil.</li>
-          </ul>
-        </div>
-      </section>
-
       <section id="view-ajustes" class="view" hidden>
         <div class="view-inner">
           <h1 data-i18n="ajustes.title">Ajustes</h1>
@@ -195,6 +177,7 @@
             <select id="selectorIdioma" aria-describedby="idiomaAyuda"></select>
           </label>
           <p id="idiomaAyuda" class="empty-note" data-i18n="ajustes.idiomaAyuda">Se guarda en este dispositivo. No se envía a ningún servidor.</p>
+          <button id="btnOpenReferidos" class="ghost" type="button" data-i18n="card.referidos">Referidos</button>
         </div>
       </section>
     </div>
@@ -207,7 +190,6 @@
       <button type="button" class="bn-item" id="btnMas" data-i18n="nav.mas">Más</button>
     </nav>
     <div id="masMenu" class="mas-menu" hidden>
-      <button type="button" data-action="license" data-i18n="card.licencia">Licencia</button>
       <button type="button" data-view="ajustes" data-i18n="card.ajustes">Ajustes</button>
     </div>
 

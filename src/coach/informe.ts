@@ -55,8 +55,6 @@ export type InformeCoach = {
   seed: number;
   /** Código de referido del informe; no entra en el hash. */
   referido?: string;
-  /** `true` si el `.lic` se emitió con otro motor: no se recalcula a ciegas. */
-  motor_distinto?: boolean;
   hash: string;
 };
 
@@ -70,8 +68,6 @@ export type OpcionesInforme = {
   hallazgos?: readonly HallazgoInforme[];
   /** Código de referido; tampoco entra en el hash. */
   referido?: string;
-  /** Motor firmado en el `.lic`, para compararlo con el de la app. */
-  motorLicencia?: number;
 };
 
 /**
@@ -132,14 +128,10 @@ export function construirInforme(opciones: OpcionesInforme): InformeCoach | null
   };
 
   const referido = opciones.referido?.trim();
-  const motorDistinto =
-    opciones.motorLicencia !== undefined &&
-    opciones.motorLicencia !== analisis.veredicto.version;
   return {
     ...base,
     creado: opciones.creado ?? 0,
     ...(referido ? { referido } : {}),
-    ...(motorDistinto ? { motor_distinto: true } : {}),
     hash: hashCanonico(base),
   };
 }

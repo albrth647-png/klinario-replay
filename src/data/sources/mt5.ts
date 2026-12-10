@@ -14,6 +14,7 @@
 import type { MarketDataSource, BarRequest, Bar, SourceCapabilities, LicenseInfo } from './types';
 import type { InstrumentSpec } from '../instruments';
 import { inferInstrument, normalizeSpec } from '../instruments';
+import { secureStorage } from '../../platform';
 
 export type Mt5BridgeConfig = {
   /** URL del puente MT5 local (ej. http://localhost:8080). */
@@ -49,30 +50,41 @@ export function canonicalSymbol(raw: string): string {
 }
 
 const CONFIG_KEY = 'klinario_mt5_config';
+const CLAVE_LOGIN = 'mt5:login';
+const CLAVE_PASSWORD = 'mt5:password';
 
 export class Mt5DataSource implements MarketDataSource {
   id = 'mt5' as const;
   label = 'MT5 (datos del propio broker)';
 
-  private config: Mt5BridgeConfig | null = null;
+  private config: Omit<Mt5BridgeConfig, 'login' | 'password'> | null = null;
+  private credenciales: { login: string; password: string } | null = null;
+  private carga: Promise<void> | null = null;
 
   constructor(config?: Mt5BridgeConfig) {
-    this.config = config ?? this.loadConfig();
+    if (config) {
+      // Config inyectada (tests): se adopta tal cual, sin persistir.
+      this.config = { bridgeUrl: config.bridgeUrl, server: config.server };
+      this.credenciales = { login: config.login, password: config.password };
+      this.carga = Promise.resolve();
+    } else {
+      this.config = this.loadConfigPublica();
+    }
   }
 
-  /** Carga la configuración desde localStorage. */
-  private loadConfig(): Mt5BridgeConfig | null {
+  /** Parte no sensible (bridgeUrl, server): síncrona, sigue en localStorage. */
+  private loadConfigPublica(): Omit<Mt5BridgeConfig, 'login' | 'password'> | null {
     try {
       const raw = localStorage.getItem(CONFIG_KEY);
       if (!raw) return null;
-      return JSON.parse(raw) as Mt5BridgeConfig;
+      const vieja = JSON.parse(raw) as Mt5BridgeConfig;
+      return { bridgeUrl: vieja.bridgeUrl, server: vieja.server };
     } catch {
       return null;
     }
   }
 
-  /** Guarda la configuración en localStorage. */
-  private saveConfig(): void {
+  private guardarConfigPublica(): void {
     if (this.config) {
       localStorage.setItem(CONFIG_KEY, JSON.stringify(this.config));
     } else {
@@ -80,16 +92,77 @@ export class Mt5DataSource implements MarketDataSource {
     }
   }
 
-  /** Configura el puente MT5. */
-  setConfig(config: Mt5BridgeConfig): void {
-    this.config = config;
-    this.saveConfig();
+  /**
+   * Hidrata login/password desde secureStorage (una vez, memoizado).
+   * Si solo existe la config vieja de localStorage (con la clave en claro),
+   * la migra a secureStorage y borra la vieja. S5-1.
+   */
+  private asegurarCredenciales(): Promise<void> {
+    if (!this.carga) {
+      this.carga = (async () => {
+        try {
+          const [login, password] = await Promise.all([
+            secureStorage.leer(CLAVE_LOGIN),
+            secureStorage.leer(CLAVE_PASSWORD),
+          ]);
+          if (login !== null || password !== null) {
+            this.credenciales = { login: login ?? '', password: password ?? '' };
+            return;
+          }
+          // Migración única desde la clave vieja en claro.
+          const raw = localStorage.getItem(CONFIG_KEY);
+          if (raw) {
+            const vieja = JSON.parse(raw) as Mt5BridgeConfig;
+            if (typeof vieja.login === 'string' && typeof vieja.password === 'string') {
+              this.config = { bridgeUrl: vieja.bridgeUrl, server: vieja.server };
+              this.credenciales = { login: vieja.login, password: vieja.password };
+              await Promise.all([
+                secureStorage.guardar(CLAVE_LOGIN, vieja.login),
+                secureStorage.guardar(CLAVE_PASSWORD, vieja.password),
+              ]);
+              // S5-1: la clave vieja en claro desaparece; lo público ya vive
+              // en memoria y se reescribe sin credenciales al próximo setConfig.
+              localStorage.removeItem(CONFIG_KEY);
+            }
+          }
+        } catch {
+          /* sin secureStorage usable: queda sin credenciales */
+        }
+      })();
+    }
+    return this.carga;
   }
 
-  /** Limpia la configuración. */
-  clearConfig(): void {
+  /** Configura el puente MT5. Las credenciales van a secureStorage (S5-1). */
+  async setConfig(config: Mt5BridgeConfig): Promise<void> {
+    // S5-1: si la URL del puente cambia respecto a la guardada junto a las
+    // credenciales, avisar una vez en consola — el siguiente connect enviará
+    // la contraseña a ese host.
+    if (this.config && this.config.bridgeUrl !== config.bridgeUrl) {
+      console.warn(
+        `[mt5] La URL del puente cambió (${this.config.bridgeUrl} → ${config.bridgeUrl}); las credenciales guardadas se enviarán al nuevo host al conectar.`,
+      );
+    }
+    this.config = { bridgeUrl: config.bridgeUrl, server: config.server };
+    this.credenciales = { login: config.login, password: config.password };
+    this.carga = Promise.resolve();
+    this.guardarConfigPublica();
+    await Promise.all([
+      secureStorage.guardar(CLAVE_LOGIN, config.login),
+      secureStorage.guardar(CLAVE_PASSWORD, config.password),
+    ]);
+  }
+
+  /** Limpia la configuración, incluidas las credenciales seguras. */
+  async clearConfig(): Promise<void> {
     this.config = null;
-    this.saveConfig();
+    this.credenciales = null;
+    this.carga = Promise.resolve();
+    this.guardarConfigPublica();
+    await Promise.all([
+      secureStorage.borrar(CLAVE_LOGIN),
+      secureStorage.borrar(CLAVE_PASSWORD),
+    ]);
   }
 
   /** Devuelve true si hay configuración de puente. */
@@ -97,9 +170,24 @@ export class Mt5DataSource implements MarketDataSource {
     return this.config !== null;
   }
 
-  /** Devuelve la configuración actual. */
-  getConfig(): Mt5BridgeConfig | null {
+  /**
+   * Configuración pública SIN credenciales: bridgeUrl/server para rellenar
+   * el formulario. El password guardado ya no se vuelca al DOM (S5-1).
+   */
+  getConfig(): Omit<Mt5BridgeConfig, 'login' | 'password'> | null {
     return this.config;
+  }
+
+  /** Configuración completa tras hidratar credenciales (uso interno/tests). */
+  async configCompleta(): Promise<Mt5BridgeConfig | null> {
+    await this.asegurarCredenciales();
+    if (!this.config) return null;
+    return {
+      bridgeUrl: this.config.bridgeUrl,
+      server: this.config.server,
+      login: this.credenciales?.login ?? '',
+      password: this.credenciales?.password ?? '',
+    };
   }
 
   /** URL base del puente. */
@@ -133,6 +221,7 @@ export class Mt5DataSource implements MarketDataSource {
 
   /** Conecta al broker MT5 a través del puente. */
   async connect(): Promise<{ ok: boolean; account?: any; error?: string }> {
+    await this.asegurarCredenciales();
     if (!this.config) {
       return { ok: false, error: 'No hay configuración. Configure el puente primero.' };
     }
@@ -142,8 +231,8 @@ export class Mt5DataSource implements MarketDataSource {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           serverName: this.config.server,
-          login: this.config.login,
-          password: this.config.password,
+          login: this.credenciales?.login ?? '',
+          password: this.credenciales?.password ?? '',
         }),
       });
       const data = await res.json();

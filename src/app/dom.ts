@@ -17,7 +17,7 @@ export type Nodos = {
   file: HTMLInputElement;
   pick: HTMLButtonElement;
   importBtn: HTMLButtonElement;
-  licenseBtn: HTMLButtonElement;
+  authBtn: HTMLButtonElement;
   replay: HTMLButtonElement;
   ops: HTMLButtonElement;
   opsBadge: HTMLElement;
@@ -71,7 +71,7 @@ export type Nodos = {
   btnMas: HTMLButtonElement;
   btnOpenDiario: HTMLButtonElement;
   btnOpenBiblioteca: HTMLButtonElement;
-  btnOpenLicencia: HTMLButtonElement;
+  btnOpenReferidos: HTMLButtonElement;
   cmdk: HTMLElement;
   cmdkInput: HTMLInputElement;
   cmdkList: HTMLElement;
@@ -97,7 +97,7 @@ export function crearNodos(doc: DocLike = document): Nodos {
     file: id<HTMLInputElement>('file'),
     pick: id<HTMLButtonElement>('btnPick'),
     importBtn: id<HTMLButtonElement>('btnImport'),
-    licenseBtn: id<HTMLButtonElement>('btnLicense'),
+    authBtn: id<HTMLButtonElement>('btnAuth'),
     replay: id<HTMLButtonElement>('btnReplay'),
     ops: id<HTMLButtonElement>('btnOps'),
     opsBadge: id('opsBadge'),
@@ -151,7 +151,7 @@ export function crearNodos(doc: DocLike = document): Nodos {
     btnMas: id<HTMLButtonElement>('btnMas'),
     btnOpenDiario: id<HTMLButtonElement>('btnOpenDiario'),
     btnOpenBiblioteca: id<HTMLButtonElement>('btnOpenBiblioteca'),
-    btnOpenLicencia: id<HTMLButtonElement>('btnOpenLicencia'),
+    btnOpenReferidos: id<HTMLButtonElement>('btnOpenReferidos'),
     cmdk: id('cmdk'),
     cmdkInput: id<HTMLInputElement>('cmdkInput'),
     cmdkList: id('cmdkList'),

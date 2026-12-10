@@ -70,8 +70,10 @@ describe('textoAviso', () => {
     expect(texto).not.toMatch(/0x[0-9a-f]{40}/i);
   });
 
-  test('lic y soporte explican el problema sin inventar datos', () => {
-    expect(textoAviso('lic', { codigo: 'KL-00000A-0' })).toContain('archivo .lic');
+  test('no-entra y soporte explican el problema sin inventar datos', () => {
+    const entrada = textoAviso('no-entra', { codigo: 'KL-00000A-0' });
+    expect(entrada).toContain('no puedo entrar');
+    expect(entrada).not.toContain('.lic');
     expect(textoAviso('soporte', { detalle: 'no abre el gráfico' })).toContain(
       'Detalle: no abre el gráfico',
     );

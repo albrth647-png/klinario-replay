@@ -9,7 +9,7 @@
 import type { FillEvent, TradingPosition } from '@tradecanvas/chart';
 
 import { porId } from '../../app/dom';
-import type { Dep, JournalApi } from '../../app/ports';
+import type { Dep, Intencion, JournalApi } from '../../app/ports';
 import type { TradeRecord } from '../../data/db';
 import {
   applyCosts,
@@ -185,9 +185,16 @@ type OpenPosition = {
   openedAt: number;
   mfe: number;
   mae: number;
+  /** Intención escrita en el ticket al abrir (Paso 5); sale al cerrar. */
+  setup?: string;
+  invalidacion?: string;
+  nota?: string;
 };
 
 export function crearDiario(ctx: Dep): JournalApi {
+  // T4-6: el coach lee la hora de un único sitio inyectable; sin inyección
+  // es el reloj real (comportamiento idéntico al anterior).
+  const ahora = (): number => ctx().ahora?.() ?? Date.now();
   let ficha: InstrumentSpec | null = null;
   let capital = 1_000;
   let accountCurrency = 'USD';
@@ -196,7 +203,32 @@ export function crearDiario(ctx: Dep): JournalApi {
   const openPositions = new Map<string, OpenPosition>();
   /** Ids ya anotados, para no duplicar si llega un segundo fill del mismo cierre. */
   const loggedPositions = new Set<string>();
+  /**
+   * Paso 5: intenciones del ticket esperando su apertura, en orden de envío.
+   * El papel no conserva `clientOrderId` ni `meta` en la orden creada (verificado
+   * en `take()` de 3.13.0), así que sin correlación por id la intención se
+   * consume FIFO en el primer fill de apertura. Tope 50: una orden rechazada
+   * o nunca ejecutada no puede acumular basura (descarta las más viejas).
+   */
+  const intencionesPendientes: Intencion[] = [];
+  function anotarIntencion(intencion: Intencion): void {
+    const limpia: Intencion = {
+      ...(intencion.setup?.trim() ? { setup: intencion.setup.trim() } : {}),
+      ...(intencion.invalidacion?.trim() ? { invalidacion: intencion.invalidacion.trim() } : {}),
+      ...(intencion.nota?.trim() ? { nota: intencion.nota.trim() } : {}),
+    };
+    // Sin ningún campo con texto no hay nada que anotar.
+    if (!limpia.setup && !limpia.invalidacion && !limpia.nota) return;
+    intencionesPendientes.push(limpia);
+    if (intencionesPendientes.length > 50) intencionesPendientes.shift();
+  }
   let lastJournalPaint = 0;
+  /**
+   * R7-2: ultimo lote leido de IndexedDB para el repintado del replay
+   * (cada 400 ms). render()/refreshBadge() siempre leen fresco y refrescan
+   * la cache; solo addTrade/clearTrades la invalidan.
+   */
+  let cacheTrades: TradeRecord[] | null = null;
   let ultimoResumenCoach: ResumenPanel | null = null;
   let ultimoAnalisisCoach: AnalisisDibujos | null = null;
   let ultimasBarsCoach: Bar[] = [];
@@ -224,9 +256,10 @@ export function crearDiario(ctx: Dep): JournalApi {
     return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : undefined;
   }
 
-  async function render(): Promise<void> {
+  async function render(tradesEnMemoria?: TradeRecord[]): Promise<void> {
     const { dom, chart, store } = ctx();
-    const trades = await store.listTrades();
+    const trades = tradesEnMemoria ?? (await store.listTrades());
+    if (!tradesEnMemoria) cacheTrades = trades;
     renderDiario(dom, {
       trades,
       capital,
@@ -248,12 +281,16 @@ export function crearDiario(ctx: Dep): JournalApi {
     const now = performance.now();
     if (now - lastJournalPaint < 400) return;
     lastJournalPaint = now;
-    void render();
+    // R7-2: el resumen del diario durante el replay se pinta desde el lote en
+    // memoria; sin cache todavia se hace una lectura (y queda cacheada).
+    if (cacheTrades) void render(cacheTrades);
+    else void render();
   }
 
   async function refreshBadge(): Promise<void> {
     const { dom, store } = ctx();
     const trades = await store.listTrades();
+    cacheTrades = trades;
     dom.opsBadge.textContent = String(trades.length);
     dom.opsBadge.hidden = trades.length === 0;
   }
@@ -271,9 +308,12 @@ export function crearDiario(ctx: Dep): JournalApi {
       : event.reason === 'close' ||
         event.reason === 'stopLoss' ||
         event.reason === 'takeProfit' ||
-        event.reason === 'reverse';
+        event.reason === 'reverse' ||
+        // 3.x: el stop-out del papel cierra la posición como liquidación.
+        event.reason === 'liquidation';
 
     if (!closing) {
+      const intencion = intencionesPendientes.shift();
       openPositions.set(key, {
         id: key,
         entry: event.price,
@@ -282,6 +322,9 @@ export function crearDiario(ctx: Dep): JournalApi {
         openedAt: event.time,
         mfe: 0,
         mae: 0,
+        ...(intencion?.setup ? { setup: intencion.setup } : {}),
+        ...(intencion?.invalidacion ? { invalidacion: intencion.invalidacion } : {}),
+        ...(intencion?.nota ? { nota: intencion.nota } : {}),
       });
       if (dom.sheet.open) await render();
       return;
@@ -352,12 +395,17 @@ export function crearDiario(ctx: Dep): JournalApi {
       mae: position.mae,
       currency: spec?.currency,
       fxRate: tipoCambio(spec?.currency),
+      ...(position.setup ? { setup: position.setup } : {}),
+      ...(position.invalidacion ? { invalidacion: position.invalidacion } : {}),
+      ...(position.nota ? { nota: position.nota } : {}),
       openedAt: position.openedAt,
       closedAt: event.time,
       reason: event.reason ?? 'close',
     };
     try {
       await store.addTrade(trade);
+      // R7-2: el lote en memoria ya no refleja el diario.
+      cacheTrades = null;
     } catch (error) {
       // Sin la escritura la operación se perdería en silencio. No se marca como
       // anotada y la posición sigue viva: un segundo fill del mismo cierre puede
@@ -373,7 +421,7 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   async function renderCoach(lote?: readonly TradeRecord[]): Promise<void> {
-    const { license, store, estado, chart } = ctx();
+    const { entitlement, store, estado, chart } = ctx();
     const panel = porId('coachPanel');
     const estadoEl = porId('coachEstado');
     const insightEl = porId('coachInsight');
@@ -382,7 +430,7 @@ export function crearDiario(ctx: Dep): JournalApi {
     const exportBtn = porId<HTMLButtonElement>('coachExportar');
     if (!panel || !estadoEl || !insightEl || !accionEl) return;
 
-    if (!license.permisos().coachVisible) {
+    if (!entitlement.permisos().coachVisible) {
       panel.hidden = true;
       return;
     }
@@ -555,9 +603,9 @@ export function crearDiario(ctx: Dep): JournalApi {
         await store.getMeta<unknown>(claveEstado),
         symbol,
       );
-      const ahora = Date.now();
+      const ahoraMs = ahora();
 
-      if (!estadoModulo.puedeEvaluar(estado, ahora)) {
+      if (!estadoModulo.puedeEvaluar(estado, ahoraMs)) {
         // Bloqueado: se lee para no perder el bloqueo, pero no se evalúa ni se
         // resetea el contador; un análisis leído no es un análisis con éxito.
         ultimoEstadoCoach = estado;
@@ -570,8 +618,8 @@ export function crearDiario(ctx: Dep): JournalApi {
 
       const hash = estadoModulo.hashResumen(resumen);
       ultimoAnalisisNuevoCoach = estadoModulo.esAnalisisNuevo(estado, hash);
-      const foco = estadoModulo.elegirFoco(resumen, estado, ahora);
-      const registro = estadoModulo.registrarAnalisis(estado, hash, foco, ahora);
+      const foco = estadoModulo.elegirFoco(resumen, estado, ahoraMs);
+      const registro = estadoModulo.registrarAnalisis(estado, hash, foco, ahoraMs);
       const final = estadoModulo.registrarExito(registro.estado);
       if (registro.cambio || final !== registro.estado) {
         await store.setMeta(claveEstado, final);
@@ -608,7 +656,7 @@ export function crearDiario(ctx: Dep): JournalApi {
           actual = estadoModulo.crearEstadoInicial(symbol);
         }
       }
-      const siguiente = estadoModulo.registrarFallo(actual, Date.now());
+      const siguiente = estadoModulo.registrarFallo(actual, ahora());
       ultimoEstadoCoach = siguiente;
       try {
         await ctx().store.setMeta(claveEstado, siguiente);
@@ -629,11 +677,11 @@ export function crearDiario(ctx: Dep): JournalApi {
     estado: CoachEstado,
     modulo: Pick<typeof import('../../coach/estado'), 'estaOculto' | 'claveVariante'>,
   ): void {
-    const ahora = Date.now();
+    const ahoraMs = ahora();
     const visibles = (lista: Hallazgo[]): Hallazgo[] =>
       lista.filter(
         (hallazgo) =>
-          !modulo.estaOculto(estado, modulo.claveVariante(estado.symbol, hallazgo), ahora),
+          !modulo.estaOculto(estado, modulo.claveVariante(estado.symbol, hallazgo), ahoraMs),
       );
     hallazgosVisiblesCoach = visibles(resumen.hallazgos);
     otrosVisiblesCoach = visibles(resumen.otros);
@@ -806,8 +854,8 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   async function exportar(): Promise<void> {
-    const { license, store } = ctx();
-    if (!license.permisos().exportar) {
+    const { entitlement, store } = ctx();
+    if (!entitlement.permisos().exportar) {
       ctx().shell.toast(t('lectura.exportar'));
       return;
     }
@@ -822,7 +870,7 @@ export function crearDiario(ctx: Dep): JournalApi {
 
   /** C5: guarda el informe y lo exporta como PNG + vista imprimible (PDF). */
   async function exportarCoach(): Promise<void> {
-    const { chart, license, shell, store } = ctx();
+    const { chart, entitlement, shell, store } = ctx();
     const resumen = ultimoResumenCoach;
     const analisis = ultimoAnalisisCoach;
     const veredicto = resumen?.veredicto;
@@ -836,7 +884,7 @@ export function crearDiario(ctx: Dep): JournalApi {
       import('../../coach/exportar'),
     ]);
     const creado = Math.floor(Date.now() / 1000);
-    const derecho = license.derecho();
+    const derecho = entitlement.derecho();
     const informe = construirInforme({
       analisis,
       bars: ultimasBarsCoach,
@@ -844,7 +892,6 @@ export function crearDiario(ctx: Dep): JournalApi {
       temporalidad: ultimaTemporalidadCoach,
       creado,
       referido: derecho?.codigoPropio,
-      motorLicencia: derecho?.motor,
       // El informe visible lleva los tres seleccionados; "otros" queda en el panel.
       hallazgos: resumen.hallazgos,
     });
@@ -930,16 +977,30 @@ export function crearDiario(ctx: Dep): JournalApi {
     const { bus, store } = ctx();
     if (!window.confirm('¿Borrar todo el diario de operaciones?')) return;
     await store.clearTrades();
+    cacheTrades = null;
     await refreshBadge();
     await render();
     bus.emit('journal:changed', { total: 0 });
   }
 
+  /**
+   * Única vía de fijación del capital (chips del diario y campo del ticket
+   * del dock convergen aquí). Persiste, repinta y emite `capital:changed`
+   * para que el papel y el ticket se enteren en caliente.
+   */
+  async function fijarCapital(nuevo: number): Promise<void> {
+    if (!Number.isFinite(nuevo) || !(nuevo > 0)) return;
+    capital = nuevo;
+    await ctx().store.setMeta('capital', capital);
+    ctx().bus.emit('capital:changed', { capital });
+    void render();
+  }
+
   function montar(): void {
-    const { dom, bus, license } = ctx();
+    const { dom, bus, entitlement } = ctx();
     // El diario repinta su propia puerta cuando cambia el derecho.
-    bus.on('license:changed', () => {
-      dom.exportBtn.disabled = !license.permisos().exportar;
+    bus.on('entitlement:changed', () => {
+      dom.exportBtn.disabled = !entitlement.permisos().exportar;
       void renderCoach();
     });
     // El coach arranca con la gráfica: se recalcula al cargar o borrar la serie,
@@ -953,8 +1014,8 @@ export function crearDiario(ctx: Dep): JournalApi {
     dom.capitalChips.addEventListener('click', (event) => {
       const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-capital]');
       if (!btn) return;
-      capital = Number(btn.dataset.capital) || capital;
-      void ctx().store.setMeta('capital', capital).then(() => render());
+      const valor = Number(btn.dataset.capital) || capital;
+      void fijarCapital(valor);
     });
     dom.sheetClose.addEventListener('click', () => dom.sheet.close());
     dom.tradeList.addEventListener('change', onPortfolioChange);
@@ -981,7 +1042,7 @@ export function crearDiario(ctx: Dep): JournalApi {
     const claveEstado = estadoModulo.claveEstadoCoach(symbol);
     const guardado = await store.getMeta<unknown>(claveEstado);
     const estado = estadoModulo.normalizarEstado(guardado, symbol);
-    const nuevo = estadoModulo.aplicarFeedback(estado, feedback, Date.now());
+    const nuevo = estadoModulo.aplicarFeedback(estado, feedback, ahora());
     try {
       await store.setMeta(claveEstado, nuevo);
     } catch (error) {
@@ -1028,6 +1089,7 @@ export function crearDiario(ctx: Dep): JournalApi {
     renderLimitado,
     refreshBadge,
     registrarFill,
+    anotarIntencion,
     renderCoach,
     ficha: () => ficha,
     usarFicha: cambiarFicha,
@@ -1036,6 +1098,7 @@ export function crearDiario(ctx: Dep): JournalApi {
     exportar,
     borrar,
     capital: () => capital,
+    fijarCapital,
     hidratar,
   };
 }

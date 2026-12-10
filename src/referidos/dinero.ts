@@ -9,8 +9,8 @@
  * redondeo es al alza, así que el referidor nunca recibe menos del 20 %.
  */
 
-import { PLANES } from '../pago/plans.ts';
-import type { PlanId } from '../pago/types.ts';
+import { PLANES } from '../shared/pago/plans.ts';
+import type { PlanId } from '../shared/pago/types.ts';
 
 export const PORCENTAJE_COMISION = 20;
 

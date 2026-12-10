@@ -188,6 +188,7 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     precioMarca: vi.fn(() => 0),
     indiceDesde: vi.fn(() => 0),
     replayDesdeVisible: vi.fn(),
+    cuenta: vi.fn(() => null),
     conectarCaptura: vi.fn(async () => undefined),
     desconectarCaptura: vi.fn(),
     actualizarSubtitulo: vi.fn(),
@@ -199,6 +200,7 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     renderLimitado: vi.fn(),
     refreshBadge: vi.fn(async () => undefined),
     registrarFill: vi.fn(async () => undefined),
+    anotarIntencion: vi.fn(() => undefined),
     renderCoach: vi.fn(async () => undefined),
     ficha: vi.fn(() => null),
     usarFicha: vi.fn(),
@@ -207,6 +209,7 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     exportar: vi.fn(async () => undefined),
     borrar: vi.fn(async () => undefined),
     capital: vi.fn(() => 1_000),
+    fijarCapital: vi.fn(async () => undefined),
     hidratar: vi.fn(async () => undefined),
   };
   const library = {
@@ -222,22 +225,38 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     abrirDescarga: vi.fn(),
     abrirMt5: vi.fn(),
   };
-  const license = {
+  const entitlement = {
     montar: vi.fn(),
     permisos: vi.fn(() => ({
       replay: false,
       descargar: false,
       exportar: false,
       coachVisible: false,
+      lectura: true,
     })),
     derecho: vi.fn(() => null),
     estado: vi.fn(async () => ({ estado: 'lectura' })),
     refrescar: vi.fn(async () => undefined),
-    abrir: vi.fn(async () => null),
-    renderVista: vi.fn(async () => undefined),
+  };
+  const referidos = {
+    montar: vi.fn(),
+    abrir: vi.fn(),
   };
 
-  return { dom: nodos, store, bus, estado, shell, chart, journal, library, sources, license, ...extra } as AppCtx;
+  return {
+    dom: nodos,
+    store,
+    bus,
+    estado,
+    shell,
+    chart,
+    journal,
+    library,
+    sources,
+    entitlement,
+    referidos,
+    ...extra,
+  } as AppCtx;
 }
 
 export type DocumentoFalso = Document & {

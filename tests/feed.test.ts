@@ -135,4 +135,19 @@ describe('createHistoryLoader', () => {
     expect(await new DataFeed(fuente).createHistoryLoader('EURUSD', { timeframe: () => '1m' })(T0, 0)).toEqual([]);
     expect(fuente.calls).toHaveLength(0);
   });
+
+  test('en 1M pide historia de un mes por vela, no un día (D6-3)', async () => {
+    const fuente = new FuenteStub(50_000, T0 - 90 * 24 * 60 * MIN);
+    const feed = new DataFeed(fuente);
+    const loader = feed.createHistoryLoader('EURUSD', { timeframe: () => '1M' });
+    const velas = await loader(T0, 3);
+    // Antes del arreglo minutosDe('1M') caía a 1440 minutos (1 día) y solo
+    // llegaba ~1/30 de la historia: con 3 meses pedidos deben pedirse del
+    // orden de tres meses de M1 (~130.000), nunca 3×1440.
+    const pedidas = fuente.calls.reduce((suma, c) => suma + c.limit, 0);
+    expect(pedidas).toBeGreaterThan(60_000);
+    for (const v of velas) {
+      expect(new Date(v.time).getUTCDate()).toBe(1);
+    }
+  });
 });
