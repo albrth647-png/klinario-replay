@@ -188,6 +188,7 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     precioMarca: vi.fn(() => 0),
     indiceDesde: vi.fn(() => 0),
     replayDesdeVisible: vi.fn(),
+    cuenta: vi.fn(() => null),
     conectarCaptura: vi.fn(async () => undefined),
     desconectarCaptura: vi.fn(),
     actualizarSubtitulo: vi.fn(),
@@ -199,6 +200,7 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     renderLimitado: vi.fn(),
     refreshBadge: vi.fn(async () => undefined),
     registrarFill: vi.fn(async () => undefined),
+    anotarIntencion: vi.fn(() => undefined),
     renderCoach: vi.fn(async () => undefined),
     ficha: vi.fn(() => null),
     usarFicha: vi.fn(),
@@ -207,6 +209,7 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     exportar: vi.fn(async () => undefined),
     borrar: vi.fn(async () => undefined),
     capital: vi.fn(() => 1_000),
+    fijarCapital: vi.fn(async () => undefined),
     hidratar: vi.fn(async () => undefined),
   };
   const library = {

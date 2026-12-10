@@ -8,10 +8,12 @@
 
 import { PaperExecutionAdapter } from '@tradecanvas/chart';
 import type {
+  AccountSummary,
   FillEvent,
   OHLCBar,
   SymbolInfo,
   TimeFrame,
+  TradingConfig,
   TradingPosition,
 } from '@tradecanvas/chart';
 import {
@@ -31,10 +33,10 @@ import type { Captura } from '../../coach/captura';
 import * as store from '../../data/db';
 import { toBars } from '../../data/csv';
 import { DataFeed, getCatalog, IndexedDbM1Store } from '../../data/sources';
-import { inferInstrument } from '../../data/instruments';
+import { inferInstrument, type AssetClass } from '../../data/instruments';
 import { CHART_CODIGO, type Idioma } from '../../i18n/claves.ts';
-import { fechaCorta, idioma, num, t, tn } from '../../i18n/t.ts';
-import { ALL_TIMEFRAMES, TF_MINUTES, tfLabel } from '../../shared/timeframe';
+import { fechaCorta, idioma, locale, num, t, tn } from '../../i18n/t.ts';
+import { ALL_TIMEFRAMES, LEVERAGE_PAPEL, TF_MINUTES, tfLabel } from '../../shared/timeframe';
 import { instalarPips as instalarPipsMod } from './pips';
 import { conectarCaptura as conectarCapturaMod, desconectarCaptura as desconectarCapturaMod } from './captura';
 
@@ -61,6 +63,95 @@ const LOCALES_GRAFICO: Record<Idioma, typeof locEs> = {
   fr: locFr,
 };
 
+/** Clase de activo de la ficha -> `type` que la libreria del grafico conoce (B4). */
+function tipoDeActivo(clase: AssetClass): string {
+  switch (clase) {
+    case 'forex':
+      return 'forex';
+    case 'crypto':
+      return 'crypto';
+    case 'stock':
+      return 'stock';
+    case 'future':
+      return 'futures';
+    case 'index':
+      return 'index';
+    case 'commodity':
+      return 'commodity';
+    case 'synthetic':
+      return 'synthetic';
+    default:
+      return 'generic';
+  }
+}
+
+/** Decimales de visualizacion del precio desde el tickSize de la ficha (B4). */
+function precisionDePrecio(tickSize: number): number {
+  if (!Number.isFinite(tickSize) || tickSize <= 0) return 2;
+  // 0.0001 -> 4, 0.01 -> 2, 0.25 -> 2, 0.1 -> 1; con topes de seguridad.
+  const decimales = Math.max(0, Math.round(-Math.log10(tickSize)));
+  return Math.min(8, decimales);
+}
+
+/**
+ * Contrato minimo que la libreria pasa a `positionLabel`.
+ *
+ * `PositionLabelContext` no se reexporta desde `@tradecanvas/chart` en
+ * 2.17.1, asi que se declara local con solo los campos usados. Si la
+ * libreria cambia el contrato, `TradingConfig['positionLabel']` lo delata
+ * en el typecheck al asignar esta funcion.
+ */
+type ContextoEtiquetaPosicion = {
+  side: 'buy' | 'sell';
+  openQuantity: number;
+  pnl: number;
+  pnlPct: number;
+};
+
+/**
+ * Paso 1: etiqueta nativa de posicion en el grafico.
+ *
+ * El contexto `{pnl}` de la libreria es diferencia de precio x cantidad, sin
+ * multiplicador ni conversion de divisa: coincide con el diario solo en
+ * futuros/acciones con `multiplier = 1` y divisa de cuenta = divisa del
+ * activo. En forex el valor de etiqueta y el del diario difieren a proposito
+ * (el diario es la cuenta; la etiqueta es lectura rapida del grafico).
+ */
+function etiquetaPosicion(ctx: ContextoEtiquetaPosicion): string {
+  const lado = ctx.side === 'buy' ? t('trade.comprar') : t('trade.vender');
+  const pnl = new Intl.NumberFormat(locale(), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    signDisplay: 'exceptZero',
+  }).format(ctx.pnl);
+  const pct = new Intl.NumberFormat(locale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    signDisplay: 'exceptZero',
+  }).format(ctx.pnlPct);
+  return `${lado} ${ctx.openQuantity} | ${pnl} (${pct}%)`;
+}
+
+/** Config nativa explicita del grafico (Paso 1). Pura: testeable sin widget. */
+export function configTradingNativa(precision: number): Partial<TradingConfig> {
+  return {
+    pricePrecision: precision,
+    positionLabel: etiquetaPosicion,
+    // Botones escritos a proposito: si upstream cambia sus defaults, el
+    // comportamiento del simulador no cambia en silencio.
+    lineButtons: {
+      cancel: true,
+      close: true,
+      reverse: true,
+      removeStops: true,
+      trailStop: true,
+      addStops: true,
+    },
+    // Flechas de ejecucion donde se llenaron las ordenes.
+    fillMarks: true,
+  };
+}
+
 export function crearChart(ctx: Dep): ChartApi {
   let widget: ChartWidget | null = null;
   let paper: PaperExecutionAdapter | null = null;
@@ -69,6 +160,11 @@ export function crearChart(ctx: Dep): ChartApi {
   let visibleFrom = 0;
   let markPrice = 0;
   const capturaState = { capturaDibujos: null as Captura | null, capturaChart: null as unknown };
+  // B5: token de generación de la carga. Cada cargar() y cada desmontar() lo
+  // avanzan; lo que un await devuelva de una generación vieja se descarta.
+  let generacion = 0;
+  /** Capital con el que nació el papel vivo: base para aplicar el delta en caliente. */
+  let capitalPapel = 0;
   let barraPips: { remove(): void } | null = null;
   let etiquetasPips: { refresh(): void; remove(): void } | null = null;
   /** El chart se rehizo sin pips al caer el derecho: hay que rehacerlo al volver. */
@@ -102,8 +198,10 @@ export function crearChart(ctx: Dep): ChartApi {
     const info: SymbolInfo = {
       symbol: record.symbol,
       description: record.symbol,
-      type: 'forex',
-      pricePrecision: 2,
+      // B4: tipo y precision derivados de la ficha (antes fijos: 'forex'/2
+      // para todo, incluida cripto o futuros).
+      type: tipoDeActivo(spec.assetClass),
+      pricePrecision: precisionDePrecio(spec.tickSize),
       currency: spec.currency || 'USD',
       timeZone: spec.timezone,
       sessions: spec.sessions as SymbolInfo['sessions'],
@@ -171,10 +269,11 @@ export function crearChart(ctx: Dep): ChartApi {
     // `formatearUnidad()` con el coach. El módulo se carga solo con derecho.
     if (entitlement.permisos().coachVisible && widget) {
       const actual = widget;
+      const gen = generacion;
       const sigueVivo = (): boolean =>
         widget === actual && ctx().entitlement.permisos().coachVisible && !barraPips && !etiquetasPips;
       const resultado = await instalarPipsMod(actual, spec, (n) => tn('coach.velasUno', 'coach.velas', n), t('coach.reglaPips'), sigueVivo);
-      if (resultado) {
+      if (resultado && generacion === gen) {
         barraPips = resultado.barra;
         etiquetasPips = resultado.etiquetas;
       }
@@ -220,9 +319,32 @@ export function crearChart(ctx: Dep): ChartApi {
 
     markPrice = last.close;
     bus.emit('precio:changed', { precio: markPrice });
-    paper = new PaperExecutionAdapter({ markPrice: last.close });
+
+    // Paso 1: precision de la ficha en las etiquetas de trading, texto de
+    // posicion localizado con P&L/%, botones sobre las lineas y flechas de
+    // ejecucion. Se fija antes de conectar la ejecucion para que el primer
+    // pintado ya nazca con esta config.
+    widget.getChart().setTradingConfig(configTradingNativa(info.pricePrecision ?? 2));
+
+    // Paso 3: cuenta simulada con saldo. Balance = capital del diario,
+    // apalancamiento de bróker forex (LEVERAGE_PAPEL compartido con el
+    // ticket) y multiplicador de la ficha. Sin comisión en el papel: los
+    // costes se aplican una sola vez al cerrar, en el diario (decisión
+    // Paso 2). Sin stop-out en este paso.
+    capitalPapel = journal.capital();
+    paper = new PaperExecutionAdapter({
+      markPrice: last.close,
+      balance: capitalPapel,
+      leverage: LEVERAGE_PAPEL,
+      multiplier: spec.multiplier,
+    });
     widget.getChart().connectExecution(paper, { brackets: 'place' });
     paper.setMarkPrice(last.close, last.time);
+    // La libreria solo alimenta el precio actual del manager en replay o
+    // stream (`followLivePrice`); con datos cargados estaticos quedaria en
+    // `null` y la etiqueta de posicion saldria sin P&L («Long»). Se fija el
+    // cierre de la ultima vela: es el mismo precio que marca el papel.
+    widget.getChart().setCurrentPrice(last.close);
 
     paper.on<FillEvent>('fill', (event) => {
       void journal.registrarFill(event.data).catch(() => undefined);
@@ -231,6 +353,28 @@ export function crearChart(ctx: Dep): ChartApi {
       journal.sincronizarPosiciones(event.data);
       if (dom.sheet.open) void journal.render();
     });
+    paper.on<AccountSummary>('account', (event) => {
+      bus.emit('cuenta:changed', { cuenta: event.data });
+    });
+    bus.emit('cuenta:changed', { cuenta: paper.getAccount() });
+    // Fuente única de capital: si el usuario cambia el capital en el
+    // diario o en el ticket del dock, el saldo del papel se ajusta en
+    // caliente por la diferencia. La librería 3.13.0 no expone setter de
+    // saldo (`balance` privado), así que el ajuste va encapsulado en una
+    // sola función con este comentario; si upstream cambia el campo, el
+    // test de `orquestador-chart` que dispara `capital:changed` lo grita.
+    const aplicarCapital = (nuevo: number): void => {
+      if (!paper || !Number.isFinite(nuevo) || !(nuevo > 0)) return;
+      const delta = nuevo - capitalPapel;
+      capitalPapel = nuevo;
+      if (delta === 0) return;
+      const interno = paper as unknown as { balance?: unknown };
+      const actual = interno.balance;
+      if (typeof actual !== 'number' || !Number.isFinite(actual)) return;
+      interno.balance = Math.max(0, actual + delta);
+      bus.emit('cuenta:changed', { cuenta: paper.getAccount() });
+    };
+    bus.on('capital:changed', (dato) => aplicarCapital(dato.capital));
 
     const chart = widget.getChart();
     // Un clic accidental sobre una vela no debe desplazar el punto del replay:
@@ -318,6 +462,23 @@ export function crearChart(ctx: Dep): ChartApi {
       journal.renderLimitado();
     });
 
+    // Paso 4: al salir del replay la librería devuelve la marca del papel
+    // al precio vivo (`returnMarkToLive`), pero la marca propia quedaba
+    // congelada en el último paso. Se restaura al cierre de la última vela
+    // del dataset —el mismo precio de carga— y se realimenta el papel y la
+    // línea del gráfico, para que dock, papel y diario coincidan tras la
+    // reproducción. Pausar (`paused`) no restaura nada.
+    chart.on('replayState', (payload: unknown) => {
+      const p = payload as { state?: unknown };
+      if (p?.state !== 'stopped') return;
+      const ultima = bars[bars.length - 1];
+      if (!ultima || !(ultima.close > 0)) return;
+      markPrice = ultima.close;
+      bus.emit('precio:changed', { precio: markPrice });
+      paper?.setMarkPrice(ultima.close, ultima.time);
+      chart.setCurrentPrice(ultima.close);
+    });
+
     // C0: los dibujos del chart se guardan y se restauran por símbolo. Al
     // terminar, C4a repinta las etiquetas de los dibujos restaurados. La
     // conexión no bloquea la carga: si el chart cambia, se descarta sola.
@@ -338,6 +499,7 @@ export function crearChart(ctx: Dep): ChartApi {
 
   /** Limpieza idempotente: captura → ejecución → widget. */
   function desmontar(): void {
+    generacion += 1;
     const chart = widget?.getChart();
     barraPips?.remove();
     etiquetasPips?.remove();
@@ -424,6 +586,10 @@ export function crearChart(ctx: Dep): ChartApi {
     return found;
   }
 
+  function esPrecioValido(valor: number | undefined): valor is number {
+    return typeof valor === 'number' && Number.isFinite(valor) && valor > 0;
+  }
+
   async function colocarOrden(orden: OrdenMercado): Promise<ResultadoOrden> {
     if (!paper) return { ok: false, motivo: 'no_dataset' };
     if (!Number.isFinite(orden.quantity) || orden.quantity <= 0) {
@@ -432,14 +598,42 @@ export function crearChart(ctx: Dep): ChartApi {
     if (!Number.isFinite(markPrice) || markPrice <= 0) {
       return { ok: false, motivo: 'no_price' };
     }
+    // Paso 2: payload por tipo según el motor 3.x. Limit usa `price`; stop
+    // usa `price = stopPrice`; stop-limit usa ambos. A mercado, el precio es
+    // la marca viva. Sin precio válido por tipo no se llama al papel.
+    const tipo = orden.type ?? 'market';
+    let precioOrden: number;
+    let stopPrice: number | undefined;
+    if (tipo === 'market') {
+      precioOrden = markPrice;
+    } else if (tipo === 'limit') {
+      if (!esPrecioValido(orden.price)) return { ok: false, motivo: 'no_price' };
+      precioOrden = orden.price as number;
+    } else if (tipo === 'stop') {
+      if (!esPrecioValido(orden.price)) return { ok: false, motivo: 'no_price' };
+      precioOrden = orden.price as number;
+      stopPrice = precioOrden;
+    } else {
+      if (!esPrecioValido(orden.price) || !esPrecioValido(orden.stopPrice)) {
+        return { ok: false, motivo: 'no_price' };
+      }
+      precioOrden = orden.price as number;
+      stopPrice = orden.stopPrice as number;
+    }
     try {
+      // Paso 5: la intención del ticket se anota en el diario ANTES de llamar
+      // al papel, para que el fill de apertura la consuma. Sin intención no
+      // se toca el diario. El papel nunca ve la intención.
+      if (orden.intencion) ctx().journal.anotarIntencion(orden.intencion);
       await paper.placeOrder({
         side: orden.side,
-        type: 'market',
-        price: markPrice,
+        type: tipo,
+        price: precioOrden,
+        ...(stopPrice !== undefined ? { stopPrice } : {}),
         quantity: orden.quantity,
         ...(typeof orden.stopLoss === 'number' ? { stopLoss: orden.stopLoss } : {}),
         ...(typeof orden.takeProfit === 'number' ? { takeProfit: orden.takeProfit } : {}),
+        ...(esPrecioValido(orden.trailingStop) ? { trailingStop: orden.trailingStop } : {}),
       });
       return { ok: true };
     } catch (error) {
@@ -542,6 +736,7 @@ export function crearChart(ctx: Dep): ChartApi {
     indiceDesde,
     replayDesdeVisible,
     colocarOrden,
+    cuenta: () => paper?.getAccount() ?? null,
     conectarCaptura,
     desconectarCaptura,
     actualizarSubtitulo,

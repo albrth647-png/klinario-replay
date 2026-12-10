@@ -42,6 +42,7 @@ export function crearDock(dep: Dep): DockApi {
       price: chart.precioMarca(),
       spec: journal.ficha(),
       capital: journal.capital(),
+      cuenta: chart.cuenta(),
     };
   }
 
@@ -63,6 +64,13 @@ export function crearDock(dep: Dep): DockApi {
         alDiario: () => dep().journal.abrir(),
         alEnviar: (orden: OrdenMercado): Promise<ResultadoOrden> =>
           dep().chart.colocarOrden(orden),
+        // Fuente única de capital: el diario. Al fijarlo, el journal emite
+        // `capital:changed` y el papel ajusta su saldo con el delta.
+        alFijarCapital: async (valor: number): Promise<number> => {
+          const { journal } = dep();
+          await journal.fijarCapital(valor);
+          return journal.capital();
+        },
         aviso: (mensaje: string) => dep().shell.toast(mensaje),
       });
 
@@ -70,6 +78,9 @@ export function crearDock(dep: Dep): DockApi {
       bus.on('vista:changed', sincronizar);
       bus.on('dataset:changed', sincronizar);
       bus.on('precio:changed', ({ precio }) => vista?.actualizarPrecio(precio));
+      bus.on('cuenta:changed', ({ cuenta }) => vista?.actualizarCuenta(cuenta));
+      // Si el capital cambia desde el diario (chips), el ticket se re-sincroniza.
+      bus.on('capital:changed', ({ capital }) => vista?.sincronizarCapital(capital));
       sincronizar();
     },
   };

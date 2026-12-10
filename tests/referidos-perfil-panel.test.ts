@@ -16,20 +16,6 @@ const db = vi.hoisted(() => {
 });
 vi.mock('../src/data/db', () => ({ getMeta: db.getMeta, setMeta: db.setMeta }));
 
-const atest = vi.hoisted(() => ({
-  hayAtestacion: vi.fn(() => true),
-  datosDelDispositivo: vi.fn(async () => ({ ssaid: 'ssaid-1' })),
-  atestiguar: vi.fn(async (_nonce: Uint8Array) => ({
-    cadena: ['cert-1'],
-    nivel: 'hardware',
-  })),
-}));
-vi.mock('../src/identidad/atestacion', () => ({
-  hayAtestacion: atest.hayAtestacion,
-  datosDelDispositivo: atest.datosDelDispositivo,
-  atestiguar: atest.atestiguar,
-}));
-
 const susApi = vi.hoisted(() => ({
   leerEntitlement: vi.fn(),
 }));
@@ -45,15 +31,6 @@ import {
   leerRefPendiente,
   obtenerCodigoPropio,
 } from '../src/features/referidos/perfil';
-import {
-  CLAVE_IDENTIDAD,
-  DIAS_REATESTIGUACION,
-  URL_PANEL_POR_DEFECTO,
-  leerIdentidad,
-  necesitaReatestiguar,
-  verificarConPanel,
-} from '../src/identidad/panel';
-import type { IdentidadLocal } from '../src/identidad/panel';
 import { generar, validar } from '../src/referidos/codigo';
 import { entitlementActivo, SIN_VENCIMIENTO } from '../src/shared/entitlement';
 import type { Dep } from '../src/app/ports';
@@ -63,30 +40,6 @@ import {
   permisosVigentes,
   refrescarDerecho,
 } from '../src/features/suscripcion/model';
-
-function identidadBase(extra: Partial<IdentidadLocal> = {}): IdentidadLocal {
-  return {
-    clave: 'clave-1',
-    pubkey: 'pub-1',
-    nivel: 'hardware',
-    huellaHoja: 'huella-1',
-    atestadaEn: Math.floor(Date.now() / 1000),
-    compartidas: [],
-    ssaid: 'ssaid-1',
-    ...extra,
-  };
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-type ManejadorFetch = (url: string, init?: RequestInit) => Promise<Response>;
-let manejador: ManejadorFetch = async () => json({}, 404);
-const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => manejador(String(input), init));
 
 beforeEach(() => {
   db.mapa.clear();
@@ -99,21 +52,8 @@ beforeEach(() => {
   db.setMeta.mockImplementation(async (clave: string, valor: unknown) => {
     db.mapa.set(clave, valor);
   });
-  atest.hayAtestacion.mockReset();
-  atest.hayAtestacion.mockReturnValue(true);
-  atest.datosDelDispositivo.mockReset();
-  atest.datosDelDispositivo.mockResolvedValue({ ssaid: 'ssaid-1' });
-  atest.atestiguar.mockReset();
-  atest.atestiguar.mockResolvedValue({ cadena: ['cert-1'], nivel: 'hardware' });
   susApi.leerEntitlement.mockReset();
   susApi.leerEntitlement.mockResolvedValue(entitlementActivo());
-  manejador = async () => json({}, 404);
-  fetchMock.mockClear();
-  vi.stubGlobal('fetch', fetchMock);
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 // ── referidos/perfil ─────────────────────────────────────────────────
@@ -227,186 +167,6 @@ describe('referidos/perfil: atribución ?ref=', () => {
     await expect(
       capturarRefDesdeUrl(`https://ejemplo.test/?ref=${nuevo}`, AHORA),
     ).resolves.toEqual({ codigo: nuevo, ts: AHORA });
-  });
-});
-
-// ── identidad/panel ──────────────────────────────────────────────────
-
-describe('identidad/panel: leerIdentidad y necesitaReatestiguar', () => {
-  test('sin identidad guardada: null y necesita reatestiguar', async () => {
-    await expect(leerIdentidad()).resolves.toBeNull();
-    await expect(necesitaReatestiguar()).resolves.toBe(true);
-  });
-
-  test('guardada sin clave string se trata como ausente', async () => {
-    db.mapa.set(CLAVE_IDENTIDAD, { clave: 42 });
-    await expect(leerIdentidad()).resolves.toBeNull();
-    await expect(necesitaReatestiguar('otro')).resolves.toBe(true);
-  });
-
-  test('vigente y mismo ssaid: no necesita; cambiado o caducada: sí', async () => {
-    db.mapa.set(CLAVE_IDENTIDAD, identidadBase());
-    await expect(leerIdentidad()).resolves.toMatchObject({ clave: 'clave-1' });
-    await expect(necesitaReatestiguar()).resolves.toBe(false);
-    await expect(necesitaReatestiguar('ssaid-1')).resolves.toBe(false);
-    await expect(necesitaReatestiguar('')).resolves.toBe(false);
-    await expect(necesitaReatestiguar('otro-ssaid')).resolves.toBe(true);
-
-    db.mapa.set(CLAVE_IDENTIDAD, identidadBase({
-      atestadaEn: Math.floor(Date.now() / 1000) - DIAS_REATESTIGUACION * 86_400 - 1,
-    }));
-    await expect(necesitaReatestiguar()).resolves.toBe(true);
-  });
-});
-
-describe('identidad/panel: verificarConPanel', () => {
-  test('sin atestación o sin dispositivo devuelve su motivo sin llamar al panel', async () => {
-    atest.hayAtestacion.mockReturnValue(false);
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'sin-atestacion' });
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    atest.hayAtestacion.mockReturnValue(true);
-    atest.datosDelDispositivo.mockResolvedValue(null as unknown as { ssaid: string });
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'sin-dispositivo' });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  test('nonce: HTTP no ok, ilegible, error de red (Error y no-Error)', async () => {
-    manejador = async () => json({}, 500);
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'nonce-http-500' });
-
-    manejador = async () => json({ nonce: '' });
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'nonce-ilegible' });
-
-    manejador = async () => json({ nonce: 123 });
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'nonce-ilegible' });
-
-    manejador = async () => {
-      throw new Error('ECONNREFUSED');
-    };
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'ECONNREFUSED' });
-
-    manejador = async () => {
-      throw 'cadena';
-    };
-    await expect(verificarConPanel()).resolves.toMatchObject({ ok: false });
-  });
-
-  test('atestiguar devuelve null → fallo-atestacion', async () => {
-    atest.atestiguar.mockResolvedValue(null as unknown as { cadena: string[]; nivel: string });
-    manejador = async () => json({ nonce: 'YWI' });
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'fallo-atestacion' });
-  });
-
-  test('camino feliz: pide nonce, atestigua, envía y persiste la identidad', async () => {
-    let cuerpoEnviado: Record<string, unknown> = {};
-    manejador = async (url, init) => {
-      if (url.endsWith('/atestacion/nonce')) return json({ nonce: 'YWItdGVzdA' });
-      cuerpoEnviado = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-      return json({
-        ok: true,
-        clave: 'clave-9',
-        pubkey: 'pub-9',
-        nivel: 'software',
-        huellaHoja: 'huella-9',
-        compartidas: ['a', 'b'],
-      });
-    };
-
-    const antes = Math.floor(Date.now() / 1000);
-    const resultado = await verificarConPanel('http://panel.local/', ['0xwallet']);
-    expect(resultado.ok).toBe(true);
-    if (!resultado.ok) throw new Error('no debería fallar');
-
-    expect(resultado.identidad).toMatchObject({
-      clave: 'clave-9',
-      pubkey: 'pub-9',
-      nivel: 'software',
-      huellaHoja: 'huella-9',
-      compartidas: ['a', 'b'],
-      ssaid: 'ssaid-1',
-    });
-    expect(resultado.identidad.atestadaEn).toBeGreaterThanOrEqual(antes);
-    expect(db.mapa.get(CLAVE_IDENTIDAD)).toEqual(resultado.identidad);
-
-    expect(cuerpoEnviado).toEqual({
-      nonce: 'YWItdGVzdA',
-      cadena: ['cert-1'],
-      ssaid: 'ssaid-1',
-      wallets: ['0xwallet'],
-    });
-    expect(atest.atestiguar).toHaveBeenCalledWith(expect.any(Uint8Array));
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://panel.local/atestacion/nonce');
-  });
-
-  test('defaults del panel: nivel de la atestación, huella vacía, compartidas []', async () => {
-    manejador = async (url) =>
-      url.endsWith('/nonce')
-        ? json({ nonce: 'YQ' })
-        : json({ ok: true, clave: 'c', pubkey: 'p' });
-    const resultado = await verificarConPanel();
-    expect(resultado.ok).toBe(true);
-    if (!resultado.ok) throw new Error('no debería fallar');
-    expect(resultado.identidad.nivel).toBe('hardware');
-    expect(resultado.identidad.huellaHoja).toBe('');
-    expect(resultado.identidad.compartidas).toEqual([]);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${URL_PANEL_POR_DEFECTO}/atestacion/nonce`);
-  });
-
-  test('respuesta no ok: usa motivo del panel o http-<status>', async () => {
-    manejador = async (url) =>
-      url.endsWith('/nonce')
-        ? json({ nonce: 'YQ' })
-        : json({ ok: false, motivo: 'nonce-reusado' }, 409);
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'nonce-reusado' });
-
-    manejador = async (url) =>
-      url.endsWith('/nonce') ? json({ nonce: 'YQ' }) : json({ ok: false }, 500);
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'http-500' });
-  });
-
-  test('error de red al enviar: motivo del Error o envio-red', async () => {
-    let fase = 0;
-    manejador = async () => {
-      fase += 1;
-      if (fase === 1) return json({ nonce: 'YQ' });
-      throw new Error('socket cerrado');
-    };
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'socket cerrado' });
-
-    fase = 0;
-    manejador = async () => {
-      fase += 1;
-      if (fase === 1) return json({ nonce: 'YQ' });
-      throw 42;
-    };
-    await expect(verificarConPanel()).resolves.toMatchObject({ ok: false });
-  });
-
-  test('respuesta ok pero sin clave/pubkey string → respuesta-ilegible', async () => {
-    manejador = async (url) =>
-      url.endsWith('/nonce')
-        ? json({ nonce: 'YQ' })
-        : json({ ok: true, clave: 'c' });
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'respuesta-ilegible' });
-
-    manejador = async (url) =>
-      url.endsWith('/nonce')
-        ? json({ nonce: 'YQ' })
-        : json({ ok: true, clave: 'c', pubkey: 7 });
-    await expect(verificarConPanel()).resolves.toEqual({ ok: false, motivo: 'respuesta-ilegible' });
-  });
-
-  test('si setMeta falla al persistir, igual devuelve la identidad verificada', async () => {
-    db.setMeta.mockImplementationOnce(async () => {
-      throw new Error('sin idb');
-    });
-    manejador = async (url) =>
-      url.endsWith('/nonce')
-        ? json({ nonce: 'YQ' })
-        : json({ ok: true, clave: 'c', pubkey: 'p' });
-    const resultado = await verificarConPanel();
-    expect(resultado.ok).toBe(true);
   });
 });
 

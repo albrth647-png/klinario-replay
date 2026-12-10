@@ -5,6 +5,8 @@
  * no van por aquí: se llaman directamente al departamento que los posee.
  */
 
+import type { AccountSummary } from '@tradecanvas/chart';
+
 import type { DatasetRecord } from '../data/db';
 import type { Entitlement } from '../shared/entitlement';
 
@@ -27,4 +29,8 @@ export type Hechos = {
   'entitlement:changed': { derecho: Entitlement | null };
   /** El diario tiene otra cosa que mostrar (alta, borrado o edición). */
   'journal:changed': { total: number };
+  /** La cuenta simulada cambió (saldo, equity, margen o P&L flotante). */
+  'cuenta:changed': { cuenta: AccountSummary | null };
+  /** El capital inicial del diario cambió: chart y dock se enteran en caliente. */
+  'capital:changed': { capital: number };
 };

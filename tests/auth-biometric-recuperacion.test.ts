@@ -93,18 +93,16 @@ describe('auth/biometric: habilitarBiometria', () => {
     expect(plataforma.mapa.has('auth:clave-biometrica')).toBe(false);
   });
 
-  test('con salt guarda la clave derivada (fallback actual) y el flag', async () => {
+  // S5-8 fail-closed: sin clave biométrica del SO no se guarda la clave en
+  // claro (antes el «fallback» la guardaba tal cual en base64).
+  test('con salt devuelve false y no guarda la clave en claro (S5-8)', async () => {
     plataforma.biometric.disponible.mockResolvedValue(true);
     plataforma.biometric.autenticar.mockResolvedValue(true);
     plataforma.mapa.set('auth:salt', bytesToBase64(new Uint8Array(16).fill(7)));
 
-    await expect(habilitarBiometria('clave-x')).resolves.toBe(true);
-    expect(plataforma.mapa.get('auth:biometria-habilitada')).toBe('true');
-
-    const cifrada = plataforma.mapa.get('auth:clave-biometrica') ?? '';
-    expect(base64ToBytes(cifrada)).toHaveLength(32);
-    const esperada = await derivarClave({ password: 'clave-x', salt: new Uint8Array(16).fill(7) });
-    expect(base64ToBytes(cifrada)).toEqual(esperada);
+    await expect(habilitarBiometria('clave-x')).resolves.toBe(false);
+    expect(plataforma.mapa.has('auth:clave-biometrica')).toBe(false);
+    expect(plataforma.mapa.has('auth:biometria-habilitada')).toBe(false);
     expect(aviso).toHaveBeenCalled();
   });
 });
@@ -129,7 +127,8 @@ describe('auth/biometric: loginConBiometria y biometriaHabilitada', () => {
     await expect(loginConBiometria()).resolves.toBe(false);
   });
 
-  test('con clave cifrada guardada crea la sesión local y devuelve true', async () => {
+  // S5-8 fail-closed: sin descifrado biométrico real no se crea sesión.
+  test('con clave cifrada guardada devuelve false y no crea sesión (S5-8)', async () => {
     plataforma.biometric.disponible.mockResolvedValue(true);
     plataforma.biometric.autenticar.mockResolvedValue(true);
     plataforma.mapa.set(
@@ -137,8 +136,8 @@ describe('auth/biometric: loginConBiometria y biometriaHabilitada', () => {
       bytesToBase64(new Uint8Array(32).fill(9)),
     );
 
-    await expect(loginConBiometria()).resolves.toBe(true);
-    expect(await plataforma.leer('auth:sesion')).not.toBeNull();
+    await expect(loginConBiometria()).resolves.toBe(false);
+    expect(await plataforma.leer('auth:sesion')).toBeNull();
     expect(aviso).toHaveBeenCalled();
   });
 });
@@ -207,6 +206,34 @@ describe('auth/recuperacion: recuperarConFrase', () => {
     await expect(recuperarConFrase(frase, 'incorrecta')).resolves.toBe(false);
     expect(plataforma.mapa.get('auth:token')).toBe(tokenOriginal);
     expect(plataforma.mapa.has('auth:salt')).toBe(false);
+  });
+
+  // S5-11: tras recuperar, la frase guardada queda re-cifrada con la clave
+  // vigente y se puede recuperar otra vez con la misma frase (doble vuelta).
+  test('S5-11: la frase queda re-cifrada para una segunda recuperación', async () => {
+    const frase = generarFraseRecuperacion();
+    await sembrarTokenDeRecuperacion(frase, 'clave-actual');
+    plataforma.mapa.set('auth:clave-biometrica', 'clave-vieja');
+    plataforma.mapa.set('auth:biometria-habilitada', 'true');
+
+    await expect(recuperarConFrase(frase, 'clave-actual')).resolves.toBe(true);
+    expect(plataforma.mapa.get('auth:frase')).toBeTruthy();
+    expect(plataforma.mapa.get('auth:frase-iv')).toBeTruthy();
+    // La clave biométrica vieja ya no vale tras la rotación.
+    expect(plataforma.mapa.has('auth:clave-biometrica')).toBe(false);
+    expect(plataforma.mapa.has('auth:biometria-habilitada')).toBe(false);
+    // La frase guardada se descifra con la clave vigente y es la misma frase.
+    const semilla = mnemonicToSeedSync(frase);
+    const clave = await derivarClave({ password: 'clave-actual', salt: semilla.slice(0, 16) });
+    const claveCrypto = await crypto.subtle.importKey('raw', clave as BufferSource, 'AES-GCM', false, ['decrypt']);
+    const plano = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64ToBytes(plataforma.mapa.get('auth:frase-iv')!) as BufferSource },
+      claveCrypto,
+      base64ToBytes(plataforma.mapa.get('auth:frase')!) as BufferSource,
+    );
+    expect(new TextDecoder().decode(plano)).toBe(frase);
+    // Segunda recuperación con la misma frase: sigue funcionando.
+    await expect(recuperarConFrase(frase, 'clave-actual')).resolves.toBe(true);
   });
 
   test('frase distinta a la que cifró el token devuelve false', async () => {
@@ -299,6 +326,49 @@ describe('auth/almacenamiento', () => {
     await limpiarDatosAuth();
     expect(plataforma.mapa.has('auth:salt')).toBe(false);
     expect(plataforma.mapa.has('auth:token')).toBe(false);
+  });
+
+  // S5-9: la limpieza completa también borra las credenciales SaaS guardadas
+  // por el cliente de servidor (tokens, usuario, email, método y bandera de
+  // sesión cerrada) y la cache del entitlement en localStorage, sin tocar el
+  // id de dispositivo (no es una credencial).
+  test('S5-9: limpiarDatosAuth también borra las claves SaaS y la cache del entitlement', async () => {
+    for (const clave of [
+      'auth:access_token',
+      'auth:refresh_token',
+      'auth:user_id',
+      'auth:metodo',
+      'auth:email',
+      'auth:sesion_cerrada',
+    ]) {
+      plataforma.mapa.set(clave, 'x');
+    }
+    const cache = new Map<string, string>([
+      ['klinario_entitlement_cache', '{"token":"x"}'],
+      ['klinario_device_id', 'dev-1'],
+    ]);
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => cache.get(k) ?? null,
+      setItem: (k: string, v: string) => cache.set(k, v),
+      removeItem: (k: string) => cache.delete(k),
+    });
+    try {
+      await limpiarDatosAuth();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    for (const clave of [
+      'auth:access_token',
+      'auth:refresh_token',
+      'auth:user_id',
+      'auth:metodo',
+      'auth:email',
+      'auth:sesion_cerrada',
+    ]) {
+      expect(plataforma.mapa.has(clave)).toBe(false);
+    }
+    expect(cache.has('klinario_entitlement_cache')).toBe(false);
+    expect(cache.get('klinario_device_id')).toBe('dev-1');
   });
 
   test('guardarVerificado: roundtrip ok, valor distinto y error de escritura', async () => {

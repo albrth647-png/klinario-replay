@@ -25,6 +25,13 @@ export const TF_MINUTES: Record<string, number> = {
   '1M': 43_200,
 };
 
+/**
+ * Apalancamiento de la cuenta simulada (Paso 3), compartido: el papel lo
+ * usa al nacer y el ticket del dock lo usa para calcular el margen que
+ * necesita una orden. Un solo «100» para toda la app.
+ */
+export const LEVERAGE_PAPEL = 100;
+
 /** De la más fina a la más gruesa; se recortan las que quedan por debajo de la base. */
 export const ALL_TIMEFRAMES = [
   '1m',

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 
 import { registrarUsuario } from '../src/auth/registro';
 import { login, estaRegistrado } from '../src/auth/login';
-import { verificarSesion, cerrarSesion, obtenerUserId } from '../src/auth/sesion';
+import { cerrarSesion, obtenerUserId } from '../src/auth/sesion';
 import { secureStorage } from '../src/platform';
 
 // Limpiar storage entre tests
@@ -53,17 +53,19 @@ describe('registro y login', () => {
     expect(ok).toBe(false);
   });
 
-  test('después de login, verificarSesion devuelve true', async () => {
+  // S5-7: verificarSesion (solo miraba exp sin verificar la firma) se borró;
+  // la sesión se comprueba por lo que deja en el almacén seguro.
+  test('después de login, la sesión queda guardada', async () => {
     await registrarUsuario('contraseña-segura-12345');
     await login('contraseña-segura-12345');
-    expect(await verificarSesion()).toBe(true);
+    expect(await secureStorage.leer('auth:sesion')).toBeTruthy();
   });
 
   test('cerrarSesion limpia la sesión', async () => {
     await registrarUsuario('contraseña-segura-12345');
     await login('contraseña-segura-12345');
     await cerrarSesion();
-    expect(await verificarSesion()).toBe(false);
+    expect(await secureStorage.leer('auth:sesion')).toBeNull();
   });
 
   test('obtenerUserId devuelve un UUID después de registrar', async () => {

@@ -105,9 +105,29 @@ describe('diario', () => {
     diario.renderLimitado();
     expect(store.listTrades).toHaveBeenCalledTimes(1);
 
+    // R7-2: tras el throttle, el repintado de replay reusa el lote en memoria
+    // en vez de releer todo el diario de IndexedDB en cada paso.
     ahora.mockReturnValue(1_500);
     diario.renderLimitado();
-    await vi.waitFor(() => expect(store.listTrades).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(store.listTrades).toHaveBeenCalledTimes(1));
+  });
+
+  test('R7-2: render() relee siempre; una alta invalida la cache del replay', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    (ctx.dom.sheet as unknown as NodoFalso).open = true;
+    const diario = crearDiario(() => ctx);
+    store.listTrades.mockResolvedValue([trade()]);
+
+    await diario.render();
+    expect(store.listTrades).toHaveBeenCalledTimes(1);
+    await diario.render();
+    expect(store.listTrades).toHaveBeenCalledTimes(2);
+
+    // Objetivo del hallazgo: repintar por replay no relee el lote.
+    diario.renderLimitado();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(store.listTrades).toHaveBeenCalledTimes(2);
   });
 
   test('refreshBadge muestra el total y oculta la insignia a cero', async () => {
@@ -160,6 +180,39 @@ describe('diario', () => {
     expect(guardada.pnl).toBeCloseTo(0.02, 10);
     expect(guardada.r).toBeCloseTo(2, 5);
     expect(hechos).toEqual([1]);
+  });
+
+  // Paso 5: la intención anotada al enviar la orden (setup, invalidación,
+  // nota) se guarda en la posición abierta y sale en el TradeRecord al
+  // cerrar. Sin intención, la operación se guarda igual, sin esos campos.
+  test('Paso 5: la intención de la apertura persiste en el cierre', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const diario = crearDiario(() => ctx);
+    ctx.estado.set({ dataset: dataset() });
+
+    diario.anotarIntencion({ setup: 'Ruptura con retest', invalidacion: 'Cierre bajo el mínimo', nota: 'Sin FOMO' });
+    await diario.registrarFill(fill());
+    await diario.registrarFill(fill({ side: 'sell', price: 1.12, time: 2_000, reason: 'close' }));
+
+    const guardada = store.addTrade.mock.calls[0][0] as TradeRecord;
+    expect(guardada.setup).toBe('Ruptura con retest');
+    expect(guardada.invalidacion).toBe('Cierre bajo el mínimo');
+    expect(guardada.nota).toBe('Sin FOMO');
+  });
+
+  test('Paso 5: sin intención la operación se guarda igual, sin campos de intención', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const diario = crearDiario(() => ctx);
+
+    await diario.registrarFill(fill());
+    await diario.registrarFill(fill({ side: 'sell', price: 1.12, time: 2_000, reason: 'close' }));
+
+    const guardada = store.addTrade.mock.calls[0][0] as TradeRecord;
+    expect(guardada.setup).toBeUndefined();
+    expect(guardada.invalidacion).toBeUndefined();
+    expect(guardada.nota).toBeUndefined();
   });
 
   test('ignora un segundo fill de cierre del mismo id', async () => {
@@ -282,6 +335,55 @@ describe('diario', () => {
     expect((entorno.doc.getElementById('coachInsight') as unknown as NodoFalso).textContent).toContain(
       'Ganaste',
     );
+  });
+
+  // T4-6: el orquestador lee la hora del coach desde el contexto inyectable
+  // (AppCtx.ahora), no de Date.now directo: con la hora inyectada dentro del
+  // bloqueo, el análisis no avanza (no se evalúa, no se resetea).
+  test('T4-6: el reloj del coach se puede inyectar por contexto', async () => {
+    const AHORA = 1_700_000_000_000;
+    const guardado: Record<string, unknown> = {};
+    const ctx = ctxFalso({ ahora: () => AHORA });
+    const store = ctx.store as unknown as Espias;
+    store.getMeta.mockImplementation(async (clave: string) => guardado[clave]);
+    store.setMeta.mockImplementation(async (clave: string, valor: unknown) => {
+      guardado[clave] = valor;
+    });
+    const diario = crearDiario(() => ctx);
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true,
+      descargar: true,
+      exportar: true,
+      coachVisible: true,
+    });
+    // La rama con serie exige dataset + ≥3 barras; sin ella no hay estado.
+    ctx.estado.set({
+      dataset: dataset('EURUSD'),
+      derecho: ctx.estado.get().derecho,
+      vista: 'inicio',
+      pendingCorporate: [],
+    });
+    (ctx.chart as unknown as Espias).barras.mockReturnValue([
+      { time: 1, open: 1, high: 1, low: 1, close: 1 },
+      { time: 2, open: 1, high: 1, low: 1, close: 1 },
+      { time: 3, open: 1, high: 1, low: 1, close: 1 },
+    ]);
+    const { claveEstadoCoach, crearEstadoInicial } = await import('../src/coach/estado');
+    const simbolo = 'EURUSD';
+    const inicial = crearEstadoInicial(simbolo);
+    const bloqueado = { ...inicial, bloqueadoHasta: AHORA + 60_000 };
+    guardado[claveEstadoCoach(simbolo)] = bloqueado;
+    await diario.renderCoach([]);
+    // Bloqueado: no se evalúa — el estado persistido queda intacto.
+    const trasBloqueo = guardado[claveEstadoCoach(simbolo)] as typeof bloqueado;
+    expect(trasBloqueo.bloqueadoHasta).toBe(AHORA + 60_000);
+    // Al desbloquear, la siguiente evaluación usa la hora inyectada: el
+    // estado se persiste con actualizado = AHORA (no con el reloj real).
+    // (hash previo distinto al actual: es lo que marca análisis nuevo.)
+    guardado[claveEstadoCoach(simbolo)] = { ...inicial, ultimoHash: 'hash-previo-distinto' };
+    await diario.renderCoach([trade({ closedAt: AHORA })]);
+    const trasEvaluar = guardado[claveEstadoCoach(simbolo)] as typeof inicial;
+    expect(trasEvaluar.actualizado).toBe(AHORA);
   });
 
   test('sin panel en el marcado el coach no intenta pintar', async () => {

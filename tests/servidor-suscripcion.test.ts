@@ -138,6 +138,32 @@ describe('shared/entitlement', () => {
     });
     expect(permisosDe({ ...entitlementActivo(), estado: 'prueba' }).lectura).toBe(false);
   });
+
+  test('permisosDe respeta cada flag puede* por separado (B1)', () => {
+    const base = entitlementActivo();
+    expect(permisosDe({ ...base, puedeReplay: false })).toEqual({
+      replay: false, descargar: true, exportar: true, coachVisible: true, lectura: false,
+    });
+    expect(permisosDe({ ...base, puedeDescargar: false })).toEqual({
+      replay: true, descargar: false, exportar: true, coachVisible: true, lectura: false,
+    });
+    expect(permisosDe({ ...base, puedeExportar: false })).toEqual({
+      replay: true, descargar: true, exportar: false, coachVisible: true, lectura: false,
+    });
+    expect(permisosDe({ ...base, coachVisible: false })).toEqual({
+      replay: true, descargar: true, exportar: true, coachVisible: false, lectura: false,
+    });
+  });
+
+  test('permisosDe cierra todo con el derecho vencido y respeta la gracia de 24 h (B1/S5-5)', () => {
+    const cerrado = { replay: false, descargar: false, exportar: false, coachVisible: false, lectura: true };
+    const ahora = Math.floor(Date.now() / 1000);
+    // Vencido hace mucho (más allá de la gracia): cerrado aunque los flags digan true.
+    expect(permisosDe({ ...entitlementActivo(), expiresAt: 2000 })).toEqual(cerrado);
+    expect(permisosDe({ ...entitlementActivo(), expiresAt: ahora - 10 * 86_400 })).toEqual(cerrado);
+    // Dentro de la gracia de 24 h (diseño de desdeToken): sigue abierto según flags.
+    expect(permisosDe({ ...entitlementActivo(), expiresAt: ahora - 3600 }).replay).toBe(true);
+  });
 });
 
 // ── servidor: configuración y sesiones guardadas ─────────────────────
@@ -857,12 +883,13 @@ describe('suscripcion/api: remoto', () => {
     expect(ent).toMatchObject({ estado: 'licencia', expiresAt: FUTURO });
   });
 
-  test('desdeToken: vencido más allá de la gracia y sin status caen a lectura', async () => {
+  test('desdeToken: vencido más allá de la gracia en el JWT (S5-6) y sin status caen a lectura', async () => {
     const api = await cargarApiRemota();
     plataforma.mapa.set('auth:access_token', 'acc');
     const pasado = Math.floor(Date.now() / 1000) - 10 * 86_400;
 
-    sembrarTokenValido({ status: 'active', exp: FUTURO }, { expires_at: pasado });
+    // S5-6: manda el exp firmado del payload, no el expires_at del cuerpo.
+    sembrarTokenValido({ status: 'active', exp: pasado }, { expires_at: FUTURO });
     let ent = await api.leerEntitlement();
     expect(ent).toMatchObject({ estado: 'lectura', expiresAt: pasado, diasRestantes: 0 });
     expect(ent.puedeReplay).toBe(false);
@@ -876,7 +903,8 @@ describe('suscripcion/api: remoto', () => {
     const api = await cargarApiRemota();
     plataforma.mapa.set('auth:access_token', 'acc');
     const haceUnaHora = Math.floor(Date.now() / 1000) - 3600;
-    sembrarTokenValido({ status: 'active', exp: FUTURO }, { expires_at: haceUnaHora });
+    // S5-6: el vencimiento que manda es el del JWT firmado.
+    sembrarTokenValido({ status: 'active', exp: haceUnaHora }, { expires_at: FUTURO });
 
     const ent = await api.leerEntitlement();
     expect(ent.estado).toBe('licencia');
@@ -1016,6 +1044,50 @@ describe('suscripcion/api: remoto', () => {
       throw new Error('secureStorage roto');
     });
     expect(await api.leerEntitlement()).toMatchObject({ estado: 'lectura', puedeReplay: false });
+  });
+
+  test('S5-4: tras cerrar sesion suave, leerEntitlement sin red no resucita el derecho desde la cache', async () => {
+    const api = await cargarApiRemota();
+    // Sesion real de un usuario con derecho cacheado valido.
+    plataforma.mapa.set('auth:access_token', 'acc');
+    plataforma.mapa.set('auth:metodo', 'otp');
+    local.mapa.set(
+      'klinario_entitlement_cache',
+      JSON.stringify({ token: 'tok-cache', data: { status: 'active', expires_at: FUTURO } }),
+    );
+    jose.jwtVerify.mockResolvedValue({ payload: { status: 'active', exp: FUTURO } });
+    manejador = async () => {
+      throw new Error('sin red');
+    };
+
+    // Antes de cerrar: la cache verificada da licencia (comportamiento actual).
+    expect(await api.leerEntitlement()).toMatchObject({ estado: 'licencia' });
+
+    await servidor.cerrarSesionSuave();
+    // Tras cerrar: lectura, no licencia resucitada desde la cache.
+    expect(await api.leerEntitlement()).toMatchObject({ estado: 'lectura', puedeReplay: false });
+  });
+
+  test('S5-4: olvidar (logout) borra tokens y la cache; cerrar suave conserva el reingreso sin codigo', async () => {
+    const api = await cargarApiRemota();
+    plataforma.mapa.set('auth:access_token', 'acc');
+    plataforma.mapa.set('auth:refresh_token', 'ref');
+    plataforma.mapa.set('auth:metodo', 'otp');
+    plataforma.mapa.set('auth:email', 'u@x.y');
+    local.mapa.set(
+      'klinario_entitlement_cache',
+      JSON.stringify({ token: 'tok-cache', data: { status: 'active', expires_at: FUTURO } }),
+    );
+    jose.jwtVerify.mockResolvedValue({ payload: { status: 'active', exp: FUTURO } });
+    manejador = async () => {
+      throw new Error('sin red');
+    };
+
+    await servidor.logout();
+    expect(plataforma.mapa.has('auth:access_token')).toBe(false);
+    expect(plataforma.mapa.has('auth:refresh_token')).toBe(false);
+    expect(local.mapa.has('klinario_entitlement_cache')).toBe(false);
+    expect(await servidor.sesionCerrada()).toBe(false);
   });
 
   test('con PROD y sin VITE_KLINARIO_API usa el worker desplegado por defecto', async () => {

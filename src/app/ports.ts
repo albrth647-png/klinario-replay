@@ -7,7 +7,7 @@
  */
 
 import type { ChartWidget } from '@tradecanvas/chart/widget';
-import type { FillEvent, OHLCBar, PaperExecutionAdapter, TradingPosition } from '@tradecanvas/chart';
+import type { AccountSummary, FillEvent, OHLCBar, PaperExecutionAdapter, TradingPosition } from '@tradecanvas/chart';
 
 import type * as Db from '../data/db';
 import type { CorporateAction, DatasetRecord } from '../data/db';
@@ -35,12 +35,35 @@ export type EstadoApp = {
 
 export type ChartHandle = ReturnType<ChartWidget['getChart']>;
 
-/** Orden a mercado de la cuenta simulada. `quantity` va en unidades del activo. */
+/** Tipo de orden del ticket del dock (Paso 2). Sin `type` se entiende a mercado. */
+export type TipoOrden = 'market' | 'limit' | 'stop' | 'stopLimit';
+
+/**
+ * Intención de la operación (Paso 5): lo que el operador escribió en el
+ * ticket antes de enviar. Opcional y solo del diario: no viaja al papel.
+ */
+export type Intencion = {
+  setup?: string;
+  invalidacion?: string;
+  nota?: string;
+};
+
+/**
+ * Orden de la cuenta simulada. `quantity` va en unidades del activo.
+ * `price` es el precio límite/objetivo (obligatorio salvo a mercado);
+ * `stopPrice` solo aplica a stop-limit. `trailingStop` es distancia en precio.
+ */
 export type OrdenMercado = {
   side: 'buy' | 'sell';
   quantity: number;
+  type?: TipoOrden;
+  price?: number;
+  stopPrice?: number;
   stopLoss?: number;
   takeProfit?: number;
+  trailingStop?: number;
+  /** Intención opcional del ticket (Paso 5), solo para el diario. */
+  intencion?: Intencion;
 };
 
 export type ResultadoOrden =
@@ -68,6 +91,8 @@ export type ChartApi = {
   replayDesdeVisible(): void;
   /** Envía una orden a mercado a la cuenta simulada del gráfico. */
   colocarOrden(orden: OrdenMercado): Promise<ResultadoOrden>;
+  /** Resumen de la cuenta simulada (`null` sin papel o sin saldo). */
+  cuenta(): AccountSummary | null;
   conectarCaptura(): Promise<void>;
   desconectarCaptura(): void;
   actualizarSubtitulo(record: DatasetRecord): void;
@@ -83,6 +108,8 @@ export type JournalApi = {
   refreshBadge(): Promise<void>;
   /** Alta de una operación cerrada: persiste y repinta. */
   registrarFill(event: FillEvent): Promise<void>;
+  /** Anota la intención del ticket antes de enviar la orden (Paso 5). */
+  anotarIntencion(intencion: Intencion): void;
   /** Repinta el panel del coach; si se pasa el lote, no vuelve a leer el diario. */
   renderCoach(lote?: readonly import('../data/db').TradeRecord[]): Promise<void>;
   ficha(): InstrumentSpec | null;
@@ -93,8 +120,10 @@ export type JournalApi = {
   sincronizarPosiciones(posiciones: readonly TradingPosition[]): void;
   exportar(): Promise<void>;
   borrar(): Promise<void>;
-  /** Capital inicial vigente, en divisa de la cuenta. */
+  /** Capital inicial vigente, en divisa de la cuenta. Única fuente de verdad. */
   capital(): number;
+  /** Fija el capital (chips del diario y campo del ticket convergen aquí) y emite `capital:changed`. */
+  fijarCapital(capital: number): Promise<void>;
   /** Carga el capital y los tipos de cambio persistidos. */
   hidratar(): Promise<void>;
 };
@@ -169,6 +198,8 @@ export type AuthApi = {
 };
 
 export type AppCtx = {
+  /** Reloj inyectable (T4-6): el coach y los tests fijan el tiempo sin tocar `Date.now`. */
+  ahora?: () => number;
   dom: Nodos;
   store: StorePort;
   bus: Bus<Hechos>;

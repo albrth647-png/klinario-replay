@@ -109,7 +109,7 @@ Función de montaje del dock. Conecta la vista con el contexto global:
 | `src/coach/captura.ts` | Detección de dibujos y `idDe()` para payloads |
 | `src/features/chart/orchestrator.ts` | `replayDesdeVisible()`, `colocarOrden()`, eventos `precio:changed` |
 | `src/shared/entitlement.ts` | Permisos `replay`, `coachVisible` |
-| `src/data/db.ts` | `localStorage` para persistencia de posición y capital |
+| `src/data/db.ts` | IndexedDB (`meta 'capital'`) en el diario: fuente única del capital, compartida con el ticket y con el saldo del papel |
 | `src/i18n/t.ts` | Traducciones i18n (`dock.*`, `trade.*`) |
 
 ## Puntos de Integración
@@ -118,7 +118,7 @@ Función de montaje del dock. Conecta la vista con el contexto global:
 - **Con Coach**: Al abrir el coach, el dock cierra automáticamente el panel de operaciones (`cerrarOperacion()`).
 - **Con Diario**: Las operaciones cerradas van al diario a través de `PaperExecutionAdapter.fill` events.
 - **Con Script**: Igual que coach, el dock cierra el panel de trading al abrir el script.
-- **Persistencia**: La posición (borde + ratio) y el capital se guardan en `localStorage` con claves `klinario:dock:pos` y `klinario:trade:capital`.
+- **Persistencia**: La posición (borde + ratio) se guarda en `localStorage` con clave `klinario:dock:pos`. El **capital vive solo en el diario** (IndexedDB, meta `capital`): el ticket lo lee del diario al abrir y, al editarlo, lo fija ahí vía `alFijarCapital`; el diario emite `capital:changed` y el papel ajusta su saldo con el delta. No hay copia local en el ticket.
 
 ## Ejemplos de Uso
 

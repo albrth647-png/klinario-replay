@@ -6,21 +6,30 @@
  * operaciones se abre pegado a ella y calcula lotaje/riesgo en el cliente.
  */
 
+import type { AccountSummary } from '@tradecanvas/chart';
+
 import type { InstrumentSpec } from '../../data/instruments';
-import type { OrdenMercado, ResultadoOrden } from '../../app/ports';
+import type { Intencion, OrdenMercado, ResultadoOrden, TipoOrden } from '../../app/ports';
 import { locale, t } from '../../i18n/t.ts';
 import {
   contratoPorLote,
+  excesoPorMinimo,
   lotesDesdeRiesgo,
+  previewPorNiveles,
+  resumenCuenta,
   redondearLotes,
   riesgoDesdeLotes,
+  avisoMargen,
+  trailingDesdeTicks,
 } from './riesgo';
+import { LEVERAGE_PAPEL } from '../../shared/timeframe';
 
 export type ContextoDock = {
   symbol: string;
   price: number;
   spec: InstrumentSpec | null;
   capital: number;
+  cuenta: AccountSummary | null;
 };
 
 export type AccionesDock = {
@@ -33,6 +42,8 @@ export type AccionesDock = {
   alEnviar(orden: OrdenMercado): Promise<ResultadoOrden>;
   contexto(): ContextoDock;
   aviso(mensaje: string): void;
+  /** Fija el capital en el diario (fuente única); devuelve el aplicado. */
+  alFijarCapital(capital: number): Promise<number>;
 };
 
 export type VistaDock = {
@@ -41,6 +52,8 @@ export type VistaDock = {
   abrirOperacion(): void;
   cerrarOperacion(): void;
   actualizarPrecio(precio: number): void;
+  actualizarCuenta(cuenta: AccountSummary | null): void;
+  sincronizarCapital(capital: number): void;
   reposicionar(): void;
 };
 
@@ -49,7 +62,6 @@ type Borde = 'top' | 'bottom' | 'left' | 'right';
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 
 const CLAVE_POS = 'klinario:dock:pos';
-const CLAVE_CAPITAL = 'klinario:trade:capital';
 /** Deja libre la barra interna del gráfico y su leyenda. */
 const MARGEN_SUPERIOR = 82;
 
@@ -63,23 +75,6 @@ const ICONO_GRIP = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentCol
 
 function clamp(valor: number, min: number, max: number): number {
   return Math.min(Math.max(valor, min), max);
-}
-
-function leerCapital(): number {
-  try {
-    const crudo = Number(localStorage.getItem(CLAVE_CAPITAL));
-    return Number.isFinite(crudo) && crudo > 0 ? crudo : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function guardarCapital(valor: number): void {
-  try {
-    localStorage.setItem(CLAVE_CAPITAL, String(valor));
-  } catch {
-    // Sin almacenamiento: el capital vive solo en esta sesión.
-  }
 }
 
 function leerPosicion(): { edge: Borde; ratio: number } {
@@ -154,6 +149,25 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
       <button type="button" data-side="buy" id="dpBuy">${t('trade.comprar')}</button>
     </div>
     <div class="trade-grid">
+      <label>${t('trade.tipo')}
+        <select id="dpType" aria-label="${t('trade.tipo')}">
+          <option value="market">${t('trade.tipoMercado')}</option>
+          <option value="limit">${t('trade.tipoLimite')}</option>
+          <option value="stop">${t('trade.tipoStop')}</option>
+          <option value="stopLimit">${t('trade.tipoStopLimite')}</option>
+        </select>
+      </label>
+      <label>${t('trade.precioObjetivo')}
+        <input id="dpPrice" type="number" inputmode="decimal" min="0" />
+        <small id="dpPriceInfo"></small>
+      </label>
+    </div>
+    <div class="trade-grid" id="dpStopPriceRow" hidden>
+      <label>${t('trade.precioStop')}
+        <input id="dpStopPrice" type="number" inputmode="decimal" min="0" />
+      </label>
+    </div>
+    <div class="trade-grid">
       <label>${t('trade.capital')}
         <input id="dpCapital" type="number" inputmode="decimal" min="1" step="1" />
       </label>
@@ -178,8 +192,13 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
       </label>
     </div>
     <div class="trade-lot-row">
+      <label>${t('trade.trailing')}
+        <input id="dpTrailTicks" type="number" inputmode="numeric" min="0" step="1" placeholder="0" />
+        <small id="dpTrailInfo"></small>
+      </label>
       <label>${t('trade.lotaje')}
         <input id="dpLots" type="number" inputmode="decimal" min="0.01" step="0.01" />
+        <small id="dpLotInfo" class="trade-lot-info" role="status"></small>
       </label>
       <button type="button" class="ghost trade-auto" id="dpAuto" hidden>${t('trade.auto')}</button>
     </div>
@@ -189,12 +208,39 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
       <button type="button" data-lot="0.1">0.10</button>
       <button type="button" data-lot="0.5">0.50</button>
       <button type="button" data-lot="1">1.00</button>
+      <button type="button" data-lot="2">2.00</button>
+      <button type="button" data-lot="5">5.00</button>
     </div>
     <div class="trade-summary">
       <span>${t('trade.riesgo')} <b id="dpRiskOut">$0.00</b></span>
       <span>${t('trade.beneficio')} <b id="dpRewardOut">$0.00</b></span>
       <span>R:R <b id="dpRr">—</b></span>
     </div>
+    <section class="trade-intencion" aria-label="${t('trade.intencion')}">
+      <h3>${t('trade.intencion')}</h3>
+      <div class="trade-grid">
+        <label>${t('trade.setup')}
+          <input id="dpSetup" type="text" maxlength="120" autocomplete="off" />
+        </label>
+        <label>${t('trade.invalidacion')}
+          <input id="dpInvalidacion" type="text" maxlength="120" autocomplete="off" />
+        </label>
+      </div>
+      <label>${t('trade.nota')}
+        <textarea id="dpNota" rows="2" maxlength="500" autocomplete="off"></textarea>
+      </label>
+    </section>
+    <section class="trade-account" aria-label="${t('trade.cuenta')}">
+      <h3>${t('trade.cuenta')}</h3>
+      <div class="trade-account-grid">
+        <span>${t('trade.cuentaSaldo')} <b id="dpAccBalance">$0.00</b></span>
+        <span>${t('trade.cuentaEquity')} <b id="dpAccEquity">$0.00</b></span>
+        <span>${t('trade.cuentaPnl')} <b id="dpAccPnl">$0.00</b></span>
+        <span>${t('trade.cuentaMargenUsado')} <b id="dpAccMargin">$0.00</b></span>
+        <span>${t('trade.cuentaMargenLibre')} <b id="dpAccFree">$0.00</b></span>
+        <span>${t('trade.cuentaNivel')} <b id="dpAccLevel">—</b></span>
+      </div>
+    </section>
     <p class="trade-error" id="dpError" role="status" aria-live="polite"></p>
     <button type="button" class="trade-submit" id="dpSubmit">${t('trade.comprar')}</button>
     <p class="trade-note">${t('trade.simulada')}</p>`;
@@ -206,6 +252,13 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     return el;
   }
 
+  const dpType = nodo<HTMLSelectElement>('#dpType');
+  const dpPrice = nodo<HTMLInputElement>('#dpPrice');
+  const dpPriceInfo = nodo<HTMLElement>('#dpPriceInfo');
+  const dpStopPrice = nodo<HTMLInputElement>('#dpStopPrice');
+  const dpStopPriceRow = nodo<HTMLElement>('#dpStopPriceRow');
+  const dpTrailTicks = nodo<HTMLInputElement>('#dpTrailTicks');
+  const dpTrailInfo = nodo<HTMLElement>('#dpTrailInfo');
   const dpSymbol = nodo<HTMLElement>('#dpSymbol');
   const dpEntry = nodo<HTMLElement>('#dpEntry');
   const dpClose = nodo<HTMLButtonElement>('#dpClose');
@@ -219,11 +272,21 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
   const dpSlInfo = nodo<HTMLElement>('#dpSlInfo');
   const dpTpInfo = nodo<HTMLElement>('#dpTpInfo');
   const dpLots = nodo<HTMLInputElement>('#dpLots');
+  const dpLotInfo = nodo<HTMLElement>('#dpLotInfo');
   const dpAuto = nodo<HTMLButtonElement>('#dpAuto');
   const dpQuick = nodo<HTMLElement>('#dpQuick');
   const dpRiskOut = nodo<HTMLElement>('#dpRiskOut');
   const dpRewardOut = nodo<HTMLElement>('#dpRewardOut');
   const dpRr = nodo<HTMLElement>('#dpRr');
+  const dpSetup = nodo<HTMLInputElement>('#dpSetup');
+  const dpInvalidacion = nodo<HTMLInputElement>('#dpInvalidacion');
+  const dpNota = nodo<HTMLTextAreaElement>('#dpNota');
+  const dpAccBalance = nodo<HTMLElement>('#dpAccBalance');
+  const dpAccEquity = nodo<HTMLElement>('#dpAccEquity');
+  const dpAccPnl = nodo<HTMLElement>('#dpAccPnl');
+  const dpAccMargin = nodo<HTMLElement>('#dpAccMargin');
+  const dpAccFree = nodo<HTMLElement>('#dpAccFree');
+  const dpAccLevel = nodo<HTMLElement>('#dpAccLevel');
   const dpError = nodo<HTMLElement>('#dpError');
   const dpSubmit = nodo<HTMLButtonElement>('#dpSubmit');
 
@@ -232,24 +295,53 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
 
   let abierto = false;
   let side: 'buy' | 'sell' = 'buy';
+  let tipoOrden: TipoOrden = 'market';
+  let precioObjetivo = 0;
+  let precioStop = 0;
+  let trailTicks = 0;
   let simbolo = '';
   let spec: InstrumentSpec | null = null;
   let entry = 0;
   let sl = 0;
   let tp = 0;
   let lots = 0.1;
-  let capital = leerCapital();
-  let capitalTocado = capital > 0;
+  // El capital vive SOLO en el diario (fuente única). Este ticket no guarda
+  // copia propia: lee el del diario en cada apertura y, al editarlo, llama
+  // a `acciones.alFijarCapital`, que fija el mismo número en el diario.
+  let capital = 1_000;
   let riesgoValor = 1;
   let riesgoUnidad: 'pct' | 'usd' = 'pct';
   let lotesManuales = false;
   let preciosTocados = false;
   let enviando = false;
+  // Bloqueo por margen del último render: si ni el lote mínimo cabe en el
+  // margen libre, el envío se corta aquí con el aviso ya pintado, en vez de
+  // dejar que el papel responda «Not enough free margin».
+  let cuentaNativa: AccountSummary | null = null;
 
   const fmt = new Intl.NumberFormat(locale(), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+
+  /** Paso 5: intención leída del ticket. Vacía = sin campo (no bloquea operar). */
+  function intencionActual(): Intencion | undefined {
+    const setup = dpSetup.value.trim();
+    const invalidacion = dpInvalidacion.value.trim();
+    const nota = dpNota.value.trim();
+    if (!setup && !invalidacion && !nota) return undefined;
+    return {
+      ...(setup ? { setup } : {}),
+      ...(invalidacion ? { invalidacion } : {}),
+      ...(nota ? { nota } : {}),
+    };
+  }
+
+  function limpiarIntencion(): void {
+    dpSetup.value = '';
+    dpInvalidacion.value = '';
+    dpNota.value = '';
+  }
 
   function dinero(valor: number): string {
     return `$${fmt.format(Number.isFinite(valor) ? valor : 0)}`;
@@ -299,6 +391,9 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
   function mostrarError(mensaje: string): void {
     dpError.textContent = mensaje;
     dpError.classList.add('on');
+    // El error cambia el alto del panel: reposicionar para que quepa entero
+    // en el viewport sin scroll interno al aparecer el mensaje.
+    if (!panel.hidden) posicionarPanel();
   }
 
   function datosRiesgo() {
@@ -310,14 +405,50 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     };
   }
 
+  /** Precio de referencia de la orden: objetivo si hay tipo, marca si es a mercado. */
+  function precioReferencia(): number {
+    return tipoOrden === 'market' ? entry : precioObjetivo;
+  }
+
   function motivoInvalido(): string | null {
     if (!spec) return t('trade.sinDatos');
     if (!(entry > 0)) return t('trade.sinPrecio');
     if (!(lots > 0)) return t('trade.errorCantidad');
-    if (!(sl > 0) || !(tp > 0)) return t('trade.errorNiveles');
-    if (side === 'buy' && !(sl < entry && tp > entry)) return t('trade.errorNivelesCompra');
-    if (side === 'sell' && !(sl > entry && tp < entry)) return t('trade.errorNivelesVenta');
+    if (tipoOrden !== 'market') {
+      if (!(precioObjetivo > 0)) return t('trade.errorPrecioObjetivo');
+      if (side === 'buy' && tipoOrden === 'limit' && !(precioObjetivo < entry)) return t('trade.errorLimiteCompra');
+      if (side === 'sell' && tipoOrden === 'limit' && !(precioObjetivo > entry)) return t('trade.errorLimiteVenta');
+      if (side === 'buy' && tipoOrden === 'stop' && !(precioObjetivo > entry)) return t('trade.errorStopCompra');
+      if (side === 'sell' && tipoOrden === 'stop' && !(precioObjetivo < entry)) return t('trade.errorStopVenta');
+      if (tipoOrden === 'stopLimit') {
+        if (!(precioStop > 0)) return t('trade.errorPrecioStop');
+        if (side === 'buy' && !(precioStop > entry && precioObjetivo >= precioStop)) return t('trade.errorStopLimiteCompra');
+        if (side === 'sell' && !(precioStop < entry && precioObjetivo <= precioStop)) return t('trade.errorStopLimiteVenta');
+      }
+    }
+    // SL/TP son opcionales y manuales (decisión 2026-12-10): se pueden
+    // deixar vacíos y operar sin ellos; el usuario los configura en la
+    // gráfica sobre la posición (líneas arrastrables del motor). Solo se
+    // valida el lado cuando están puestos.
+    const referencia = precioReferencia();
+    if (sl > 0 && side === 'buy' && !(sl < referencia)) return t('trade.errorNivelesCompra');
+    if (sl > 0 && side === 'sell' && !(sl > referencia)) return t('trade.errorNivelesVenta');
+    if (tp > 0 && side === 'buy' && !(tp > referencia)) return t('trade.errorNivelesCompra');
+    if (tp > 0 && side === 'sell' && !(tp < referencia)) return t('trade.errorNivelesVenta');
     return null;
+  }
+
+  function pintarCuenta(): void {
+    const resumen = resumenCuenta(cuentaNativa, capital);
+    dpAccBalance.textContent = dinero(resumen.saldo);
+    dpAccEquity.textContent = dinero(resumen.equity);
+    dpAccPnl.textContent = dinero(resumen.pnlAbierto);
+    dpAccPnl.className =
+      resumen.pnlAbierto > 0 ? 'is-up' : resumen.pnlAbierto < 0 ? 'is-down' : '';
+    dpAccMargin.textContent = dinero(resumen.margenUsado);
+    dpAccFree.textContent = dinero(resumen.margenLibre);
+    dpAccLevel.textContent =
+      resumen.nivelMargen === null ? '—' : `${resumen.nivelMargen.toFixed(0)}%`;
   }
 
   function render(): void {
@@ -335,8 +466,12 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     setValor(dpRisk, riesgoValor > 0 ? riesgoValor.toFixed(2) : '');
     dpRiskUnit.value = riesgoUnidad;
 
+    let excesoMinimo = 0;
+    let objetivoRiesgo = 0;
     if (!lotesManuales) {
       const objetivo = riesgoUnidad === 'pct' ? (capital * riesgoValor) / 100 : riesgoValor;
+      objetivoRiesgo = objetivo;
+      excesoMinimo = excesoPorMinimo(objetivo, datosRiesgo());
       lots = redondearLotes(lotesDesdeRiesgo(objetivo, datosRiesgo()));
     } else {
       const riesgo = riesgoDesdeLotes(lots, datosRiesgo());
@@ -345,22 +480,71 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
       setValor(dpRisk, riesgoValor > 0 ? riesgoValor.toFixed(2) : '');
     }
 
+    // El lotaje del usuario MANDA (decisión 2026-12-10): nada se recorta ni
+    // se bloquea por margen. Si el pedido no cabe en el margen libre, el
+    // ticket avisa cuánto necesita y cuánto hay; al enviar, el papel
+    // rechaza con su mensaje, como en un bróker real.
+    const libre = resumenCuenta(cuentaNativa, capital).margenLibre;
+    const aviso = avisoMargen(lots, {
+      price: precioReferencia(),
+      multiplier: spec.multiplier,
+      leverage: LEVERAGE_PAPEL,
+      freeMargin: libre,
+      contractSize: contrato(),
+      minimo: spec.minQuantity > 0 ? spec.minQuantity : 0.01,
+    });
+    if (!aviso.cabe) {
+      dpLotInfo.textContent = `⚠ ${t('trade.sinMargen', {
+        necesita: dinero(aviso.necesario),
+        libre: dinero(libre),
+      })}`;
+    } else if (!lotesManuales && excesoMinimo > 0) {
+      // B6-A: avisar sin bloquear cuando el lote mínimo fuerza más riesgo del buscado.
+      dpLotInfo.textContent = `⚠ ${t('trade.riesgoRealMayor', { buscado: dinero(objetivoRiesgo), real: dinero(objetivoRiesgo + excesoMinimo) })}`;
+    } else {
+      dpLotInfo.textContent = '';
+    }
+    dpLotInfo.hidden = dpLotInfo.textContent === '';
     setValor(dpLots, lots > 0 ? lots.toFixed(2) : '');
     setValor(dpSl, sl > 0 ? precio(sl) : '');
     setValor(dpTp, tp > 0 ? precio(tp) : '');
     dpSl.step = String(pip());
     dpTp.step = String(pip());
+    // Paso 2: steppers reales de la ficha y tipo/precio/trailing del ticket.
+    dpPrice.step = String(pip());
+    dpStopPrice.step = String(pip());
+    dpLots.step = String(spec.minQuantity > 0 ? spec.minQuantity : 0.01);
+    dpType.value = tipoOrden;
+    dpStopPriceRow.hidden = tipoOrden !== 'stopLimit';
+    dpPrice.disabled = tipoOrden === 'market';
+    setValor(dpPrice, tipoOrden === 'market' ? precio(entry) : precioObjetivo > 0 ? precio(precioObjetivo) : '');
+    setValor(dpStopPrice, precioStop > 0 ? precio(precioStop) : '');
+    setValor(dpTrailTicks, trailTicks > 0 ? String(Math.round(trailTicks)) : '');
+    dpTrailInfo.textContent =
+      trailTicks > 0 ? `${precio(trailingDesdeTicks(trailTicks, pip()))} · ${t('trade.ticks')}` : '';
+    dpPriceInfo.textContent =
+      tipoOrden === 'market' ? `${precio(entry)} · ${t('trade.tipoMercado')}` : '';
 
-    const distSl = Math.abs(entry - sl) / pip();
-    const distTp = Math.abs(tp - entry) / pip();
-    dpSlInfo.textContent = `${precio(sl)} · ${distSl.toFixed(1)} ${etiquetaDistancia()}`;
-    dpTpInfo.textContent = `${precio(tp)} · ${distTp.toFixed(1)} ${etiquetaDistancia()}`;
+    const distSl = Math.abs(precioReferencia() - sl) / pip();
+    const distTp = Math.abs(tp - precioReferencia()) / pip();
+    dpSlInfo.textContent = sl > 0 ? `${precio(sl)} · ${distSl.toFixed(1)} ${etiquetaDistancia()}` : '';
+    dpTpInfo.textContent = tp > 0 ? `${precio(tp)} · ${distTp.toFixed(1)} ${etiquetaDistancia()}` : '';
 
-    const riesgo = riesgoDesdeLotes(lots, datosRiesgo());
-    const beneficio = lots * Math.abs(tp - entry) * contrato() * conversion();
+    // Preview neto por nivel (una sola fuente de costes: la del diario).
+    const preview = previewPorNiveles({
+      side,
+      entry: precioReferencia(),
+      stopLoss: sl,
+      takeProfit: tp,
+      quantity: esForex() ? lots * contrato() : lots,
+      spec,
+    });
+    const riesgo = preview.riesgoNeto * conversion();
+    const beneficio = preview.beneficioNeto * conversion();
     dpRiskOut.textContent = dinero(riesgo);
     dpRewardOut.textContent = dinero(beneficio);
-    dpRr.textContent = riesgo > 0 ? `1:${(beneficio / riesgo).toFixed(2)}` : '—';
+    dpRr.textContent = preview.rrNeto > 0 ? `1:${preview.rrNeto.toFixed(2)}` : '—';
+    pintarCuenta();
 
     const cantidad = esForex()
       ? `${lots.toFixed(2)} ${t('trade.lotes')}`
@@ -442,8 +626,12 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     const r = rectGrafico();
     const d = root.getBoundingClientRect();
     const anchoMax = Math.min(360, r.width - 16);
+    const altoViewport = typeof window !== 'undefined' ? window.innerHeight : r.height;
+    // Medir el alto natural sin el tope anterior: el contenido manda.
+    panel.style.maxHeight = 'none';
     let left = 0;
     let top = 0;
+    let ph = 0;
 
     if (edge === 'left' || edge === 'right') {
       const disponible =
@@ -452,7 +640,7 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
         // Cabe al lado de la barra: no la tapa.
         panel.style.width = `${Math.min(360, disponible)}px`;
         const pw = panel.offsetWidth;
-        const ph = panel.offsetHeight;
+        ph = panel.offsetHeight;
         left = edge === 'left' ? d.right + 8 : d.left - pw - 8;
         top = d.top;
         if (edge === 'right' && left < r.left + 8) left = d.right + 8;
@@ -461,38 +649,62 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
       } else {
         // Móvil estrecho: hoja inferior, como el Trade sheet de LuxAlgo.
         panel.style.width = `${anchoMax}px`;
-        const ph = panel.offsetHeight;
+        ph = panel.offsetHeight;
         left = r.left + 8;
         top = Math.max(r.top + 8, r.bottom - ph - 8);
       }
     } else {
       panel.style.width = `${anchoMax}px`;
       const pw = panel.offsetWidth;
-      const ph = panel.offsetHeight;
+      ph = panel.offsetHeight;
+      // En pantallas bajas el alto natural manda sobre el gráfico: el
+      // objetivo es que todo el panel quepa en el viewport sin scroll.
+      const altoViewport2 = typeof window !== 'undefined' ? window.innerHeight : r.height;
       if (edge === 'top') {
         top = d.bottom + 8;
         left = d.left + d.width / 2 - pw / 2;
-        if (top + ph > r.bottom - 8) top = d.top - ph - 8;
+        if (top + ph > altoViewport2 - 8) top = altoViewport2 - ph - 8;
       } else {
         top = d.top - ph - 8;
         left = d.left + d.width / 2 - pw / 2;
-        if (top < r.top + 8) top = d.bottom + 8;
+        if (top < 8) top = 8;
       }
       left = clamp(left, r.left + 8, Math.max(r.left + 8, r.right - pw - 8));
-      top = clamp(top, r.top + 8, Math.max(r.top + 8, r.bottom - ph - 8));
+      top = clamp(top, 8, Math.max(8, altoViewport2 - ph - 8));
     }
 
+    // El tope es el viewport, no solo el gráfico: en pantallas bajas el
+    // panel completo (con cuenta y botón) debe verse sin scroll interno.
+    // `ph` ya es el alto natural medido sin tope: se respeta entero si cabe
+    // en el viewport (con 8px de aire por lado); solo se recorta si no cabe.
+    const altoMax = Math.max(240, Math.min(ph, altoViewport - 16));
+    panel.style.maxHeight = `${altoMax}px`;
+    const phReal = panel.offsetHeight;
+    top = clamp(top, 8, Math.max(8, altoViewport - phReal - 8));
     panel.style.left = `${left}px`;
     panel.style.top = `${top}px`;
-    panel.style.maxHeight = `${Math.max(240, r.height - 24)}px`;
   }
 
+  /**
+   * SL/TP nacen VACÍOS en manual (decisión del usuario, 2026-12-10): nada de
+   * 20/40 ticks impuestos — de ahí salía el R:R fijo 1:2.00. El usuario
+   * pone los suyos (y en la gráfica mueve las líneas sobre la posición);
+   * el R:R se calcula solo cuando ambos existen. Al cambiar de lado se
+   * conservan los que hubiera escritos, sin inventar niveles nuevos.
+   */
   function fijarPreciosPorDefecto(): void {
-    const paso = pip();
-    const dir = side === 'buy' ? 1 : -1;
-    sl = entry - dir * 20 * paso;
-    tp = entry + dir * 40 * paso;
     preciosTocados = false;
+  }
+
+  /** Precio objetivo por defecto según tipo/lado (10 ticks a favor/en contra de la marca). */
+  function fijarPrecioObjetivoPorDefecto(): void {
+    const paso = pip();
+    if (tipoOrden === 'limit') precioObjetivo = side === 'buy' ? entry - 10 * paso : entry + 10 * paso;
+    else if (tipoOrden === 'stop') precioObjetivo = side === 'buy' ? entry + 10 * paso : entry - 10 * paso;
+    else if (tipoOrden === 'stopLimit') {
+      precioStop = side === 'buy' ? entry + 10 * paso : entry - 10 * paso;
+      precioObjetivo = side === 'buy' ? precioStop + 5 * paso : precioStop - 5 * paso;
+    }
   }
 
   function abrirOperacion(): void {
@@ -506,14 +718,18 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     simbolo = contexto.symbol;
     spec = contexto.spec;
     entry = contexto.price;
-    if (!capitalTocado && contexto.capital > 0) capital = contexto.capital;
-    if (!(capital > 0)) capital = 1000;
+    cuentaNativa = contexto.cuenta;
+    capital = contexto.capital > 0 ? contexto.capital : 1_000;
 
     if (cambioSimbolo || !abierto) {
       lots = 0.1;
       lotesManuales = false;
       riesgoValor = 1;
       riesgoUnidad = 'pct';
+      tipoOrden = 'market';
+      precioObjetivo = 0;
+      precioStop = 0;
+      trailTicks = 0;
       fijarPreciosPorDefecto();
     }
 
@@ -539,6 +755,19 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
   function toggleOperacion(): void {
     if (abierto) cerrarOperacion();
     else abrirOperacion();
+  }
+
+  function actualizarCuenta(cuenta: AccountSummary | null): void {
+    cuentaNativa = cuenta;
+    // Re-render completo (no solo pintar la cuenta): si el margen libre
+    // cambió, el lote debe re-toparse en caliente antes del próximo envío.
+    if (abierto) render();
+  }
+
+  function sincronizarCapital(nuevo: number): void {
+    if (!Number.isFinite(nuevo) || nuevo <= 0) return;
+    capital = nuevo;
+    if (abierto) render();
   }
 
   function actualizarPrecio(nuevo: number): void {
@@ -693,13 +922,23 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     render();
   });
 
-  dpCapital.addEventListener('input', () => {
+  // Fuente única: el campo no guarda copia local. Al confirmar el valor
+  // («change», no por tecla) lo fija en el diario vía `alFijarCapital`; el
+  // diario emite `capital:changed` y el papel ajusta su saldo con el delta.
+  dpCapital.addEventListener('change', () => {
     const valor = Number(dpCapital.value);
-    capital = Number.isFinite(valor) && valor > 0 ? valor : 0;
-    capitalTocado = true;
-    guardarCapital(capital);
-    limpiarError();
-    render();
+    if (!Number.isFinite(valor) || valor <= 0) {
+      render();
+      return;
+    }
+    void acciones
+      .alFijarCapital(valor)
+      .then((aplicado) => {
+        capital = aplicado;
+        limpiarError();
+        render();
+      })
+      .catch(() => render());
   });
 
   dpRiskUnit.addEventListener('change', () => {
@@ -720,16 +959,46 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     render();
   });
 
+  dpType.addEventListener('change', () => {
+    const valor = dpType.value;
+    tipoOrden = valor === 'limit' || valor === 'stop' || valor === 'stopLimit' ? valor : 'market';
+    if (tipoOrden !== 'market' && !(precioObjetivo > 0)) fijarPrecioObjetivoPorDefecto();
+    if (tipoOrden === 'stopLimit' && !(precioStop > 0)) fijarPrecioObjetivoPorDefecto();
+    limpiarError();
+    render();
+    posicionarPanel();
+  });
+
+  dpPrice.addEventListener('input', () => {
+    const valor = Number(dpPrice.value);
+    precioObjetivo = Number.isFinite(valor) && valor > 0 ? valor : 0;
+    limpiarError();
+    render();
+  });
+  dpStopPrice.addEventListener('input', () => {
+    const valor = Number(dpStopPrice.value);
+    precioStop = Number.isFinite(valor) && valor > 0 ? valor : 0;
+    limpiarError();
+    render();
+  });
+  dpTrailTicks.addEventListener('input', () => {
+    const valor = Number(dpTrailTicks.value);
+    trailTicks = Number.isFinite(valor) && valor > 0 ? Math.round(valor) : 0;
+    limpiarError();
+    render();
+  });
+
   dpSl.addEventListener('input', () => {
     const valor = Number(dpSl.value);
-    if (Number.isFinite(valor) && valor > 0) sl = valor;
+    // Vacío = sin stop loss (operar sin SL es válido): no se arrastra el valor anterior.
+    sl = Number.isFinite(valor) && valor > 0 ? valor : 0;
     preciosTocados = true;
     limpiarError();
     render();
   });
   dpTp.addEventListener('input', () => {
     const valor = Number(dpTp.value);
-    if (Number.isFinite(valor) && valor > 0) tp = valor;
+    tp = Number.isFinite(valor) && valor > 0 ? valor : 0;
     preciosTocados = true;
     limpiarError();
     render();
@@ -770,14 +1039,21 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     enviando = true;
     render();
     try {
+      const trailingStop = trailingDesdeTicks(trailTicks, pip());
       const resultado = await acciones.alEnviar({
         side,
         quantity: esForex() ? lots * contrato() : lots,
-        stopLoss: sl,
-        takeProfit: tp,
+        type: tipoOrden,
+        ...(tipoOrden !== 'market' ? { price: precioObjetivo } : {}),
+        ...(tipoOrden === 'stopLimit' ? { stopPrice: precioStop } : {}),
+        ...(sl > 0 ? { stopLoss: sl } : {}),
+        ...(tp > 0 ? { takeProfit: tp } : {}),
+        ...(trailingStop > 0 ? { trailingStop } : {}),
+        ...((intencionActual()) ? { intencion: intencionActual() } : {}),
       });
       if (resultado.ok) {
         acciones.aviso(t('trade.ok'));
+        limpiarIntencion();
         cerrarOperacion();
       } else {
         mostrarError(t('trade.error', { detalle: resultado.motivo }));
@@ -805,6 +1081,8 @@ export function crearVistaDock(acciones: AccionesDock): VistaDock {
     abrirOperacion,
     cerrarOperacion,
     actualizarPrecio,
+    actualizarCuenta,
+    sincronizarCapital,
     reposicionar: () => {
       aplicarPosicion();
       if (abierto) posicionarPanel();
