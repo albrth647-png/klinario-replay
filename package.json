@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "description": "Klinario Replay: replay manual y diario de operaciones para cualquier mercado, 100 % local",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",

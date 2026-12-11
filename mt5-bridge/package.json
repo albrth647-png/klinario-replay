@@ -9,10 +9,11 @@
     "compile": "npx tsc mt5-client.ts --module esnext --target es2022 --outDir dist --esModuleInterop --skipLibCheck"
   },
   "dependencies": {
+    "tsx": "^4.0.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "tsx": "^4.0.0",
+    "@types/node": "^22.20.7",
     "typescript": "^5.9.0"
   }
 }
