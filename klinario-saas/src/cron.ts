@@ -18,7 +18,7 @@ export async function runScheduled(env: Env): Promise<void> {
     await env.DB.prepare(
       `UPDATE entitlements
          SET status = 'expired', updated_at = ?
-       WHERE status IN ('active', 'trial')
+       WHERE status = 'active'
          AND expires_at IS NOT NULL
          AND expires_at < ?`,
     )
@@ -102,7 +102,7 @@ export async function runScheduled(env: Env): Promise<void> {
               .first<{ status: string; expires_at: number | null }>();
             const base =
               actual !== null &&
-              (actual.status === 'active' || actual.status === 'trial') &&
+              actual.status === 'active' &&
               actual.expires_at !== null &&
               actual.expires_at > now
                 ? actual.expires_at

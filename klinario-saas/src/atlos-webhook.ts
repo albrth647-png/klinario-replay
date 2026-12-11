@@ -180,7 +180,7 @@ export async function atlosWebhook(request: Request, env: Env): Promise<Response
   const now = nowSeconds();
   const base =
     actual !== null &&
-    (actual.status === 'active' || actual.status === 'trial') &&
+    actual.status === 'active' &&
     actual.expires_at !== null &&
     actual.expires_at > now
       ? actual.expires_at

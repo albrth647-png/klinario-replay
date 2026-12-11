@@ -71,7 +71,7 @@ const HTML = `<!doctype html>
 
     <p id="msg" class="msg" role="status" aria-live="polite"></p>
     <p id="ok" class="ok" role="status" aria-live="polite" hidden></p>
-    <p class="hint" id="hint">Los usuarios nuevos reciben 7 días de prueba.</p>
+    <p class="hint" id="hint">Los usuarios nuevos entran en el plan Esencial, gratis para siempre.</p>
   </section>
 </main>
 <script>

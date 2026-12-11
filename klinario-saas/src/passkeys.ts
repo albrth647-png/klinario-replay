@@ -16,7 +16,6 @@ import {
 import { crearAccessToken, crearSesion, requireUser } from './auth.ts';
 
 const CHALLENGE_TTL = 300;
-const TRIAL_DAYS = 7;
 
 type RpConfig = { rpID: string; rpName: string; origin: string };
 
@@ -72,11 +71,10 @@ export async function passkeyRegisterOptions(request: Request, env: Env): Promis
   } else {
     userId = crypto.randomUUID();
     const now = nowSeconds();
-    const trialEnds = now + TRIAL_DAYS * 24 * 60 * 60;
     await env.DB.prepare(
-      'INSERT INTO users (id, email, trial_ends_at, created_at) VALUES (?, NULL, ?, ?)',
+      'INSERT INTO users (id, email, created_at) VALUES (?, NULL, ?)',
     )
-      .bind(userId, trialEnds, now)
+      .bind(userId, now)
       .run();
     isNew = true;
   }
@@ -158,12 +156,6 @@ export async function passkeyRegisterVerify(request: Request, env: Env): Promise
     .run();
 
   await env.CHALLENGES.delete(`challenge:reg:${userId}`);
-
-  await env.DB.prepare(
-    'UPDATE users SET trial_ends_at = COALESCE(trial_ends_at, ?) WHERE id = ?',
-  )
-    .bind(now + TRIAL_DAYS * 24 * 60 * 60, userId)
-    .run();
 
   const { count } = (await env.DB.prepare(
     'SELECT COUNT(*) AS count FROM credentials WHERE user_id = ?',
@@ -420,11 +412,10 @@ export async function otpRequest(request: Request, env: Env): Promise<Response> 
 
     if (row === null) {
       userId = crypto.randomUUID();
-      const trialEnds = now + TRIAL_DAYS * 24 * 60 * 60;
       await env.DB.prepare(
-        'INSERT INTO users (id, email, trial_ends_at, created_at) VALUES (?, ?, ?, ?)',
+        'INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)',
       )
-        .bind(userId, email, trialEnds, now)
+        .bind(userId, email, now)
         .run();
     } else {
       userId = row.id;

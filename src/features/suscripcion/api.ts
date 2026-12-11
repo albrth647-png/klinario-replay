@@ -81,8 +81,20 @@ function lecturaEntitlement(): Entitlement {
 
 function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlement): Entitlement {
   const status = typeof payload.status === 'string' ? payload.status : (datos.status ?? 'none');
+  // Fase 1 (planes por nivel): el Worker ya no emite 'trial'. Esencial llega
+  // como status 'none'/'expired'/'cancelled' con plan 'esencial' y sus
+  // features firmadas: se mapea a licencia y mandan las features del token
+  // (sin export/coach/script/mt5 en Esencial). Se conserva 'trial' -> 'prueba'
+  // solo para leer tokens viejos durante su gracia de 24 h.
+  const esEsencial =
+    (status === 'none' || status === 'expired' || status === 'cancelled') &&
+    (payload['plan'] === 'esencial' || datos.plan === 'esencial');
   const estado =
-    status === 'active' ? 'licencia' : status === 'trial' ? 'prueba' : 'lectura';
+    status === 'active' || esEsencial
+      ? 'licencia'
+      : status === 'trial'
+        ? 'prueba'
+        : 'lectura';
 
   const exp = typeof payload.exp === 'number' ? payload.exp : 0;
   // S5-6: manda el JWT verificado. El cuerpo HTTP solo rellena si el token no

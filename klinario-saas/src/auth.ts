@@ -122,11 +122,10 @@ export async function deviceAuth(request: Request, env: Env): Promise<Response> 
   const userId = crypto.randomUUID();
   const now = nowSeconds();
 
-  const trialEnds = now + 7 * 24 * 60 * 60;
   await env.DB.prepare(
-    'INSERT INTO users (id, email, trial_ends_at, created_at) VALUES (?, NULL, ?, ?)',
+    'INSERT INTO users (id, email, created_at) VALUES (?, NULL, ?)',
   )
-    .bind(userId, trialEnds, now)
+    .bind(userId, now)
     .run();
 
   const { sessionId, refreshToken } = await crearSesion(env, request, userId, crypto.randomUUID());

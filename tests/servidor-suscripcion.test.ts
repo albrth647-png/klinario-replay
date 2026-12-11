@@ -870,6 +870,22 @@ describe('suscripcion/api: remoto', () => {
     expect(ent.diasRestantes).toBeGreaterThan(0);
   });
 
+  test('desdeToken Fase 1: Esencial (none/expired con plan esencial) es licencia con features firmadas', async () => {
+    const api = await cargarApiRemota();
+    plataforma.mapa.set('auth:access_token', 'acc');
+    sembrarTokenValido(
+      { status: 'none', plan: 'esencial', exp: FUTURO, features: ['replay', 'journal', 'import'] },
+      { status: 'none', plan: 'esencial', expires_at: null },
+    );
+    const ent = await api.leerEntitlement();
+    expect(ent.estado).toBe('licencia');
+    expect(ent.puedeReplay).toBe(true);
+    expect(ent.puedeImportar).toBe(true);
+    expect(ent.puedeDescargar).toBe(false);
+    expect(ent.puedeExportar).toBe(false);
+    expect(ent.coachVisible).toBe(false);
+  });
+
   test('desdeToken: expires_at string inválida y null caen a exp del payload', async () => {
     const api = await cargarApiRemota();
     plataforma.mapa.set('auth:access_token', 'acc');
