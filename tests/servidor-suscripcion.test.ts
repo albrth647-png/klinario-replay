@@ -120,19 +120,28 @@ describe('shared/entitlement', () => {
       puedeExportar: true,
       puedeImportar: true,
       coachVisible: true,
+      puedePapel: true,
+      puedeScript: true,
+      puedeMt5: true,
+      puedeDescargarUno: false,
     });
     expect(entitlementActivo('KL-ABCDEF-1').codigoPropio).toBe('KL-ABCDEF-1');
     expect('codigoPropio' in entitlementActivo()).toBe(false);
   });
 
   test('permisosDe es fail-closed sin derecho o en lectura', () => {
-    const cerrado = { replay: false, descargar: false, exportar: false, coachVisible: false, lectura: true };
+    const cerrado = { replay: false, descargar: false, descargarUno: false, exportar: false, importar: false, papel: false, script: false, mt5: false, coachVisible: false, lectura: true };
     expect(permisosDe(null)).toEqual(cerrado);
     expect(permisosDe({ ...entitlementActivo(), estado: 'lectura' })).toEqual(cerrado);
     expect(permisosDe(entitlementActivo())).toEqual({
       replay: true,
       descargar: true,
+      descargarUno: false,
       exportar: true,
+      importar: true,
+      papel: true,
+      script: true,
+      mt5: true,
       coachVisible: true,
       lectura: false,
     });
@@ -142,21 +151,21 @@ describe('shared/entitlement', () => {
   test('permisosDe respeta cada flag puede* por separado (B1)', () => {
     const base = entitlementActivo();
     expect(permisosDe({ ...base, puedeReplay: false })).toEqual({
-      replay: false, descargar: true, exportar: true, coachVisible: true, lectura: false,
+      replay: false, descargar: true, descargarUno: false, exportar: true, importar: true, papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
     });
     expect(permisosDe({ ...base, puedeDescargar: false })).toEqual({
-      replay: true, descargar: false, exportar: true, coachVisible: true, lectura: false,
+      replay: true, descargar: false, descargarUno: false, exportar: true, importar: true, papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
     });
     expect(permisosDe({ ...base, puedeExportar: false })).toEqual({
-      replay: true, descargar: true, exportar: false, coachVisible: true, lectura: false,
+      replay: true, descargar: true, descargarUno: false, exportar: false, importar: true, papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
     });
     expect(permisosDe({ ...base, coachVisible: false })).toEqual({
-      replay: true, descargar: true, exportar: true, coachVisible: false, lectura: false,
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true, papel: true, script: true, mt5: true, coachVisible: false, lectura: false,
     });
   });
 
   test('permisosDe cierra todo con el derecho vencido y respeta la gracia de 24 h (B1/S5-5)', () => {
-    const cerrado = { replay: false, descargar: false, exportar: false, coachVisible: false, lectura: true };
+    const cerrado = { replay: false, descargar: false, descargarUno: false, exportar: false, importar: false, papel: false, script: false, mt5: false, coachVisible: false, lectura: true };
     const ahora = Math.floor(Date.now() / 1000);
     // Vencido hace mucho (más allá de la gracia): cerrado aunque los flags digan true.
     expect(permisosDe({ ...entitlementActivo(), expiresAt: 2000 })).toEqual(cerrado);
@@ -868,6 +877,22 @@ describe('suscripcion/api: remoto', () => {
     expect(ent.puedeReplay).toBe(true);
     expect(ent.coachVisible).toBe(true);
     expect(ent.diasRestantes).toBeGreaterThan(0);
+  });
+
+  test('desdeToken Fase 1: Esencial (none/expired con plan esencial) es licencia con features firmadas', async () => {
+    const api = await cargarApiRemota();
+    plataforma.mapa.set('auth:access_token', 'acc');
+    sembrarTokenValido(
+      { status: 'none', plan: 'esencial', exp: FUTURO, features: ['replay', 'journal', 'import'] },
+      { status: 'none', plan: 'esencial', expires_at: null },
+    );
+    const ent = await api.leerEntitlement();
+    expect(ent.estado).toBe('licencia');
+    expect(ent.puedeReplay).toBe(true);
+    expect(ent.puedeImportar).toBe(true);
+    expect(ent.puedeDescargar).toBe(false);
+    expect(ent.puedeExportar).toBe(false);
+    expect(ent.coachVisible).toBe(false);
   });
 
   test('desdeToken: expires_at string inválida y null caen a exp del payload', async () => {

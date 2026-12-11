@@ -290,5 +290,14 @@ export function crearMt5(ctx: Dep): { abrir(): void } {
     });
   }
 
-  return { abrir: showWizard };
+  function abrir(): void {
+    // Fase 2: el puente MT5 es de Arsenal; sin el permiso firmado ni se abre.
+    if (!ctx().entitlement.permisos().mt5) {
+      ctx().shell.toast(t('lectura.mt5'));
+      return;
+    }
+    showWizard();
+  }
+
+  return { abrir };
 }

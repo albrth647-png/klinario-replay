@@ -5,7 +5,6 @@
 CREATE TABLE IF NOT EXISTS users (
   id             TEXT PRIMARY KEY,
   email          TEXT UNIQUE,
-  trial_ends_at  INTEGER,
   created_at     INTEGER NOT NULL
 );
 
@@ -69,7 +68,7 @@ CREATE TABLE IF NOT EXISTS entitlements (
   user_id     TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   plan_id     TEXT NOT NULL REFERENCES plans(id),
   status      TEXT NOT NULL
-              CHECK (status IN ('active', 'trial', 'expired', 'cancelled')),
+              CHECK (status IN ('active', 'expired', 'cancelled')),
   starts_at   INTEGER NOT NULL,
   expires_at  INTEGER,
   updated_at  INTEGER NOT NULL

@@ -143,7 +143,8 @@ export function crearBiblioteca(ctx: Dep): LibraryApi {
       } catch {
         /* ignore */
       }
-      if (!entitlement.permisos().descargar) {
+      const permisosLib = entitlement.permisos();
+      if (!permisosLib.descargar && !permisosLib.descargarUno) {
         ctx().shell.toast(t('dl.modoLectura'));
         dom.lib.close();
         ctx().auth?.montar?.();

@@ -226,6 +226,50 @@ describe('diario', () => {
     expect(store.addTrade).toHaveBeenCalledTimes(1);
   });
 
+  // Fase 0 Esencial: el diario guarda hasta 10 operaciones creadas; al
+  // llegar al tope no se anota la siguiente (las existentes se siguen viendo).
+  function permisosEsencial() {
+    return {
+      replay: true,
+      descargar: false,
+      descargarUno: true,
+      exportar: false,
+      importar: true,
+      papel: false,
+      script: false,
+      mt5: false,
+      coachVisible: false,
+      lectura: false,
+    };
+  }
+
+  test('Fase 0 Esencial: con 10 operaciones no anota la siguiente', async () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosEsencial());
+    const store = ctx.store as unknown as Espias;
+    store.listTrades.mockResolvedValue(Array.from({ length: 10 }, () => trade()));
+    const diario = crearDiario(() => ctx);
+
+    await diario.registrarFill(fill());
+    await diario.registrarFill(fill({ side: 'sell', price: 1.12, time: 2_000, reason: 'close' }));
+
+    expect(store.addTrade).not.toHaveBeenCalled();
+    expect(ctx.shell.toast).toHaveBeenCalledWith(expect.stringContaining('10 operaciones'));
+  });
+
+  test('Fase 0 Esencial: con 9 operaciones todavía anota la décima', async () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosEsencial());
+    const store = ctx.store as unknown as Espias;
+    store.listTrades.mockResolvedValue(Array.from({ length: 9 }, () => trade()));
+    const diario = crearDiario(() => ctx);
+
+    await diario.registrarFill(fill());
+    await diario.registrarFill(fill({ side: 'sell', price: 1.12, time: 2_000, reason: 'close' }));
+
+    expect(store.addTrade).toHaveBeenCalledTimes(1);
+  });
+
   test('usa el pnl del motor cuando llega, y el contrario si no hay apertura previa', async () => {
     const ctx = ctxFalso();
     const store = ctx.store as unknown as Espias;
@@ -291,8 +335,14 @@ describe('diario', () => {
     (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
       replay: true,
       descargar: true,
+      descargarUno: false,
       exportar: true,
+      importar: true,
+      papel: true,
+      script: true,
+      mt5: true,
       coachVisible: true,
+      lectura: false,
     });
     await diario.renderCoach([]);
 
@@ -316,8 +366,14 @@ describe('diario', () => {
     (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
       replay: true,
       descargar: true,
+      descargarUno: false,
       exportar: true,
+      importar: true,
+      papel: true,
+      script: true,
+      mt5: true,
       coachVisible: true,
+      lectura: false,
     });
     store.listTrades.mockResolvedValue([
       trade({ pnl: 1 }),
@@ -353,8 +409,14 @@ describe('diario', () => {
     (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
       replay: true,
       descargar: true,
+      descargarUno: false,
       exportar: true,
+      importar: true,
+      papel: true,
+      script: true,
+      mt5: true,
       coachVisible: true,
+      lectura: false,
     });
     // La rama con serie exige dataset + ≥3 barras; sin ella no hay estado.
     ctx.estado.set({
@@ -511,8 +573,14 @@ describe('diario', () => {
     (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
       replay: true,
       descargar: true,
+      descargarUno: false,
       exportar: true,
+      importar: true,
+      papel: true,
+      script: true,
+      mt5: true,
       coachVisible: true,
+      lectura: false,
     });
     store.listTrades.mockResolvedValue([trade()]);
     await diario.exportar();

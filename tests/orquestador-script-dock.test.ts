@@ -27,6 +27,14 @@ type VistaFalsa = {
   limpiar: ReturnType<typeof vi.fn>;
 };
 
+// Fase 2: el script es de Arsenal; los tests de aplicar/abrir lo dan por abierto.
+function permisosScript(): Record<string, boolean> {
+  return {
+    replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+    papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+  };
+}
+
 function vistaFalsaScript(texto = ''): VistaFalsa {
   return {
     texto: vi.fn(() => texto),
@@ -64,6 +72,7 @@ describe('orquestador de script', () => {
 
   test('aplicar sin velas pinta el error sinDatos y no simula', () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosScript());
     (ctx.chart as unknown as Espias).barras.mockReturnValue([]);
     const script = crearScript(() => ctx);
     script.montar();
@@ -77,6 +86,7 @@ describe('orquestador de script', () => {
 
   test('aplicar con JSON inválido pinta el error de parseo', () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosScript());
     (ctx.chart as unknown as Espias).barras.mockReturnValue([{ time: 1, open: 1, high: 1, low: 1, close: 1, volume: 0 }]);
     const script = crearScript(() => ctx);
     script.montar();
@@ -89,6 +99,7 @@ describe('orquestador de script', () => {
 
   test('aplicar con un script válido simula, dibuja marcadores y pinta el resultado', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosScript());
     const bars = [
       { time: 1000, open: 100, high: 101, low: 99, close: 100.5, volume: 10 },
       { time: 2000, open: 100.5, high: 102, low: 100, close: 101.5, volume: 10 },
@@ -147,6 +158,7 @@ describe('orquestador de script', () => {
 
   test('aplicar sin chart pinta el resultado sin dibujar marcadores', () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosScript());
     const bars = [
       { time: 1000, open: 100, high: 101, low: 99, close: 100.5, volume: 10 },
       { time: 2000, open: 100.5, high: 102, low: 100, close: 101.5, volume: 10 },
@@ -169,6 +181,7 @@ describe('orquestador de script', () => {
 
   test('ejemplo escribe el ejemplo en la vista', () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosScript());
     (ctx.chart as unknown as Espias).barras.mockReturnValue([{ time: 1, open: 1, high: 1, low: 1, close: 1, volume: 0 }]);
     const script = crearScript(() => ctx);
     script.montar();
@@ -201,6 +214,7 @@ describe('orquestador de script', () => {
 
   test('abrir muestra el panel y cerrar lo oculta', () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosScript());
     const script = crearScript(() => ctx);
     script.montar();
 

@@ -66,6 +66,10 @@ describe('importador', () => {
 
   test('una lista vacía no hace nada', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+      papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+    });
     await crearImportador(() => ctx).importar([] as unknown as FileList);
 
     expect(ctx.shell.progreso).not.toHaveBeenCalled();
@@ -74,6 +78,10 @@ describe('importador', () => {
 
   test('un archivo válido se guarda, se activa y se resume', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+      papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+    });
 
     await crearImportador(() => ctx).importar([archivo()] as unknown as FileList);
 
@@ -93,6 +101,10 @@ describe('importador', () => {
 
   test('con varios archivos avisa del resumen y de los avisos de calidad', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+      papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+    });
     h.w.responder = (mensaje) => ({
       ok: true,
       parsed: parsed({
@@ -116,6 +128,10 @@ describe('importador', () => {
 
   test('si un archivo falla pero otro se guarda, informa del fallo sin abortar', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+      papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+    });
     h.w.responder = (mensaje) =>
       mensaje.name === 'malo.csv'
         ? { ok: false, error: 'CSV ilegible' }
@@ -133,6 +149,10 @@ describe('importador', () => {
 
   test('si todos fallan, no guarda y avisa del error', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+      papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+    });
     h.w.responder = () => ({ ok: false, error: 'CSV ilegible' });
 
     await crearImportador(() => ctx).importar([archivo('malo.csv')] as unknown as FileList);
@@ -144,6 +164,10 @@ describe('importador', () => {
 
   test('un fallo inesperado del almacén también se comunica', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+      papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+    });
     (ctx.store as unknown as Espias).saveDataset.mockRejectedValue(new Error('sin espacio'));
 
     await crearImportador(() => ctx).importar([archivo()] as unknown as FileList);
@@ -154,6 +178,10 @@ describe('importador', () => {
 
   test('aplica los ajustes corporativos pendientes solo al primer archivo y los limpia', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+      papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+    });
     const ajuste = { id: 'c1', type: 'split' as const, date: 1, ratio: 2 };
     ctx.estado.set({ pendingCorporate: [ajuste] });
 
@@ -169,8 +197,41 @@ describe('importador', () => {
     expect(almacen.saveDataset.mock.calls[0][0]).toMatchObject({ adjustments: [ajuste] });
   });
 
+  // Fase 0 Esencial: sin exportar, un CSV de más de 31 días se rechaza
+  // antes de guardarlo; el de exactamente 31 días sí entra.
+  test('Fase 0 Esencial: rechaza un CSV de más de 31 días', async () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: false, descargarUno: true, exportar: false, importar: true,
+      papel: false, script: false, mt5: false, coachVisible: false, lectura: false,
+    });
+    h.w.responder = () => ({ ok: true, parsed: parsed({ from: 0, to: 32 * 86_400_000 }) });
+
+    await crearImportador(() => ctx).importar([archivo()] as unknown as FileList);
+
+    expect((ctx.store as unknown as Espias).saveDataset).not.toHaveBeenCalled();
+    expect(ctx.shell.toast).toHaveBeenCalledWith(expect.stringContaining('31 días'));
+  });
+
+  test('Fase 0 Esencial: un CSV de exactamente 31 días sí se guarda', async () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: false, descargarUno: true, exportar: false, importar: true,
+      papel: false, script: false, mt5: false, coachVisible: false, lectura: false,
+    });
+    h.w.responder = () => ({ ok: true, parsed: parsed({ from: 0, to: 31 * 86_400_000 }) });
+
+    await crearImportador(() => ctx).importar([archivo()] as unknown as FileList);
+
+    expect((ctx.store as unknown as Espias).saveDataset).toHaveBeenCalledTimes(1);
+  });
+
   test('sin activo previo ni archivo mayor no inventa un activo', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true,
+      papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
+    });
     h.w.responder = () => ({ ok: true, parsed: parsed({ count: 0 }) });
 
     await crearImportador(() => ctx).importar([archivo()] as unknown as FileList);

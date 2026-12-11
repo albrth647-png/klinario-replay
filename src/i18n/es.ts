@@ -438,7 +438,17 @@ export const es = {
 
   // ---------------------------------------------------------------- lectura
   'lectura.replay': 'Modo lectura: no puedes usar el replay.',
+  'lectura.papel': 'La cuenta papel completa es de Pulso en adelante: en Esencial solo tienes el replay básico.',
   'lectura.exportar': 'Modo lectura: no puedes exportar.',
+  'lectura.importar': 'Modo lectura: no puedes importar archivos.',
+  'lectura.script': 'El script es de Arsenal: copia tu plan para usarlo.',
+  'lectura.mt5': 'El puente MT5 es de Arsenal: copia tu plan para conectarlo.',
+  'lectura.cupoImportar': 'En Esencial solo puedes importar 1 archivo CSV de velas de 1 mes por vez.',
+  'lectura.cupoBinance': 'En Esencial solo puedes descargar 1 activo de Binance: borra el anterior para cambiar de símbolo.',
+  'lectura.cupoBinanceFuente': 'En Esencial solo puedes descargar datos desde Binance.',
+  'lectura.cupoDiario': 'En Esencial el diario guarda hasta 10 operaciones: borra alguna o pasa a Pulso para seguir anotando.',
+  'lectura.cupoRango': 'En Esencial el replay y la importación admiten rangos de hasta 31 días.',
+  'lectura.mercadoBasico': 'En Esencial solo puedes operar a mercado sin SL/TP ni trailing automáticos; el resto es de Pulso en adelante.',
   'lectura.cargaActivo': 'Carga un activo para usar el replay.',
   'dl.modoLectura': 'Modo lectura: no puedes descargar datos.',
 

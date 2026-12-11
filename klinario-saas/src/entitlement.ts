@@ -3,20 +3,32 @@ import type { Auth } from './auth.ts';
 import type { Env } from './env.ts';
 import { cors, fail, json, nowSeconds } from './http.ts';
 
-const FEATURES = ['replay', 'journal', 'export', 'import', 'coach'] as const;
+// Features por nivel (docs/plan_suscripcion_pagos.md §4). Fase 1: Esencial
+// no recibe 'export' — el cupo de descarga Binance (1 activo) se cablea en
+// Fase 2 sobre el permiso único export/import (B2), no se abre aquí.
+// script/mt5 solo en Arsenal; coach desde Precisión.
+const FEATURES_ESENCIAL = ['replay', 'journal', 'import'] as const;
+const FEATURES_PULSO = [...FEATURES_ESENCIAL, 'export'] as const;
+const FEATURES_PRECISION = [...FEATURES_PULSO, 'coach'] as const;
+const FEATURES_ARSENAL = [...FEATURES_PRECISION, 'script', 'mt5'] as const;
 const ENTITLEMENT_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-type Estado = 'none' | 'trial' | 'active' | 'expired' | 'cancelled';
+// plan_id pagado -> features. Un id viejo/desconocido con fila activa vigente
+// (p. ej. '1m' aún no vencido en una BD anterior a la migración) recibe las
+// de Pulso por compatibilidad temporal: nunca coach/script/mt5.
+function featuresParaPlan(planId: string): readonly string[] {
+  if (planId === 'arsenal') return FEATURES_ARSENAL;
+  if (planId === 'precision') return FEATURES_PRECISION;
+  return FEATURES_PULSO;
+}
+
+type Estado = 'none' | 'active' | 'expired' | 'cancelled';
 
 type EntitlementRow = {
   plan_id: string;
   status: string;
   starts_at: number;
   expires_at: number | null;
-};
-
-type TrialRow = {
-  trial_ends_at: number | null;
 };
 
 async function firmarEntitlement(
@@ -62,44 +74,34 @@ export async function getEntitlement(
   let status: Estado = 'none';
   let plan: string | null = null;
   let expiresAt: number | null = null;
+  let features: readonly string[] = FEATURES_ESENCIAL;
 
+  // Sin pago activo la cuenta es Esencial (gratis permanente): token firmado
+  // con sus features y sin vencimiento de plan (el JWT vive por el TTL de 7d).
+  // Esencial no es un bloqueo: al vencer un pago se vuelve aquí.
   if (row !== null) {
-    plan = row.plan_id;
-    expiresAt = row.expires_at;
-
-    if (row.status === 'cancelled') {
+    if (row.status === 'active' && row.expires_at !== null && row.expires_at > now) {
+      status = 'active';
+      plan = row.plan_id;
+      expiresAt = row.expires_at;
+      features = featuresParaPlan(row.plan_id);
+    } else if (row.status === 'cancelled') {
       status = 'cancelled';
+      plan = 'esencial';
     } else if (row.expires_at !== null && row.expires_at <= now) {
       status = 'expired';
-    } else if (row.status === 'trial' || row.status === 'active') {
-      status = row.status;
+      plan = 'esencial';
     } else {
-      status = 'expired';
+      plan = 'esencial';
     }
+  } else {
+    plan = 'esencial';
   }
 
-  // La prueba de 7 días vive en users.trial_ends_at. Sin este paso, la cuenta
-  // recién creada tendría status 'none' aunque su trial esté vigente.
-  if (status === 'none' || status === 'expired') {
-    const trial = await env.DB.prepare('SELECT trial_ends_at FROM users WHERE id = ?')
-      .bind(auth.userId)
-      .first<TrialRow>();
-    if (trial !== null && trial.trial_ends_at !== null && trial.trial_ends_at > now) {
-      status = 'trial';
-      plan = null;
-      expiresAt = trial.trial_ends_at;
-    }
+  if (env.ENTITLEMENT_PRIVATE_KEY === undefined) {
+    return fail(request, env, 500, 'server_misconfigured', 'Server misconfigured');
   }
-
-  const features = status === 'active' || status === 'trial' ? [...FEATURES] : [];
-  let token: string | null = null;
-
-  if (features.length > 0) {
-    if (env.ENTITLEMENT_PRIVATE_KEY === undefined) {
-      return fail(request, env, 500, 'server_misconfigured', 'Server misconfigured');
-    }
-    token = await firmarEntitlement(env, auth.userId, status, plan, expiresAt, features);
-  }
+  const token = await firmarEntitlement(env, auth.userId, status, plan, expiresAt, features);
 
   return json(
     {
@@ -107,7 +109,7 @@ export async function getEntitlement(
         status,
         plan,
         expires_at: expiresAt,
-        features,
+        features: [...features],
         token,
       },
     },

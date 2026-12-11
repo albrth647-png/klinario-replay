@@ -47,9 +47,21 @@ function resumeCalidad(quality: Quality): string {
 
 export function crearImportador(ctx: Dep): { importar(files: FileList): Promise<void> } {
   async function importar(files: FileList): Promise<void> {
-    const { estado, shell, store: db } = ctx();
+    const { estado, entitlement, shell, store: db } = ctx();
+    const permisosImport = entitlement.permisos();
+    if (!permisosImport.importar) {
+      shell.toast(t('lectura.importar'));
+      return;
+    }
     const list = Array.from(files);
     if (list.length === 0) return;
+    // Fase 2 + Fase 0 cupo Esencial: 1 solo CSV por importación y rango de
+    // hasta 31 días (Pulso+ sin cupo). El rango se comprueba tras parsear
+    // cada archivo, antes de guardarlo; el de nº de archivos va por adelantado.
+    if (!permisosImport.exportar && list.length > 1) {
+      shell.toast(t('lectura.cupoImportar'));
+      return;
+    }
     const total = list.length;
     let saved = 0;
     let largest: string | null = null;
@@ -71,6 +83,12 @@ export function crearImportador(ctx: Dep): { importar(files: FileList): Promise<
           if (actions.length > 0) parsed = applyCorporateActions(parsed, actions);
         } catch (error) {
           failures.push(`${file.name}: ${error instanceof Error ? error.message : 'error'}`);
+          continue;
+        }
+        // Fase 0: en Esencial se rechaza el archivo cuyo rango (primera a
+        // última vela, en ms) supera 31 días; no aborta el resto del lote.
+        if (!permisosImport.exportar && parsed.to - parsed.from > 31 * 86_400_000) {
+          failures.push(`${file.name}: ${t('lectura.cupoRango')}`);
           continue;
         }
         shell.progreso(

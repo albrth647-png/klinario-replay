@@ -39,7 +39,7 @@ function devengoUsdt(id: string, usdt: number, extra: Partial<Evento> = {}): Eve
     txid: `0x${'a'.repeat(64)}`,
     payer: '0xPAGADOR1',
     red: 'bep20',
-    plan: '3m',
+    plan: 'precision',
     moneda: 'usdt',
     usdt,
     ...extra,
@@ -55,7 +55,7 @@ function devengoDias(id: string, dias: number, ts = AHORA, codigo = 'KL-7F3A2C-Q
     txid: `0x${id}`,
     payer: `0xPAGADOR-${id}`,
     red: 'bep20',
-    plan: '3m',
+    plan: 'precision',
     moneda: 'dias',
     dias,
   } as Evento;
@@ -162,11 +162,11 @@ describe('libro de referidos', () => {
   describe('calcularDevengo', () => {
     test('en prueba da 5 dias y corta a los 45 pendientes', () => {
       const ref = referidor({ estado: 'prueba', modo: 'dias' });
-      const primero = calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '1m', eventos: [], ts: AHORA });
+      const primero = calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: 'pulso', eventos: [], ts: AHORA });
       expect(primero).toEqual({ ok: true, moneda: 'dias', dias: 5 });
 
       const llenos: Evento[] = [devengoDias('ev-1', 45)];
-      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '1m', eventos: llenos, ts: AHORA })).toEqual({
+      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: 'pulso', eventos: llenos, ts: AHORA })).toEqual({
         ok: false,
         motivo: 'tope',
       });
@@ -174,7 +174,7 @@ describe('libro de referidos', () => {
       // El tope es 45: con 42 devengados solo caben 3, no se desperdician
       // ni se supera el cupo. El rechazo solo ocurre cuando no cabe nada.
       const casi: Evento[] = [devengoDias('ev-1', 42)];
-      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '1m', eventos: casi, ts: AHORA })).toEqual({
+      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: 'pulso', eventos: casi, ts: AHORA })).toEqual({
         ok: true,
         moneda: 'dias',
         dias: 3,
@@ -187,7 +187,7 @@ describe('libro de referidos', () => {
         devengoDias(`ev-${i + 1}`, 5),
       );
       expect(diasDevengadosEnAnio(eventos, ref.codigo, 2026)).toBe(90);
-      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '3m', eventos, ts: AHORA })).toEqual({
+      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: 'precision', eventos, ts: AHORA })).toEqual({
         ok: false,
         motivo: 'tope',
       });
@@ -199,26 +199,26 @@ describe('libro de referidos', () => {
       const eventos: Evento[] = [devengoDias('ev-1', 90, anioAnterior)];
       expect(diasDevengadosEnAnio(eventos, ref.codigo, 2025)).toBe(90);
       expect(diasDevengadosEnAnio(eventos, ref.codigo, 2026)).toBe(0);
-      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: '3m', eventos, ts: AHORA }).ok).toBe(
+      expect(calcularDevengo({ referidor: ref, saldo: saldoVacio(ref.codigo), plan: 'precision', eventos, ts: AHORA }).ok).toBe(
         true,
       );
     });
 
     test('en modo usdt paga la comision del plan, tambien al usuario gratis', () => {
-      expect(calcularDevengo({ referidor: referidor(), saldo: saldoVacio('KL-7F3A2C-Q'), plan: '12m', eventos: [], ts: AHORA })).toEqual({
+      expect(calcularDevengo({ referidor: referidor(), saldo: saldoVacio('KL-7F3A2C-Q'), plan: 'arsenal', eventos: [], ts: AHORA })).toEqual({
         ok: true,
         moneda: 'usdt',
-        usdt: 16,
+        usdt: 6,
       });
       expect(
         calcularDevengo({
           referidor: referidor({ estado: 'prueba', modo: 'usdt' }),
           saldo: saldoVacio('KL-7F3A2C-Q'),
-          plan: '12m',
+          plan: 'arsenal',
           eventos: [],
           ts: AHORA,
         }),
-      ).toEqual({ ok: true, moneda: 'usdt', usdt: 16 });
+      ).toEqual({ ok: true, moneda: 'usdt', usdt: 6 });
     });
 
     test('un referidor suspendido no devenga nada', () => {
@@ -226,7 +226,7 @@ describe('libro de referidos', () => {
         calcularDevengo({
           referidor: referidor({ estado: 'suspendido' }),
           saldo: saldoVacio('KL-7F3A2C-Q'),
-          plan: '3m',
+          plan: 'precision',
           eventos: [],
           ts: AHORA,
         }),

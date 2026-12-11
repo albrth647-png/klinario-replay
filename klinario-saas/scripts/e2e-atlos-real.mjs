@@ -119,7 +119,7 @@ check(device.status === 201 && typeof sesion.access_token === 'string', 'device 
 
 // ---------- 2. checkout contra ATLOS real ----------
 const checkout = await worker.fetch(
-  req('/api/checkout', { method: 'POST', body: { planId: '1m' }, token: sesion.access_token }),
+  req('/api/checkout', { method: 'POST', body: { planId: 'pulso' }, token: sesion.access_token }),
   env,
 );
 const checkoutData = (await json(checkout)).data;
@@ -184,7 +184,7 @@ check(pagada.atlos_transaction_id === pb.TransactionId, 'guarda el TransactionId
 const ent = db.prepare('SELECT status, plan_id, expires_at FROM entitlements WHERE user_id = ?')
   .get(sesion.user_id);
 const dias = (ent.expires_at - Math.floor(Date.now() / 1000)) / 86400;
-check(ent.status === 'active' && ent.plan_id === '1m', 'entitlement activo en plan 1m');
+check(ent.status === 'active' && ent.plan_id === 'pulso', 'entitlement activo en plan pulso');
 check(dias > 29.9 && dias <= 30.1, 'extiende 30 días', `dias=${dias.toFixed(2)}`);
 
 // ---------- 5. idempotencia y casos negativos ----------
@@ -198,7 +198,7 @@ check(ent2.expires_at === ent.expires_at, 'el duplicado no extiende otra vez');
 const otraId = 'e2e-otra-orden';
 db.prepare(
   `INSERT INTO orders (id, user_id, plan_id, atlos_order_id, atlos_transaction_id, amount_centavos, status, ref, created_at, paid_at)
-   VALUES (?, ?, '1m', ?, NULL, 999, 'pending', NULL, ?, NULL)`,
+   VALUES (?, ?, 'pulso', ?, NULL, 999, 'pending', NULL, ?, NULL)`,
 ).run(otraId, sesion.user_id, otraId, Math.floor(Date.now() / 1000));
 
 const pbMonto = { ...postback({ OrderId: otraId }), OrderAmount: 0.01 };
@@ -237,11 +237,11 @@ check((await json(rStatus)).ignored === 'status', 'status != 100 se ignora');
 
 // ---------- 6. cron real contra ATLOS ----------
 const ahora = Math.floor(Date.now() / 1000);
-db.prepare('INSERT INTO users (id, email, trial_ends_at, created_at) VALUES (?, NULL, NULL, ?)')
+db.prepare('INSERT INTO users (id, email, created_at) VALUES (?, NULL, ?)')
   .run('usuario-vencido', ahora - 100);
 db.prepare(
   `INSERT INTO entitlements (user_id, plan_id, status, starts_at, expires_at, updated_at)
-   VALUES (?, '1m', 'active', ?, ?, ?)`,
+   VALUES (?, 'pulso', 'active', ?, ?, ?)`,
 ).run('usuario-vencido', ahora - 100, ahora - 10, ahora - 100);
 
 try {

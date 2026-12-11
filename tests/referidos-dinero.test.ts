@@ -3,17 +3,16 @@ import { describe, expect, test } from 'vitest';
 import { aUnidadesMinimas, alcanzaUmbral, comisionUsdt } from '../src/referidos/dinero.ts';
 
 describe('dinero en USDT enteros', () => {
-  test('la comision del 20 % se redondea al alza y da enteros', () => {
-    // 9,99 -> 1,998 -> 2 | 25,47 -> 5,094 -> 6 | 44,96 -> 8,992 -> 9 | 77,92 -> 15,584 -> 16
-    expect(comisionUsdt('1m')).toBe(2);
-    expect(comisionUsdt('3m')).toBe(6);
-    expect(comisionUsdt('6m')).toBe(9);
-    expect(comisionUsdt('12m')).toBe(16);
+  test('la comision del 20 % se redondea al alza y da enteros (legacy; Fase 4 la sustituye por nivel)', () => {
+    // 9,99 -> 1,998 -> 2 | 19,99 -> 3,998 -> 4 | 29,99 -> 5,998 -> 6
+    expect(comisionUsdt('pulso')).toBe(2);
+    expect(comisionUsdt('precision')).toBe(4);
+    expect(comisionUsdt('arsenal')).toBe(6);
   });
 
   test('ninguna comision es fraccionaria ni menor que el 20 % exacto', () => {
-    for (const plan of ['1m', '3m', '6m', '12m'] as const) {
-      const centavos = { '1m': 999, '3m': 2547, '6m': 4496, '12m': 7792 }[plan];
+    for (const plan of ['pulso', 'precision', 'arsenal'] as const) {
+      const centavos = { pulso: 999, precision: 1999, arsenal: 2999 }[plan];
       const comision = comisionUsdt(plan);
       expect(Number.isInteger(comision)).toBe(true);
       // 20 % exacto, en centavos: comision*100 >= centavos/5

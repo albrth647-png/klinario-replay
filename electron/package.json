@@ -11,6 +11,7 @@
     "pack": "npm run build && capacitor-electron vendor && electron-builder --config electron-builder.config.js"
   },
   "devDependencies": {
+    "@capawesome/capacitor-electron": "^0.2.3",
     "electron": "^43.0.0",
     "electron-builder": "^26.0.12",
     "typescript": "^5.5.0"

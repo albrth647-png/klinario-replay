@@ -26,7 +26,7 @@ function eventos(): Evento[] {
       txid: `0x${'a'.repeat(64)}`,
       payer: `0x${'1'.repeat(40)}`,
       red: 'bep20',
-      plan: '3m',
+      plan: 'precision',
       moneda: 'usdt',
       usdt: 6,
     },

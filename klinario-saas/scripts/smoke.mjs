@@ -135,7 +135,16 @@ check(salud.status === 200, 'health responde 200');
 
 const planes = await worker.fetch(request('/api/plans'), env);
 const listaPlanes = (await body(planes)).data;
-check(planes.status === 200 && listaPlanes.length === 4, 'plans devuelve los 4 planes');
+check(planes.status === 200 && listaPlanes.length === 3, 'plans devuelve los 3 planes');
+check(
+  listaPlanes.map((p) => p.id).join(',') === 'pulso,precision,arsenal',
+  'plans ordenados por precio: pulso, precision, arsenal',
+);
+check(
+  listaPlanes.map((p) => p.centavos).join(',') === '999,1999,2999' &&
+    listaPlanes.every((p) => p.dias === 30),
+  'precios 999/1999/2999 y 30 dias cada plan',
+);
 
 const sinToken = await worker.fetch(request('/api/entitlement'), env);
 check(sinToken.status === 401, 'entitlement exige Bearer');
@@ -147,13 +156,9 @@ check(typeof sesion.access_token === 'string', 'device devuelve access token');
 check(typeof sesion.refresh_token === 'string', 'device devuelve refresh token');
 
 const usuarioCreado = db
-  .prepare('SELECT trial_ends_at FROM users WHERE id = ?')
+  .prepare('SELECT id, email, created_at FROM users WHERE id = ?')
   .get(sesion.user_id);
-check(
-  typeof usuarioCreado.trial_ends_at === 'number' &&
-    usuarioCreado.trial_ends_at > Math.floor(Date.now() / 1000),
-  'device concede trial de 7 días',
-);
+check(usuarioCreado.id === sesion.user_id, 'device crea el usuario sin trial');
 
 const opcionesRegistro = await worker.fetch(
   request('/api/auth/passkey/register/options', {
@@ -293,14 +298,18 @@ const sinDerecho = await worker.fetch(
   env,
 );
 const estadoVacio = (await body(sinDerecho)).data;
-check(estadoVacio.status === 'trial', 'cuenta nueva arranca en trial');
-check(estadoVacio.features.length === 5, 'trial incluye las 5 features');
-check(typeof estadoVacio.token === 'string', 'trial devuelve entitlement firmado');
+check(estadoVacio.status === 'none', 'cuenta nueva arranca sin pago (Esencial)');
+check(estadoVacio.plan === 'esencial', 'cuenta nueva es plan Esencial');
+check(
+  estadoVacio.features.join(',') === 'replay,journal,import',
+  'Esencial incluye replay, journal e import (sin export ni coach)',
+);
+check(typeof estadoVacio.token === 'string', 'Esencial devuelve entitlement firmado');
 
 const ahora = Math.floor(Date.now() / 1000);
 db.prepare(
   'INSERT INTO entitlements (user_id, plan_id, status, starts_at, expires_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-).run(sesion.user_id, '1m', 'active', ahora, ahora + 30 * 86400, ahora);
+).run(sesion.user_id, 'pulso', 'active', ahora, ahora + 30 * 86400, ahora);
 
 const conDerecho = await worker.fetch(
   request('/api/entitlement', { token: sesion.access_token }),
@@ -308,8 +317,11 @@ const conDerecho = await worker.fetch(
 );
 const activo = (await body(conDerecho)).data;
 check(activo.status === 'active', 'con compra el estado es active');
-check(activo.plan === '1m', 'el plan es 1m');
-check(activo.features.length === 5, 'active incluye las 5 features');
+check(activo.plan === 'pulso', 'el plan es pulso');
+check(
+  activo.features.join(',') === 'replay,journal,import,export',
+  'Pulso incluye export y no coach/script/mt5',
+);
 check(typeof activo.token === 'string', 'active devuelve entitlement firmado');
 
 const lineasPublicas = publicSpki.match(/.{1,64}/g).join('\n');
@@ -324,7 +336,7 @@ check(Array.isArray(verificado.payload.features), 'el entitlement incluye featur
 const checkout = await worker.fetch(
   request('/api/checkout', {
     method: 'POST',
-    body: { planId: '1m', ref: 'amigo' },
+    body: { planId: 'pulso', ref: 'amigo' },
     token: sesion.access_token,
   }),
   env,
@@ -382,8 +394,8 @@ const entitlementPagado = db
   .prepare('SELECT expires_at FROM entitlements WHERE user_id = ?')
   .get(sesion.user_id);
 check(
-  entitlementPagado.expires_at > ahora + 30 * 86400,
-  'el pago extiende el entitlement',
+  entitlementPagado.expires_at === ahora + 60 * 86400,
+  'la renovacion suma 30 dias sobre el vencimiento vigente (no desde ahora)',
 );
 
 const duplicado = await worker.fetch(
@@ -446,6 +458,28 @@ check(ordenDesconocida.status === 200, 'orden desconocida responde 200');
 check(
   (await body(ordenDesconocida)).ignored === 'unknown_order',
   'orden desconocida se ignora',
+);
+
+// Niveles por plan: misma cuenta, cambiando solo la fila de entitlement.
+db.prepare("UPDATE entitlements SET plan_id = 'precision' WHERE user_id = ?").run(sesion.user_id);
+const enPrecision = (await body(await worker.fetch(request('/api/entitlement', { token: sesion.access_token }), env))).data;
+check(
+  enPrecision.features.join(',') === 'replay,journal,import,export,coach',
+  'Precision suma coach y no script/mt5',
+);
+db.prepare("UPDATE entitlements SET plan_id = 'arsenal' WHERE user_id = ?").run(sesion.user_id);
+const enArsenal = (await body(await worker.fetch(request('/api/entitlement', { token: sesion.access_token }), env))).data;
+check(
+  enArsenal.features.join(',') === 'replay,journal,import,export,coach,script,mt5',
+  'Arsenal suma script y mt5',
+);
+db.prepare("UPDATE entitlements SET plan_id = 'pulso' WHERE user_id = ?").run(sesion.user_id);
+db.prepare('UPDATE entitlements SET expires_at = ? WHERE user_id = ?').run(ahora - 10, sesion.user_id);
+const vencidoEsEsencial = (await body(await worker.fetch(request('/api/entitlement', { token: sesion.access_token }), env))).data;
+check(
+  vencidoEsEsencial.status === 'expired' && vencidoEsEsencial.plan === 'esencial' &&
+    vencidoEsEsencial.features.join(',') === 'replay,journal,import',
+  'al vencer vuelve a Esencial (no queda bloqueado)',
 );
 
 const refresco = await worker.fetch(

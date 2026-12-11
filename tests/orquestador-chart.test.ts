@@ -147,7 +147,19 @@ function vela(time: number, close: number) {
 }
 
 function permisos(extra: Partial<Record<string, boolean>> = {}) {
-  return { replay: true, descargar: true, exportar: true, coachVisible: true, ...extra };
+  return {
+    replay: true,
+    descargar: true,
+    descargarUno: false,
+    exportar: true,
+    importar: true,
+    papel: true,
+    script: true,
+    mt5: true,
+    coachVisible: true,
+    lectura: false,
+    ...extra,
+  };
 }
 
 describe('gráfico', () => {
@@ -276,6 +288,7 @@ describe('gráfico', () => {
   // queden desincronizados tras la reproducción.
   test('Paso 4: durante el replay la orden a mercado usa el precio del paso', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
@@ -799,6 +812,7 @@ describe('gráfico', () => {
 
   test('colocarOrden sin paper devuelve no_dataset sin tocar la red', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
 
     await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({
@@ -809,6 +823,7 @@ describe('gráfico', () => {
 
   test('colocarOrden valida cantidad y precio antes de llamar al adaptador', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
@@ -836,6 +851,7 @@ describe('gráfico', () => {
 
   test('colocarOrden ok incluye stopLoss/takeProfit solo cuando son números', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
@@ -867,6 +883,7 @@ describe('gráfico', () => {
   // convive con SL/TP como distancia en precio.
   test('Paso 2: colocarOrden pasa tipo, precio, stopPrice y trailing al papel', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
@@ -919,6 +936,7 @@ describe('gráfico', () => {
 
   test('Paso 2: colocarOrden valida el precio por tipo antes de llamar al papel', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
@@ -950,6 +968,7 @@ describe('gráfico', () => {
   // diario ANTES de llamar al papel, para que el fill de apertura la encuentre.
   test('Paso 5: colocarOrden anota la intencion en el diario antes del papel', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
@@ -977,6 +996,7 @@ describe('gráfico', () => {
 
   test('Paso 5: sin intencion no se anota nada en el diario', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     (ctx.journal as unknown as { anotarIntencion: ReturnType<typeof vi.fn> }).anotarIntencion.mockClear();
@@ -989,6 +1009,7 @@ describe('gráfico', () => {
 
   test('colocarOrden traduce el error del adaptador (Error y valor no-Error)', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
@@ -1053,8 +1074,77 @@ describe('gráfico', () => {
     expect(recibidos).toEqual([{ cuenta: resumen }]);
   });
 
+  // Fase 0 Esencial: sin papel, con replay solo pasa market manual sin
+  // SL/TP automáticos ni trailing; limit y protecciones se rechazan.
+  test('Fase 0 Esencial: solo market manual sin SL/TP ni trailing', async () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ papel: false, exportar: false }));
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    await expect(chart.colocarOrden({ side: 'buy', quantity: 1 })).resolves.toEqual({ ok: true });
+    expect(paper.placeOrder).toHaveBeenCalledTimes(1);
+    expect(paper.placeOrder).toHaveBeenLastCalledWith({
+      side: 'buy',
+      type: 'market',
+      price: 1.14,
+      quantity: 1,
+    });
+
+    const bloqueada = await chart.colocarOrden({ side: 'buy', quantity: 1, type: 'limit', price: 1.13 });
+    expect(bloqueada.ok).toBe(false);
+    if (!bloqueada.ok) expect(bloqueada.motivo).toContain('a mercado');
+
+    const conSl = await chart.colocarOrden({ side: 'buy', quantity: 1, stopLoss: 1.1 });
+    expect(conSl.ok).toBe(false);
+    if (!conSl.ok) expect(conSl.motivo).toContain('a mercado');
+
+    const conTrailing = await chart.colocarOrden({ side: 'buy', quantity: 1, trailingStop: 0.005 });
+    expect(conTrailing.ok).toBe(false);
+    if (!conTrailing.ok) expect(conTrailing.motivo).toContain('a mercado');
+
+    expect(paper.placeOrder).toHaveBeenCalledTimes(1);
+  });
+
+  test('Fase 0 Esencial: sin replay el aviso sigue siendo el de papel', async () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ papel: false, exportar: false, replay: false }));
+    const chart = crearChart(() => ctx);
+    await chart.cargar(dataset());
+    const paper = h.papers[0] as { placeOrder: ReturnType<typeof vi.fn> };
+
+    const resultado = await chart.colocarOrden({ side: 'buy', quantity: 1 });
+    expect(resultado.ok).toBe(false);
+    if (!resultado.ok) expect(resultado.motivo).toContain('cuenta papel completa');
+    expect(paper.placeOrder).not.toHaveBeenCalled();
+  });
+
+  test('Fase 0 Esencial: cargar rechaza rangos de más de 31 días sin crear widget', async () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ papel: false, exportar: false }));
+    h.barras = [vela(0, 1.1), vela(32 * 86_400_000, 1.12)];
+    const chart = crearChart(() => ctx);
+
+    await expect(chart.cargar(dataset())).resolves.toBe(false);
+    expect(h.widgets).toHaveLength(0);
+    expect(ctx.shell.toast).toHaveBeenCalledWith(expect.stringContaining('31 días'));
+    expect(ctx.estado.get().dataset).toBeNull();
+  });
+
+  test('Fase 0 Esencial: un rango de exactamente 31 días sí carga', async () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ papel: false, exportar: false }));
+    h.barras = [vela(0, 1.1), vela(31 * 86_400_000, 1.12)];
+    const chart = crearChart(() => ctx);
+
+    await expect(chart.cargar(dataset())).resolves.toBe(true);
+    expect(h.widgets).toHaveLength(1);
+  });
+
   test('colocarOrden con precio de marca cero devuelve no_price', async () => {
     const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos());
     const chart = crearChart(() => ctx);
     await chart.cargar(dataset());
     // Sin velas vivas el precio de marca puede quedar en 0 tras un paso

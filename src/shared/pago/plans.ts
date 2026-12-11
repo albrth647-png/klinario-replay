@@ -20,10 +20,9 @@ export type Plan = {
 };
 
 export const PLANES: Readonly<Record<PlanId, Plan>> = {
-  '1m': { meses: 1, dias: 30, centavos: 999 },
-  '3m': { meses: 3, dias: 90, centavos: 2547 },
-  '6m': { meses: 6, dias: 180, centavos: 4496 },
-  '12m': { meses: 12, dias: 365, centavos: 7792 },
+  pulso: { meses: 1, dias: 30, centavos: 999 },
+  precision: { meses: 1, dias: 30, centavos: 1999 },
+  arsenal: { meses: 1, dias: 30, centavos: 2999 },
 };
 
 /** Unidades mínimas por USDT en cada red. */

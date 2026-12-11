@@ -19,6 +19,14 @@ export type Entitlement = {
   puedeExportar: boolean;
   puedeImportar: boolean;
   coachVisible: boolean;
+  /** Replay completo: cuenta papel con brackets/trailing (Pulso en adelante). */
+  puedePapel: boolean;
+  /** Script/backtesting semiautomático (Arsenal). */
+  puedeScript: boolean;
+  /** Puente MT5 (Arsenal). */
+  puedeMt5: boolean;
+  /** Cupo Esencial: descargar como máximo 1 activo de Binance (símbolo fijo). */
+  puedeDescargarUno: boolean;
   /** Código propio del usuario, para el pie del informe y referidos. */
   codigoPropio?: string;
 };
@@ -30,7 +38,14 @@ export type Entitlement = {
 export type Permisos = {
   replay: boolean;
   descargar: boolean;
+  /** Cupo Esencial de descarga acotada (1 activo Binance) sin descarga plena. */
+  descargarUno: boolean;
   exportar: boolean;
+  importar: boolean;
+  /** Cuenta papel completa (Pulso en adelante); Esencial conserva el replay básico. */
+  papel: boolean;
+  script: boolean;
+  mt5: boolean;
   coachVisible: boolean;
   lectura: boolean;
 };
@@ -49,12 +64,27 @@ export function entitlementActivo(codigoPropio?: string): Entitlement {
     puedeExportar: true,
     puedeImportar: true,
     coachVisible: true,
+    puedePapel: true,
+    puedeScript: true,
+    puedeMt5: true,
+    puedeDescargarUno: false,
     ...(codigoPropio !== undefined ? { codigoPropio } : {}),
   };
 }
 
 export function permisosDe(derecho: Entitlement | null): Permisos {
-  const cerrado: Permisos = { replay: false, descargar: false, exportar: false, coachVisible: false, lectura: true };
+  const cerrado: Permisos = {
+    replay: false,
+    descargar: false,
+    descargarUno: false,
+    exportar: false,
+    importar: false,
+    papel: false,
+    script: false,
+    mt5: false,
+    coachVisible: false,
+    lectura: true,
+  };
   if (derecho === null || derecho.estado === 'lectura') return cerrado;
   // Caducidad con la misma gracia de 24 h que aplica desdeToken al construir
   // el derecho (api.ts): más allá de la gracia, todo cerrado aunque el objeto
@@ -63,7 +93,12 @@ export function permisosDe(derecho: Entitlement | null): Permisos {
   return {
     replay: derecho.puedeReplay,
     descargar: derecho.puedeDescargar,
+    descargarUno: derecho.puedeDescargarUno,
     exportar: derecho.puedeExportar,
+    importar: derecho.puedeImportar,
+    papel: derecho.puedePapel,
+    script: derecho.puedeScript,
+    mt5: derecho.puedeMt5,
     coachVisible: derecho.coachVisible,
     lectura: false,
   };

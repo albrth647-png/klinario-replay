@@ -257,7 +257,7 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   async function render(tradesEnMemoria?: TradeRecord[]): Promise<void> {
-    const { dom, chart, store } = ctx();
+    const { dom, chart, entitlement, store } = ctx();
     const trades = tradesEnMemoria ?? (await store.listTrades());
     if (!tradesEnMemoria) cacheTrades = trades;
     renderDiario(dom, {
@@ -269,6 +269,8 @@ export function crearDiario(ctx: Dep): JournalApi {
       posiciones: chart.chart()?.getPositions() ?? [],
       markPrice: chart.precioMarca(),
       tipoCambio,
+      // Fase 2: MFE/MAE viajan con el coach (Precisión en adelante).
+      mostrarExcursiones: entitlement.permisos().coachVisible,
     });
     // El panel del coach se repinta con el mismo lote de operaciones: sin otra
     // lectura de IndexedDB y sin quedarse oculto al abrir el diario.
@@ -296,7 +298,7 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   async function registrarFill(event: FillEvent): Promise<void> {
-    const { dom, estado, store, bus } = ctx();
+    const { dom, estado, store, bus, entitlement, shell } = ctx();
     const key = event.positionId ?? event.orderId;
     const known = openPositions.get(key);
 
@@ -402,6 +404,18 @@ export function crearDiario(ctx: Dep): JournalApi {
       closedAt: event.time,
       reason: event.reason ?? 'close',
     };
+    // Fase 0: en Esencial (sin `exportar`, como en los cupos de Fase 2) el
+    // diario guarda hasta 10 operaciones creadas. El tope solo bloquea la
+    // creación de la operación nueva: las existentes se siguen viendo,
+    // editando y borrando. No se marca como anotada, para que el aviso no
+    // trague el cierre en silencio.
+    if (!entitlement.permisos().exportar) {
+      const existentes = cacheTrades ?? (await store.listTrades());
+      if (existentes.length >= 10) {
+        shell.toast(t('lectura.cupoDiario'));
+        return;
+      }
+    }
     try {
       await store.addTrade(trade);
       // R7-2: el lote en memoria ya no refleja el diario.
@@ -871,6 +885,13 @@ export function crearDiario(ctx: Dep): JournalApi {
   /** C5: guarda el informe y lo exporta como PNG + vista imprimible (PDF). */
   async function exportarCoach(): Promise<void> {
     const { chart, entitlement, shell, store } = ctx();
+    // Fase 2: el informe del coach es de Precisión en adelante (coach +
+    // exportar firmados); sin ambos permisos no se genera nada.
+    const permisosCoach = entitlement.permisos();
+    if (!permisosCoach.coachVisible || !permisosCoach.exportar) {
+      shell.toast(t('lectura.exportar'));
+      return;
+    }
     const resumen = ultimoResumenCoach;
     const analisis = ultimoAnalisisCoach;
     const veredicto = resumen?.veredicto;

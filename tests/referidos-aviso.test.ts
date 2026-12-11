@@ -32,7 +32,7 @@ describe('textoAviso', () => {
   test('pago: lleva código, plan, red, monto y TXID', () => {
     const texto = textoAviso('pago', {
       codigo: 'KL-00000A-0',
-      plan: '3m',
+      plan: 'precision',
       red: 'bep20',
       txid: `0x${'a'.repeat(64)}`,
       monto: '9 USDT',
@@ -40,14 +40,14 @@ describe('textoAviso', () => {
 
     expect(texto).toContain('quiero activar mi licencia');
     expect(texto).toContain('Código: KL-00000A-0');
-    expect(texto).toContain('Plan: 3m');
+    expect(texto).toContain('Plan: precision');
     expect(texto).toContain('Red: BEP-20');
     expect(texto).toContain('Monto: 9 USDT');
     expect(texto).toContain('TXID: 0x');
   });
 
   test('pago sin TXID pide pasarlo en el mensaje siguiente', () => {
-    const texto = textoAviso('pago', { plan: '1m', red: 'trc20' });
+    const texto = textoAviso('pago', { plan: 'pulso', red: 'trc20' });
     expect(texto).toContain('Te paso el TXID en el próximo mensaje.');
     expect(texto).toContain('Red: TRC-20');
     expect(texto).not.toContain('TXID:');
@@ -63,7 +63,7 @@ describe('textoAviso', () => {
   test('no mete HWID ni direcciones: solo lo necesario para cobrar', () => {
     const texto = textoAviso('pago', {
       codigo: 'KL-00000A-0',
-      plan: '3m',
+      plan: 'precision',
       red: 'bep20',
     });
     expect(texto).not.toContain('hwid');

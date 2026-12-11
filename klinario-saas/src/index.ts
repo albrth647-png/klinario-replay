@@ -96,7 +96,7 @@ function assetlinks(request: Request, env: Env): Response {
 
 async function plans(request: Request, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    'SELECT id, dias, centavos FROM plans ORDER BY dias ASC',
+    'SELECT id, dias, centavos FROM plans ORDER BY centavos ASC, dias ASC',
   ).all<PlanRow>();
   return json({ data: results }, 200, cors(request, env));
 }
@@ -231,14 +231,13 @@ export default {
         if (auth instanceof Response) return auth;
 
         const row = await env.DB.prepare(
-          'SELECT id, email, created_at, trial_ends_at FROM users WHERE id = ?',
+          'SELECT id, email, created_at FROM users WHERE id = ?',
         )
           .bind(auth.userId)
           .first<{
             id: string;
             email: string | null;
             created_at: number;
-            trial_ends_at: number | null;
           }>();
         if (row === null) {
           return fail(request, env, 404, 'not_found', 'User not found');
@@ -250,7 +249,6 @@ export default {
               user_id: row.id,
               email: row.email,
               created_at: row.created_at,
-              trial_ends_at: row.trial_ends_at,
             },
           },
           200,

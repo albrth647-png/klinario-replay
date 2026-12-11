@@ -3,14 +3,16 @@
 Backend del modelo SaaS de Klinario Replay: Cloudflare Worker + D1 + KV.
 
 **Estado:** fase 3. Incluye salud, planes, cuenta de dispositivo con sesiones
-rotativas, `GET /api/entitlement` firmado con Ed25519 (con prueba de 7 días),
+rotativas, `GET /api/entitlement` firmado con Ed25519 (sin trial: la cuenta
+nueva nace en **Esencial**, gratis permanente, y al vencer un pago vuelve a
+él),
 checkout con `Invoice/Create` de ATLOS, webhook firmado e idempotente, passkeys
 (registro/login/recuperación), OTP por email con Resend (correo con marca y
 `GET /api/auth/me` para leer el correo de la sesión), cron de expiración y
 reconciliación con `Transaction/List`, y `/.well-known/assetlinks.json`.
 
-El login de la app es **email-first**: el primer código crea la cuenta (trial de
-7 días) y los siguientes inician sesión. CORS acepta el origen de `ALLOWED_ORIGIN`
+El login de la app es **email-first**: el primer código crea la cuenta (en
+Esencial gratis) y los siguientes inician sesión. CORS acepta el origen de `ALLOWED_ORIGIN`
 además de `localhost`, `127.0.0.1` y el WebView de Capacitor.
 
 Incluye **handoff de login al navegador** (`/login?h=...` + device code con
@@ -93,13 +95,13 @@ curl http://127.0.0.1:8787/api/plans
 | `POST` | `/api/auth/passkey/recovery/verify` | Canjea un código de recuperación de un solo uso |
 | `POST` | `/api/auth/otp/request` | Envía OTP por email (Resend); con Bearer migra la cuenta de dispositivo |
 | `POST` | `/api/auth/otp/verify` | Verifica el OTP y devuelve tokens + `email` |
-| `GET` | `/api/auth/me` | Requiere Bearer; devuelve `user_id`, `email`, `created_at` y `trial_ends_at` |
+| `GET` | `/api/auth/me` | Requiere Bearer; devuelve `user_id`, `email` y `created_at` |
 | `GET` | `/login?h=<device_code>` | Página de acceso para el handoff (OTP o passkey) |
 | `POST` | `/api/auth/handoff/start` | Crea el device code y devuelve `login_url` |
 | `POST` | `/api/auth/handoff/approve` | Requiere Bearer del navegador; autoriza el device code |
 | `POST` | `/api/auth/handoff/poll` | Consulta el estado con el `code_verifier`; entrega tokens al aprobar |
 | `GET` | `/.well-known/assetlinks.json` | Digital Asset Links para passkeys Android |
-| `GET` | `/api/plans` | `{ data: [{ id, dias, centavos }] }` |
+| `GET` | `/api/plans` | `{ data: [{ id, dias, centavos }] }` — Pulso 9,99 $, Precisión 19,99 $ y Arsenal 29,99 $, 30 días cada uno, ordenados por precio |
 | `GET` | `/api/health` | `{ ok, service, version, environment }` |
 
 La cuenta de dispositivo es provisional: sirve para probar el flujo antes de

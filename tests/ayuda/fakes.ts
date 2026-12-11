@@ -230,7 +230,12 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     permisos: vi.fn(() => ({
       replay: false,
       descargar: false,
+      descargarUno: false,
       exportar: false,
+      importar: false,
+      papel: false,
+      script: false,
+      mt5: false,
       coachVisible: false,
       lectura: true,
     })),

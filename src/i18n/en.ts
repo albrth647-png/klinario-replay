@@ -430,7 +430,17 @@ export const en: Record<Clave, string> = {
 
   // ---------------------------------------------------------------- lectura
   'lectura.replay': 'Read-only mode: you cannot use the replay.',
+  'lectura.papel': 'The full paper account is Pulso and above: Esencial only gets the basic replay.',
   'lectura.exportar': 'Read-only mode: you cannot export.',
+  'lectura.importar': 'Read-only mode: you cannot import files.',
+  'lectura.script': 'The script is Arsenal: upgrade your plan to use it.',
+  'lectura.mt5': 'The MT5 bridge is Arsenal: upgrade your plan to connect it.',
+  'lectura.cupoImportar': 'On Esencial you can only import 1 CSV file of 1 month of candles at a time.',
+  'lectura.cupoBinance': 'On Esencial you can only download 1 Binance instrument: delete the previous one to change symbol.',
+  'lectura.cupoBinanceFuente': 'On Esencial you can only download data from Binance.',
+  'lectura.cupoDiario': 'On Esencial the journal stores up to 10 trades: delete one or upgrade to Pulso to keep recording.',
+  'lectura.cupoRango': 'On Esencial the replay and imports accept ranges of up to 31 days.',
+  'lectura.mercadoBasico': 'On Esencial you can only trade at market without automatic SL/TP or trailing; the rest is Pulso and above.',
   'lectura.cargaActivo': 'Load an instrument to use the replay.',
   'dl.modoLectura': 'Read-only mode: you cannot download data.',
 

@@ -35,8 +35,13 @@ export function crearDescargas(ctx: Dep): {
 
   /** Pinta los botones de fuente y el aviso de licencia de la elegida. */
   function renderSources(): void {
-    const { dom } = ctx();
-    dom.dlSources.innerHTML = DL_SOURCES.map((id) => {
+    const { dom, entitlement } = ctx();
+    // Fase 2 cupo Esencial: solo Binance (sin descarga plena).
+    const permisosDl = entitlement.permisos();
+    const soloBinance = permisosDl.descargarUno && !permisosDl.descargar;
+    if (soloBinance) dlSourceId = 'binance';
+    const fuentesVisibles = soloBinance ? DL_SOURCES.filter((id) => id === 'binance') : DL_SOURCES;
+    dom.dlSources.innerHTML = fuentesVisibles.map((id) => {
       const source = getCatalog().get(id);
       if (!source) return '';
       const activo = id === dlSourceId ? ' active' : '';
@@ -78,9 +83,25 @@ export function crearDescargas(ctx: Dep): {
   /** Descarga 30 días de M1 y los guarda como dataset con su licencia. */
   async function start(symbol: string): Promise<void> {
     const { dom, entitlement, library, shell } = ctx();
-    if (!entitlement.permisos().descargar) {
+    const permisosDl = entitlement.permisos();
+    if (!permisosDl.descargar && !permisosDl.descargarUno) {
       shell.toast(t('dl.modoLectura'));
       return;
+    }
+    // Fase 2 cupo Esencial: solo Binance y 1 solo símbolo ya guardado de
+    // Binance (mismo símbolo = refresco permitido; otro = hay que borrar).
+    if (permisosDl.descargarUno && !permisosDl.descargar) {
+      if (dlSourceId !== 'binance') {
+        shell.toast(t('lectura.cupoBinanceFuente'));
+        return;
+      }
+      const guardadosBinance = (await store.listDatasets()).filter(
+        (record) => record.sourceId === 'binance',
+      );
+      if (guardadosBinance.length > 0 && !guardadosBinance.some((record) => record.symbol === symbol)) {
+        shell.toast(t('lectura.cupoBinance'));
+        return;
+      }
     }
     const source = fuente();
     if (!source || dlBusy) return;
@@ -120,7 +141,8 @@ export function crearDescargas(ctx: Dep): {
 
   function abrir(): void {
     const { dom, entitlement, shell } = ctx();
-    if (!entitlement.permisos().descargar) {
+    const permisosDl = entitlement.permisos();
+    if (!permisosDl.descargar && !permisosDl.descargarUno) {
       shell.toast(t('dl.modoLectura'));
       return;
     }
