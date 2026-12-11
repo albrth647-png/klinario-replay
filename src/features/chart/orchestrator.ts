@@ -176,9 +176,20 @@ export function crearChart(ctx: Dep): ChartApi {
    * desmonta el widget anterior.
    */
   async function cargar(record: store.DatasetRecord): Promise<boolean> {
-    const { journal, entitlement } = ctx();
+    const { journal, entitlement, shell } = ctx();
     const nuevas = toBars(record.columns);
     if (nuevas.length === 0) return false;
+    // Fase 0: en Esencial (sin `exportar`, como en los cupos de Fase 2) el
+    // replay básico admite solo rangos de hasta 31 días, medidos entre la
+    // primera y la última vela del dataset (ms). Sin tocar el chart anterior.
+    if (
+      !entitlement.permisos().exportar &&
+      nuevas.length > 1 &&
+      nuevas[nuevas.length - 1]!.time - nuevas[0]!.time > 31 * 86_400_000
+    ) {
+      shell.toast(t('lectura.cupoRango'));
+      return false;
+    }
 
     // Ficha del activo: primero la guardada; si no hay, se infiere y se persiste.
     const inferred = inferInstrument(record.symbol);
@@ -591,6 +602,23 @@ export function crearChart(ctx: Dep): ChartApi {
   }
 
   async function colocarOrden(orden: OrdenMercado): Promise<ResultadoOrden> {
+    // Fase 2 + Fase 0: sin `papel` no hay cuenta completa (brackets/trailing).
+    // La operativa básica de Esencial permite solo market manual sin SL/TP
+    // automáticos ni trailing cuando sí hay replay; el resto se rechaza aquí.
+    const permisosOrden = ctx().entitlement.permisos();
+    if (!permisosOrden.papel) {
+      if (!permisosOrden.replay) {
+        return { ok: false, motivo: t('lectura.papel') };
+      }
+      const tipoBasico = orden.type ?? 'market';
+      const conProteccion =
+        typeof orden.stopLoss === 'number' ||
+        typeof orden.takeProfit === 'number' ||
+        esPrecioValido(orden.trailingStop);
+      if (tipoBasico !== 'market' || conProteccion) {
+        return { ok: false, motivo: t('lectura.mercadoBasico') };
+      }
+    }
     if (!paper) return { ok: false, motivo: 'no_dataset' };
     if (!Number.isFinite(orden.quantity) || orden.quantity <= 0) {
       return { ok: false, motivo: 'invalid_quantity' };

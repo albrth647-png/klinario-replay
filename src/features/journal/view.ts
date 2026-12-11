@@ -125,6 +125,8 @@ export type DatosDiario = {
   markPrice: number;
   /** Tipo de cambio saneado a la divisa de la cuenta. */
   tipoCambio(moneda?: string): number | undefined;
+  /** MFE/MAE solo con coach (Precisión en adelante); sin derecho se ocultan al pintar (los datos se siguen guardando). */
+  mostrarExcursiones: boolean;
 };
 
 export function renderDiario(dom: Nodos, datos: DatosDiario): void {
@@ -217,9 +219,14 @@ export function renderDiario(dom: Nodos, datos: DatosDiario): void {
         const tone = cuenta.net >= 0 ? 'pos' : 'neg';
         const r = cuenta.r === null ? '' : ` · ${formatSigned(cuenta.r, 2)}R`;
         const fees = cuenta.fees > 0 ? ` · costes ${formatMoney(-cuenta.fees)}` : '';
-        const mfe = trade.mfe !== undefined ? ` · MFE ${formatSigned(trade.mfe * cuenta.rate)}` : '';
+        const mfe =
+          datos.mostrarExcursiones && trade.mfe !== undefined
+            ? ` · MFE ${formatSigned(trade.mfe * cuenta.rate)}`
+            : '';
         const mae =
-          trade.mae !== undefined ? ` · MAE ${formatSigned(-(trade.mae * cuenta.rate))}` : '';
+          datos.mostrarExcursiones && trade.mae !== undefined
+            ? ` · MAE ${formatSigned(-(trade.mae * cuenta.rate))}`
+            : '';
         const intentParts = [
           ...(trade.setup ? [`${t('trade.setup')}: ${trade.setup}`] : []),
           ...(trade.invalidacion ? [`${t('trade.invalidacion')}: ${trade.invalidacion}`] : []),

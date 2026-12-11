@@ -26,7 +26,19 @@ vi.mock('../src/coach/exportar', () => ({
 type Espias = Record<string, ReturnType<typeof vi.fn>>;
 
 function permisos(extra: Record<string, boolean> = {}) {
-  return { replay: true, descargar: true, exportar: true, coachVisible: true, ...extra };
+  return {
+    replay: true,
+    descargar: true,
+    descargarUno: false,
+    exportar: true,
+    importar: true,
+    papel: true,
+    script: true,
+    mt5: true,
+    coachVisible: true,
+    lectura: false,
+    ...extra,
+  };
 }
 
 function dataset(symbol = 'EURUSD'): DatasetRecord {
@@ -367,7 +379,7 @@ describe('diario · coach', () => {
 
   test('el coach oculto no pinta el panel', async () => {
     const { ctx, diario } = preparar();
-    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({ replay: true, descargar: true, exportar: true, coachVisible: false });
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisos({ coachVisible: false }));
     (ctx.store as unknown as Espias).listDrawings.mockResolvedValue([]);
     await diario.renderCoach([trade()]);
     expect(nodo('coachPanel').hidden).toBe(true);

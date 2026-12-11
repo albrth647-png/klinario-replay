@@ -25,7 +25,12 @@ const modeloSuscripcion = vi.hoisted(() => ({
   permisosVigentes: vi.fn((_ctx: Dep) => ({
     replay: true,
     descargar: false,
+    descargarUno: false,
     exportar: false,
+    importar: false,
+    papel: false,
+    script: false,
+    mt5: false,
     coachVisible: true,
     lectura: false,
   })),
@@ -39,6 +44,10 @@ const modeloSuscripcion = vi.hoisted(() => ({
     puedeExportar: false,
     puedeImportar: false,
     coachVisible: false,
+    puedePapel: false,
+    puedeScript: false,
+    puedeMt5: false,
+    puedeDescargarUno: false,
   })),
   refrescarDerecho: vi.fn(async (_ctx: Dep) => undefined),
 }));
@@ -189,7 +198,12 @@ describe('orquestador de suscripción', () => {
     expect(suscripcion.permisos()).toEqual({
       replay: true,
       descargar: false,
+      descargarUno: false,
       exportar: false,
+      importar: false,
+      papel: false,
+      script: false,
+      mt5: false,
       coachVisible: true,
       lectura: false,
     });

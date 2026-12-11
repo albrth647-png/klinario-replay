@@ -30,6 +30,12 @@ function mensajeDe(error: unknown): string {
 export function crearScript(dep: Dep): ScriptFeature {
   let vista: VistaScript | null = null;
 
+  // Fase 2: el script es de Arsenal. Sin el permiso firmado no se abre ni se
+  // aplica nada (el panel puede seguir abierto si el derecho cae a mitad).
+  function tieneScript(): boolean {
+    return dep().entitlement.permisos().script;
+  }
+
   function borrarDibujo(): void {
     const chart = dep().chart.chart();
     chart?.clearSignalMarkers();
@@ -71,6 +77,10 @@ export function crearScript(dep: Dep): ScriptFeature {
 
   function aplicar(texto: string): void {
     if (!vista) return;
+    if (!tieneScript()) {
+      dep().shell.toast(t('lectura.script'));
+      return;
+    }
 
     const bars = dep().chart.barras();
     if (!bars.length) {
@@ -126,6 +136,10 @@ export function crearScript(dep: Dep): ScriptFeature {
       });
     },
     abrir() {
+      if (!tieneScript()) {
+        dep().shell.toast(t('lectura.script'));
+        return;
+      }
       dep().dom.scriptPanel.hidden = false;
       vista?.abrir();
     },

@@ -76,6 +76,10 @@ function lecturaEntitlement(): Entitlement {
     puedeExportar: false,
     puedeImportar: false,
     coachVisible: false,
+    puedePapel: false,
+    puedeScript: false,
+    puedeMt5: false,
+    puedeDescargarUno: false,
   };
 }
 
@@ -119,14 +123,21 @@ function desdeToken(payload: Record<string, unknown>, datos: RespuestaEntitlemen
     expiresAt: seguro,
     diasRestantes,
     puedeReplay: tiene('replay'),
-    // B2 (decidido): «descargar datos» es el permiso único de descarga. El
-    // Worker emite 'export' (no 'download'); descargar y exportar comparten
-    // puerta y no se separan en dos features. Se acepta 'download' si algún
-    // día aparece, sin depender de ello.
+    // B2 (decidido) + Fase 2: «descargar datos» es el permiso único ligado a
+    // `export`. Esencial no recibe `export` en Fase 1, pero sí puede
+    // descargar **1 solo activo de Binance**: ese cupo se deriva sin
+    // abrir exportar, con `puedeDescargarUno` (solo Binance, 1 símbolo).
     puedeDescargar: tiene('download') || tiene('export'),
+    puedeDescargarUno: !tiene('export') && tiene('replay'),
     puedeExportar: tiene('export'),
     puedeImportar: tiene('import'),
     coachVisible: tiene('coach'),
+    // Fase 2: el papel completo y script/MT5 ya vienen firmados por nivel.
+    // Sin array de features (tokens viejos) manda la compatibilidad histórica:
+    // todo abierto con derecho activo, como hacía `tiene()`.
+    puedePapel: tiene('export'),
+    puedeScript: tiene('script'),
+    puedeMt5: tiene('mt5'),
   };
 }
 

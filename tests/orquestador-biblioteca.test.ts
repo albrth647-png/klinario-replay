@@ -251,7 +251,7 @@ describe('biblioteca', () => {
     biblioteca.montar();
 
     (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
-      replay: true, descargar: true, exportar: true, coachVisible: true, lectura: false,
+      replay: true, descargar: true, descargarUno: false, exportar: true, importar: true, papel: true, script: true, mt5: true, coachVisible: true, lectura: false,
     });
 
     (ctx.dom.libBtn as unknown as NodoFalso).click();
