@@ -145,17 +145,26 @@ que no hayas visto en el código.
 - Arquitectura y planes largos viven en `docs/` (`docs/proyectid/`, `docs/plan_*.md`,
   `docs/refactor/`). No los copies aquí: enlaza.
 
-Decisiones cerradas por el usuario (2026-12-10):
+## Skills y MCP de este proyecto (2026-12-11)
 
-- **B3**: el primer arranque es **con red** y el registro es Gmail + código de
-  verificación. Después la sesión queda guardada y se trabaja sin red con la
-  caché firmada; sin red en el primer arranque, modo lectura hasta registrarse.
-- **S5-3b**: sesión y datos se guardan siempre en Android (Keystore) y PC
-  (safeStorage) + IndexedDB. En web/PWA por IP sin HTTPS se acepta el respaldo
-  en claro de `web-crypto.ts` como último recurso (S5-3a sigue borrándolo en
-  cuanto el cifrado funciona).
-- **B2**: «descargar datos» es el permiso único de descarga/emportación,
-  ligado a la feature `export` que emite el Worker. No se separa `download`.
-- Refresco periódico del entitlement mientras la app está abierta: cada 6 h,
-  al volver a primer plano (`visibilitychange`) y al recuperar conexión
-  (`online`), en `montar()` de `features/suscripcion/orchestrator.ts`.
+Freebuff lee las skills de `.agents/skills/` del proyecto (prioridad alta) y de
+`~/.agents/skills/` (globales). Las de este repo son cinco y son las que mandan:
+`klinario-verificacion`, `klinario-fronteras`, `klinario-i18n`,
+`klinario-csv-importacion` y `mcp-local`.
+
+Las 343 skills de ECC están archivadas en `~/.agents/skills.ecc-archivadas/`
+(no se cargan). En `~/.agents/skills/` quedan 28 genéricas que sí aplican al
+stack: TypeScript, Vite, testing, e2e/Python, arquitectura hexagonal, i18n,
+accesibilidad, seguridad, SQLite/D1, migraciones, git y verificación. No hace
+falta reactivar las demás.
+
+MCP: `Freebuff` lee `.agents/mcp.json` (proyecto), `../.agents/mcp.json` (padre)
+y `~/.agents/mcp.json` (home), y **gana el último**. Por eso `filesystem`, `git`
+y `longhand` viven fuera del home: si el home los define con la misma ruta, la
+config del proyecto queda anulada. El proyecto declara ocho servidores
+(`chrome-devtools`, `playwright`, `context7`, `filesystem`, `memory`,
+`sequential-thinking`, `git`, `github`) con `filesystem` y `git` acotados a esta
+carpeta. **Sin `longhand`**, por decisión del usuario.
+
+El fichero `.mcp.json` ya no existe: lo sustituye `.agents/mcp.json`, y el
+puente `bin/mcp` (Aider) lee esa ruta.
