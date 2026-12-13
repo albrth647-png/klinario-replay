@@ -13,6 +13,7 @@
 import type { Dep, EntitlementApi } from '../../app/ports';
 import type { Entitlement } from '../../shared/entitlement';
 import { derechoVigente, leerEstado, permisosVigentes, refrescarDerecho } from './model';
+import { abrirPago } from './view';
 
 /** Intervalo del refresco periódico del derecho (6 horas). */
 export const INTERVALO_REFRESCO_MS = 6 * 60 * 60 * 1000;
@@ -45,5 +46,6 @@ export function crearSuscripcion(ctx: Dep): EntitlementApi {
     derecho: () => derechoVigente(ctx),
     estado: (): Promise<Entitlement> => leerEstado(),
     refrescar: () => refrescarDerecho(ctx),
+    abrirPago: () => void abrirPago(),
   };
 }

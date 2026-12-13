@@ -245,6 +245,85 @@ describe('biblioteca', () => {
     expect(ctx.estado.get().pendingCorporate).toEqual([]);
   });
 
+  test('borrar todo cancelado no toca nada', async () => {
+    const ctx = ctxFalso();
+    (entorno.win.confirm as ReturnType<typeof vi.fn>).mockReturnValue(false);
+    const store = ctx.store as unknown as Espias;
+
+    crearBiblioteca(() => ctx).montar();
+    (ctx.dom.libWipe as unknown as NodoFalso).click();
+
+    expect(store.deleteDataset).not.toHaveBeenCalled();
+    expect(store.clearTrades).not.toHaveBeenCalled();
+  });
+
+  test('añadir un split válido lo deja pendiente con su ratio', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const tipo = entorno.doc.getElementById('corpType') as unknown as NodoFalso;
+    const fecha = entorno.doc.getElementById('corpDate') as unknown as NodoFalso;
+    const valor = entorno.doc.getElementById('corpValue') as unknown as NodoFalso;
+    tipo.value = 'split';
+    fecha.value = '2026-02-01';
+    valor.value = '2';
+    const add = nodoFalso('corpAdd');
+
+    crearBiblioteca(() => ctx).montar();
+    (ctx.dom.corporate as unknown as NodoFalso).dispatch('click', { target: add });
+    await vi.waitFor(() => expect(store.setMeta).toHaveBeenCalled());
+
+    expect(ctx.estado.get().pendingCorporate).toHaveLength(1);
+    expect(ctx.estado.get().pendingCorporate[0]).toMatchObject({ type: 'split', ratio: 2 });
+  });
+
+  test('añadir un rollover válido lo deja pendiente con su ajuste', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const tipo = entorno.doc.getElementById('corpType') as unknown as NodoFalso;
+    const fecha = entorno.doc.getElementById('corpDate') as unknown as NodoFalso;
+    const valor = entorno.doc.getElementById('corpValue') as unknown as NodoFalso;
+    tipo.value = 'rollover';
+    fecha.value = '2026-02-01';
+    valor.value = '-1,5';
+    const add = nodoFalso('corpAdd');
+
+    crearBiblioteca(() => ctx).montar();
+    (ctx.dom.corporate as unknown as NodoFalso).dispatch('click', { target: add });
+    await vi.waitFor(() => expect(store.setMeta).toHaveBeenCalled());
+
+    expect(ctx.estado.get().pendingCorporate).toHaveLength(1);
+    expect(ctx.estado.get().pendingCorporate[0]).toMatchObject({ type: 'rollover', adjustment: -1.5 });
+  });
+
+  test('sin campos de fecha o valor en el DOM no rompe ni añade nada', () => {
+    const ctx = ctxFalso();
+    const buscar = entorno.doc.getElementById.bind(entorno.doc);
+    vi.spyOn(entorno.doc, 'getElementById').mockImplementation(((id: string) =>
+      id === 'corpDate' || id === 'corpValue' ? null : buscar(id)) as typeof buscar);
+    const tipo = entorno.doc.getElementById('corpType') as unknown as NodoFalso;
+    tipo.value = 'split';
+    const add = nodoFalso('corpAdd');
+
+    crearBiblioteca(() => ctx).montar();
+    (ctx.dom.corporate as unknown as NodoFalso).dispatch('click', { target: add });
+
+    expect(ctx.estado.get().pendingCorporate).toEqual([]);
+    expect(ctx.shell.toast).toHaveBeenCalled();
+  });
+
+  test('con solo descargarUno la descarga se abre igual', async () => {
+    const ctx = ctxFalso();
+    crearBiblioteca(() => ctx).montar();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({
+      replay: true, descargar: false, descargarUno: true, exportar: false, importar: true, papel: false, script: false, mt5: false, coachVisible: false, lectura: false,
+    });
+
+    (ctx.dom.libDownload as unknown as NodoFalso).click();
+    await vi.waitFor(() => expect(ctx.sources.abrirDescarga).toHaveBeenCalled());
+
+    expect(ctx.shell.toast).not.toHaveBeenCalledWith(expect.stringContaining('lectura'));
+  });
+
   test('montar cablea botones, importación, descarga y borrado de la lista', async () => {
     const ctx = ctxFalso();
     const biblioteca = crearBiblioteca(() => ctx);

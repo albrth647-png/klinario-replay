@@ -133,6 +133,20 @@ export const es = {
   'biblio.abrir': 'Abrir biblioteca',
 
   // ---------------------------------------------------------------- suscripción
+  'pago.boton': 'Suscripción',
+  'pago.titulo': 'Suscripción',
+  'pago.planesTitulo': 'Elige tu plan. Precio por mes.',
+  'pago.mes': 'mes',
+  'pago.comprar': 'Comprar',
+  'pago.pulsoDesc': 'Cuenta papel completa y exportación del diario.',
+  'pago.precisionDesc': 'Todo lo de Pulso, más el coach.',
+  'pago.arsenalDesc': 'Todo lo de Precisión, más script y puente MT5.',
+  'pago.creando': 'Creando la orden de pago…',
+  'pago.abierta': 'Pago abierto en el navegador. Al terminar, vuelve aquí.',
+  'pago.error': 'No se pudo crear la orden de pago. Inténtalo otra vez.',
+  'pago.sinPlanes': 'Ahora mismo no hay planes disponibles.',
+  'pago.sinCuenta': 'Para comprar necesitas una cuenta: entra con tu correo o tu passkey y vuelve aquí.',
+  'pago.sinServidor': 'El pago no está disponible en esta versión.',
   // ----------------------------------------------------------------- ajustes
   'ajustes.title': 'Ajustes',
   'ajustes.lead': 'Configuración de la cuenta.',

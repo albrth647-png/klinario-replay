@@ -44,6 +44,21 @@ export const ja: Partial<Record<Clave, string>> = {
   'biblio.abrir': 'ライブラリを開く',
 
 
+  'pago.boton': 'サブスクリプション',
+  'pago.titulo': 'サブスクリプション',
+  'pago.planesTitulo': 'プランを選んでください。月額料金です。',
+  'pago.mes': '月',
+  'pago.comprar': '購入',
+  'pago.pulsoDesc': 'ペーパーアカウント全文と日誌のエクスポート。',
+  'pago.precisionDesc': 'Pulso のすべてに、コーチを加えたもの。',
+  'pago.arsenalDesc': 'Precision のすべてに、スクリプトと MT5 ブリッジを加えたもの。',
+  'pago.creando': '支払い注文を作成しています…',
+  'pago.abierta': 'ブラウザで支払いを開きました。終わったらここに戻ってください。',
+  'pago.error': '支払い注文を作成できませんでした。もう一度お試しください。',
+  'pago.sinPlanes': '現在、利用可能なプランはありません。',
+  'pago.sinCuenta': '購入にはアカウントが必要です。メールまたはパスキーでログインして、ここに戻ってください。',
+  'pago.sinServidor': 'このバージョンでは支払いを利用できません。',
+
   'ajustes.title': '設定',
   'ajustes.lead': 'アカウントの設定。',
   'ajustes.idioma': '言語',

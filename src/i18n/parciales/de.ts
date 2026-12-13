@@ -45,6 +45,21 @@ export const de: Partial<Record<Clave, string>> = {
   'biblio.abrir': 'Bibliothek öffnen',
 
 
+  'pago.boton': 'Abonnement',
+  'pago.titulo': 'Abonnement',
+  'pago.planesTitulo': 'Wählen Sie Ihren Plan. Preis pro Monat.',
+  'pago.mes': 'Monat',
+  'pago.comprar': 'Kaufen',
+  'pago.pulsoDesc': 'Vollständiges Papierkonto und Journal-Export.',
+  'pago.precisionDesc': 'Alles aus Pulso, plus der Coach.',
+  'pago.arsenalDesc': 'Alles aus Precision, plus Skript und MT5-Bridge.',
+  'pago.creando': 'Zahlungsauftrag wird erstellt…',
+  'pago.abierta': 'Zahlung im Browser geöffnet. Kommen Sie danach hierher zurück.',
+  'pago.error': 'Zahlungsauftrag konnte nicht erstellt werden. Bitte erneut versuchen.',
+  'pago.sinPlanes': 'Derzeit sind keine Pläne verfügbar.',
+  'pago.sinCuenta': 'Zum Kauf benötigen Sie ein Konto: Melden Sie sich mit E-Mail oder Passkey an und kommen Sie hierher zurück.',
+  'pago.sinServidor': 'Zahlung ist in dieser Version nicht verfügbar.',
+
   'ajustes.title': 'Einstellungen',
   'ajustes.lead': 'Kontoeinstellungen.',
   'ajustes.idioma': 'Sprache',

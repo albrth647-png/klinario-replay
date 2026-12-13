@@ -215,6 +215,76 @@ describe('diario', () => {
     expect(guardada.nota).toBeUndefined();
   });
 
+  test('Paso 5: una intención vacía o solo espacios no se anota', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const diario = crearDiario(() => ctx);
+
+    diario.anotarIntencion({});
+    diario.anotarIntencion({ setup: '   ', invalidacion: ' ', nota: '' });
+    await diario.registrarFill(fill());
+    await diario.registrarFill(fill({ side: 'sell', price: 1.12, time: 2_000, reason: 'close' }));
+
+    const guardada = store.addTrade.mock.calls[0][0] as TradeRecord;
+    expect(guardada.setup).toBeUndefined();
+    expect(guardada.invalidacion).toBeUndefined();
+    expect(guardada.nota).toBeUndefined();
+  });
+
+  test('Paso 5: una intención parcial guarda solo el campo con texto', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const diario = crearDiario(() => ctx);
+
+    diario.anotarIntencion({ setup: 'Solo ruptura' });
+    await diario.registrarFill(fill());
+    await diario.registrarFill(fill({ side: 'sell', price: 1.12, time: 2_000, reason: 'close' }));
+
+    const guardada = store.addTrade.mock.calls[0][0] as TradeRecord;
+    expect(guardada.setup).toBe('Solo ruptura');
+    expect(guardada.invalidacion).toBeUndefined();
+    expect(guardada.nota).toBeUndefined();
+  });
+
+  test('Paso 5: la cola de intenciones descarta la más vieja al pasar de 50', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const diario = crearDiario(() => ctx);
+
+    for (let i = 0; i <= 50; i++) diario.anotarIntencion({ setup: `s${i}` });
+    await diario.registrarFill(fill());
+    await diario.registrarFill(fill({ side: 'sell', price: 1.12, time: 2_000, reason: 'close' }));
+
+    const guardada = store.addTrade.mock.calls[0][0] as TradeRecord;
+    expect(guardada.setup).toBe('s1');
+  });
+
+  test('un cierre solo con orderId, sin motivo y cantidad cero usa el respaldo 1', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const diario = crearDiario(() => ctx);
+
+    await diario.registrarFill(fill({ positionId: undefined, orderId: 'o9', price: 1.1, quantity: 0 }));
+    await diario.registrarFill(fill({ positionId: undefined, orderId: 'o9', side: 'sell', price: 1.12, time: 2_000, quantity: 0, reason: undefined }));
+
+    const guardada = store.addTrade.mock.calls[0][0] as TradeRecord;
+    expect(guardada.side).toBe('buy');
+    expect(guardada.quantity).toBe(1);
+    expect(guardada.reason).toBe('close');
+  });
+
+  test('si la apertura llega con cantidad cero, manda la del cierre', async () => {
+    const ctx = ctxFalso();
+    const store = ctx.store as unknown as Espias;
+    const diario = crearDiario(() => ctx);
+
+    await diario.registrarFill(fill({ quantity: 0 }));
+    await diario.registrarFill(fill({ side: 'sell', quantity: 2, price: 1.12, time: 2_000, reason: 'close' }));
+
+    const guardada = store.addTrade.mock.calls[0][0] as TradeRecord;
+    expect(guardada.quantity).toBe(2);
+  });
+
   test('ignora un segundo fill de cierre del mismo id', async () => {
     const ctx = ctxFalso();
     const store = ctx.store as unknown as Espias;

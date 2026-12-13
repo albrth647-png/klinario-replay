@@ -72,6 +72,7 @@ export type Nodos = {
   btnOpenDiario: HTMLButtonElement;
   btnOpenBiblioteca: HTMLButtonElement;
   btnOpenReferidos: HTMLButtonElement;
+  btnOpenPago: HTMLButtonElement;
   cmdk: HTMLElement;
   cmdkInput: HTMLInputElement;
   cmdkList: HTMLElement;
@@ -152,6 +153,7 @@ export function crearNodos(doc: DocLike = document): Nodos {
     btnOpenDiario: id<HTMLButtonElement>('btnOpenDiario'),
     btnOpenBiblioteca: id<HTMLButtonElement>('btnOpenBiblioteca'),
     btnOpenReferidos: id<HTMLButtonElement>('btnOpenReferidos'),
+    btnOpenPago: id<HTMLButtonElement>('btnOpenPago'),
     cmdk: id('cmdk'),
     cmdkInput: id<HTMLInputElement>('cmdkInput'),
     cmdkList: id('cmdkList'),

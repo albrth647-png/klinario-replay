@@ -242,6 +242,7 @@ export function ctxFalso(extra: Extra = {}): AppCtx {
     derecho: vi.fn(() => null),
     estado: vi.fn(async () => ({ estado: 'lectura' })),
     refrescar: vi.fn(async () => undefined),
+    abrirPago: vi.fn(),
   };
   const referidos = {
     montar: vi.fn(),

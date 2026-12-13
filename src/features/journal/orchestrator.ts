@@ -204,6 +204,15 @@ export function crearDiario(ctx: Dep): JournalApi {
   /** Ids ya anotados, para no duplicar si llega un segundo fill del mismo cierre. */
   const loggedPositions = new Set<string>();
   /**
+   * Generación de la ficha vigente. Guardar una operación lleva lecturas
+   * intermedias (el tope de Esencial), así que el cierre de un símbolo puede
+   * terminar de guardarse cuando ya se cambió al otro: solo se tocan los
+   * mapas si la generación sigue siendo la del fill que empezó el guardado.
+   * Sin esto, el cierre viejo llega tarde, marca el id como anotado y el
+   * diario descarta el cierre nuevo con el mismo id.
+   */
+  let generacion = 0;
+  /**
    * Paso 5: intenciones del ticket esperando su apertura, en orden de envío.
    * El papel no conserva `clientOrderId` ni `meta` en la orden creada (verificado
    * en `take()` de 3.13.0), así que sin correlación por id la intención se
@@ -298,6 +307,7 @@ export function crearDiario(ctx: Dep): JournalApi {
   }
 
   async function registrarFill(event: FillEvent): Promise<void> {
+    const gen = generacion;
     const { dom, estado, store, bus, entitlement, shell } = ctx();
     const key = event.positionId ?? event.orderId;
     const known = openPositions.get(key);
@@ -427,8 +437,10 @@ export function crearDiario(ctx: Dep): JournalApi {
       console.warn('No se pudo anotar la operación en el diario:', error);
       return;
     }
-    openPositions.delete(key);
-    loggedPositions.add(key);
+    if (gen === generacion) {
+      openPositions.delete(key);
+      loggedPositions.add(key);
+    }
     await refreshBadge();
     if (dom.sheet.open) await render();
     bus.emit('journal:changed', { total: (await store.listTrades()).length });
@@ -782,6 +794,7 @@ export function crearDiario(ctx: Dep): JournalApi {
    * se tomaría por el de la operación vieja y no se anotaría nada.
    */
   function cambiarFicha(spec: InstrumentSpec | null): void {
+    generacion += 1;
     openPositions.clear();
     loggedPositions.clear();
     ficha = spec;

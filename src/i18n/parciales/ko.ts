@@ -44,6 +44,21 @@ export const ko: Partial<Record<Clave, string>> = {
   'biblio.abrir': '라이브러리 열기',
 
 
+  'pago.boton': '구독',
+  'pago.titulo': '구독',
+  'pago.planesTitulo': '요금제를 선택하세요. 월 가격입니다.',
+  'pago.mes': '월',
+  'pago.comprar': '구매',
+  'pago.pulsoDesc': '전체 페이퍼 계정과 일지 내보내기.',
+  'pago.precisionDesc': 'Pulso의 모든 기능과 코치.',
+  'pago.arsenalDesc': 'Precision의 모든 기능과 스크립트, MT5 브리지.',
+  'pago.creando': '결제 주문을 만드는 중…',
+  'pago.abierta': '브라우저에서 결제가 열렸습니다. 완료 후 여기로 돌아오세요.',
+  'pago.error': '결제 주문을 만들 수 없습니다. 다시 시도하세요.',
+  'pago.sinPlanes': '현재 사용할 수 있는 요금제가 없습니다.',
+  'pago.sinCuenta': '구매하려면 계정이 필요합니다. 이메일 또는 패스키(passkey)로 로그인한 뒤 여기로 돌아오세요.',
+  'pago.sinServidor': '이 버전에서는 결제를 사용할 수 없습니다.',
+
   'ajustes.title': '설정',
   'ajustes.lead': '계정 설정.',
   'ajustes.idioma': '언어',

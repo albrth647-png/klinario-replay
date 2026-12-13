@@ -49,10 +49,17 @@ const modeloSuscripcion = vi.hoisted(() => ({
     puedeMt5: false,
     puedeDescargarUno: false,
   })),
+  abrirPago: vi.fn(),
   refrescarDerecho: vi.fn(async (_ctx: Dep) => undefined),
 }));
 
 vi.mock('../src/features/suscripcion/model', () => modeloSuscripcion);
+
+const vistaSuscripcion = vi.hoisted(() => ({
+  abrirPago: vi.fn(),
+}));
+
+vi.mock('../src/features/suscripcion/view', () => vistaSuscripcion);
 
 import { crearAuth } from '../src/features/auth/orchestrator';
 import { crearReferidos } from '../src/features/referidos/orchestrator';
@@ -191,6 +198,27 @@ describe('orquestador de suscripción', () => {
     }
   });
 
+  test('el oyente de visibilidad sin document no refresca ni lanza', () => {
+    const oyentes: Array<() => void> = [];
+    vi.stubGlobal('document', {
+      visibilityState: 'visible',
+      addEventListener: (_tipo: string, oyente: () => void) => { oyentes.push(oyente); },
+    });
+    vi.stubGlobal('window', { addEventListener: (_tipo: string, _oyente: () => void) => undefined });
+    try {
+      const ctx = ctxFalso();
+      crearSuscripcion(depDe(ctx)).montar();
+      expect(oyentes).toHaveLength(1);
+
+      vi.stubGlobal('document', undefined);
+      modeloSuscripcion.refrescarDerecho.mockClear();
+      expect(() => oyentes[0]!()).not.toThrow();
+      expect(modeloSuscripcion.refrescarDerecho).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('permisos y derecho leen el model con el contexto vivo', () => {
     const ctx = ctxFalso();
     const suscripcion = crearSuscripcion(depDe(ctx));
@@ -213,6 +241,15 @@ describe('orquestador de suscripción', () => {
     expect(suscripcion.derecho()).toBeNull();
     const depPasado2 = modeloSuscripcion.derechoVigente.mock.calls[0]![0] as () => AppCtx;
     expect(depPasado2()).toBe(ctx);
+  });
+
+  test('abrirPago delega en la vista de pago', () => {
+    const ctx = ctxFalso();
+    const suscripcion = crearSuscripcion(depDe(ctx));
+
+    suscripcion.abrirPago();
+
+    expect(vistaSuscripcion.abrirPago).toHaveBeenCalledTimes(1);
   });
 
   test('estado y refrescar delegan en el model', async () => {

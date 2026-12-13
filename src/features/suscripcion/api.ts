@@ -8,6 +8,7 @@
 
 import { jwtVerify, importSPKI } from 'jose';
 import { entitlementActivo, type Entitlement } from '../../shared/entitlement';
+import type { PlanId } from '../../shared/pago/types';
 import {
   obtenerAccessToken,
   refreshTokens as refreshTokensServidor,
@@ -234,4 +235,179 @@ export async function leerEntitlement(): Promise<Entitlement> {
   } catch {
     return lecturaEntitlement();
   }
+}
+
+// ── Planes y checkout (pago) ─────────────────────────────────────────
+
+/** Planes de compra vigentes. Esencial no se compra: es el plan gratis. */
+export const PLANES_COMPRA: readonly PlanId[] = ['pulso', 'precision', 'arsenal'];
+
+export type PlanCompra = {
+  id: PlanId;
+  dias: number;
+  centavos: number;
+};
+
+export type CheckoutResultado =
+  | { ok: true; paymentUrl: string; amountCentavos: number }
+  | { ok: false; code?: string };
+
+type RespuestaCheckout = {
+  payment_url?: unknown;
+  amount_centavos?: unknown;
+};
+
+function esPlanCompra(valor: unknown): valor is PlanId {
+  return typeof valor === 'string' && (PLANES_COMPRA as readonly string[]).includes(valor);
+}
+
+function esUrlAtlos(valor: string): boolean {
+  try {
+    const url = new URL(valor);
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'atlos.io' || url.hostname === 'www.atlos.io')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Token de acceso guardado; si falta, se crea la sesión del dispositivo. */
+async function tokenDeAcceso(): Promise<string | null> {
+  let access = await obtenerAccessToken();
+  if (access === null || access === '') {
+    const t = await deviceAuthServidor();
+    if (t !== null) access = t.access_token;
+  }
+  return access !== null && access !== '' ? access : null;
+}
+
+/**
+ * Planes que se pueden comprar, tal como los publica el servidor.
+ *
+ * Solo quedan los tres planes de compra vigentes, ordenados por precio:
+ * una fila vieja en la base de datos no se muestra ni se puede comprar.
+ * Sin servidor configurado, sin red o con respuesta rara: ningún plan.
+ */
+export async function leerPlanes(): Promise<PlanCompra[]> {
+  if (BASE === '') return [];
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/plans`, { headers: { accept: 'application/json' } });
+  } catch {
+    return [];
+  }
+  if (!res.ok) return [];
+
+  let filas: unknown;
+  try {
+    const body = (await res.json()) as { data?: unknown };
+    filas = body.data;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(filas)) return [];
+
+  const planes: PlanCompra[] = [];
+  for (const fila of filas) {
+    if (typeof fila !== 'object' || fila === null) continue;
+    const { id, dias, centavos } = fila as Record<string, unknown>;
+    if (!esPlanCompra(id)) continue;
+    if (typeof dias !== 'number' || !Number.isFinite(dias) || dias <= 0) continue;
+    if (typeof centavos !== 'number' || !Number.isFinite(centavos) || centavos <= 0) continue;
+    planes.push({ id, dias: Math.floor(dias), centavos: Math.floor(centavos) });
+  }
+  planes.sort((a, b) => a.centavos - b.centavos);
+  return planes;
+}
+
+async function pedirCheckout(
+  access: string,
+  planId: PlanId,
+  ref: string | null,
+): Promise<Response> {
+  const cuerpo: Record<string, string> = { planId };
+  if (ref !== null && ref !== '') cuerpo['ref'] = ref;
+  return fetch(`${BASE}/api/checkout`, {
+    method: 'POST',
+    headers: {
+      accept: 'application/json',
+      authorization: `Bearer ${access}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(cuerpo),
+  });
+}
+
+/** Código de error que devuelve el servidor, si lo trae. */
+async function codigoDeError(res: Response): Promise<string | undefined> {
+  try {
+    const body = (await res.json()) as { error?: { code?: unknown } };
+    return typeof body.error?.code === 'string' && body.error.code !== ''
+      ? body.error.code
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Crea la orden de pago de un plan y devuelve la dirección de ATLOS.
+ *
+ * Reusa el mismo criterio que `leerRemoto`: token guardado o sesión del
+ * dispositivo, un reintento tras refrescar el token ante un 401 (sin
+ * sesión válida), y ningún fallo abre una dirección de pago. La dirección solo
+ * se acepta si es `https` de ATLOS, igual que valida el servidor.
+ * El cobro real nunca ocurre aquí: el usuario paga en la página de ATLOS.
+ */
+export async function crearCheckout(
+  planId: PlanId,
+  ref: string | null = null,
+): Promise<CheckoutResultado> {
+  if (!esPlanCompra(planId)) return { ok: false, code: 'invalid_plan' };
+  if (BASE === '') return { ok: false, code: 'sin_sesion' };
+
+  const access = await tokenDeAcceso().catch(() => null);
+  if (access === null) return { ok: false, code: 'sin_sesion' };
+
+  const refLimpio = ref !== null && ref.trim() !== '' ? ref.trim().slice(0, 64) : null;
+
+  let res: Response;
+  try {
+    res = await pedirCheckout(access, planId, refLimpio);
+  } catch {
+    return { ok: false, code: 'red' };
+  }
+
+  if (res.status === 401) {
+    const t = await refreshTokensServidor().catch(() => null);
+    if (t === null) return { ok: false, code: 'sin_sesion' };
+    try {
+      res = await pedirCheckout(t.access_token, planId, refLimpio);
+    } catch {
+      return { ok: false, code: 'red' };
+    }
+    if (res.status === 401) return { ok: false, code: 'sin_sesion' };
+  }
+
+  if (!res.ok) return { ok: false, code: await codigoDeError(res) };
+
+  let data: RespuestaCheckout;
+  try {
+    const body = (await res.json()) as { data?: RespuestaCheckout };
+    data = body.data ?? {};
+  } catch {
+    return { ok: false, code: 'atlos_error' };
+  }
+
+  if (typeof data.payment_url !== 'string' || !esUrlAtlos(data.payment_url)) {
+    return { ok: false, code: 'atlos_error' };
+  }
+  const amount =
+    typeof data.amount_centavos === 'number' && Number.isFinite(data.amount_centavos)
+      ? Math.floor(data.amount_centavos)
+      : 0;
+  return { ok: true, paymentUrl: data.payment_url, amountCentavos: amount };
 }

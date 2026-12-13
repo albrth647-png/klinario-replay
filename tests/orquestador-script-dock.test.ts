@@ -70,6 +70,23 @@ describe('orquestador de script', () => {
     expect(() => script.ejemplo()).not.toThrow();
   });
 
+  test('sin permiso de script, aplicar y abrir avisan sin tocar la vista', () => {
+    const ctx = ctxFalso();
+    (ctx.entitlement as unknown as Espias).permisos.mockReturnValue({ ...permisosScript(), script: false });
+    const script = crearScript(() => ctx);
+    script.montar();
+    const panel = ctx.dom.scriptPanel as unknown as { hidden: boolean };
+    panel.hidden = true;
+
+    script.aplicar('{"reglas":[]}');
+    script.abrir();
+
+    expect(ctx.shell.toast).toHaveBeenCalledTimes(2);
+    expect(vista.error).not.toHaveBeenCalled();
+    expect(vista.pintar).not.toHaveBeenCalled();
+    expect(panel.hidden).toBe(true);
+  });
+
   test('aplicar sin velas pinta el error sinDatos y no simula', () => {
     const ctx = ctxFalso();
     (ctx.entitlement as unknown as Espias).permisos.mockReturnValue(permisosScript());

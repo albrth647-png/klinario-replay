@@ -163,7 +163,7 @@ export function crearShell(ctx: Dep): ShellApi {
   }
 
   function montar(): void {
-    const { dom, journal, library, sources, referidos } = ctx();
+    const { dom, journal, library, sources, referidos, entitlement } = ctx();
 
     document.querySelectorAll<HTMLButtonElement>('.bn-item[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -181,6 +181,7 @@ export function crearShell(ctx: Dep): ShellApi {
       });
     });
     dom.btnOpenReferidos.addEventListener('click', () => referidos.abrir());
+    dom.btnOpenPago.addEventListener('click', () => entitlement.abrirPago());
     dom.btnOpenBiblioteca.addEventListener('click', () => library.abrir());
     dom.btnOpenDiario.addEventListener('click', () => journal.abrir());
 

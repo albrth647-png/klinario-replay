@@ -49,6 +49,21 @@ export const pt: Partial<Record<Clave, string>> = {
   'biblio.abrir': 'Abrir biblioteca',
 
 
+  'pago.boton': 'Assinatura',
+  'pago.titulo': 'Assinatura',
+  'pago.planesTitulo': 'Escolha seu plano. Preço por mês.',
+  'pago.mes': 'mês',
+  'pago.comprar': 'Comprar',
+  'pago.pulsoDesc': 'Conta papel completa e exportação do diário.',
+  'pago.precisionDesc': 'Tudo do Pulso, mais o coach.',
+  'pago.arsenalDesc': 'Tudo do Precisão, mais script e ponte MT5.',
+  'pago.creando': 'Criando a ordem de pagamento…',
+  'pago.abierta': 'Pagamento aberto no navegador. Volte aqui ao terminar.',
+  'pago.error': 'Não foi possível criar a ordem de pagamento. Tente de novo.',
+  'pago.sinPlanes': 'Nenhum plano disponível no momento.',
+  'pago.sinCuenta': 'Para comprar, você precisa de uma conta: entre com seu e-mail ou sua passkey e volte aqui.',
+  'pago.sinServidor': 'O pagamento não está disponível nesta versão.',
+
   'ajustes.title': 'Ajustes',
   'ajustes.lead': 'Configuração da conta.',
   'ajustes.idioma': 'Idioma',

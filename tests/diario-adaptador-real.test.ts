@@ -52,6 +52,7 @@ describe('auditoría: el diario con el adaptador real', () => {
     vi.restoreAllMocks();
   });
 
+  /** El aviso de fill llega en caliente; guardar espera lecturas del almacén. */
   function conectar(): {
     ctx: ReturnType<typeof ctxFalso>;
     store: Espias;
@@ -90,7 +91,10 @@ describe('auditoría: el diario con el adaptador real', () => {
     // El adaptador comprueba SL/TP cuando cambia la marca.
     paper.setMarkPrice(1.084, 3_100);
 
-    expect(store.addTrade).toHaveBeenCalledTimes(1);
+    // El adaptador avisa del fill sin esperar al diario: guardar una
+    // operación lleva lecturas del almacén (el tope de Esencial), así que
+    // la comprobación espera a que la promesa del diario termine.
+    await vi.waitFor(() => expect(store.addTrade).toHaveBeenCalledTimes(1));
     const guardada = store.addTrade.mock.calls[0][0] as TradeRecord;
     expect(guardada.reason).toBe('stopLoss');
     expect(guardada.pnl).toBeLessThan(0);
@@ -120,7 +124,7 @@ describe('auditoría: el diario con el adaptador real', () => {
     segundo.setMarkPrice(1.32, 4_000);
     await segundo.closePosition({ positionId: segundo.getPositions()[0]!.id });
 
-    expect(store.addTrade).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(store.addTrade).toHaveBeenCalledTimes(2));
   });
 
   test('una apertura contraria en otro símbolo no se anota como cierre ajeno', async () => {

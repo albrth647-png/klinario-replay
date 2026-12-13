@@ -170,6 +170,8 @@ export type EntitlementApi = {
   estado(): Promise<Entitlement>;
   /** Relee el derecho, repinta los gates y emite `entitlement:changed`. */
   refrescar(): Promise<void>;
+  /** Abre el diálogo de planes y pago (checkout de ATLOS en el navegador). */
+  abrirPago(): void;
 };
 
 export type ReferidosApi = {

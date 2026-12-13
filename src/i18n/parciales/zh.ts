@@ -43,6 +43,21 @@ export const zh: Partial<Record<Clave, string>> = {
   'biblio.abrir': '打开品种库',
 
 
+  'pago.boton': '订阅',
+  'pago.titulo': '订阅',
+  'pago.planesTitulo': '选择你的套餐。每月价格。',
+  'pago.mes': '月',
+  'pago.comprar': '购买',
+  'pago.pulsoDesc': '完整模拟账户与日志导出。',
+  'pago.precisionDesc': '包含 Pulso 的全部功能，并增加教练。',
+  'pago.arsenalDesc': '包含 Precision 的全部功能，并增加脚本和 MT5 桥接。',
+  'pago.creando': '正在创建付款订单…',
+  'pago.abierta': '已在浏览器中打开付款。完成后请返回这里。',
+  'pago.error': '无法创建付款订单。请重试。',
+  'pago.sinPlanes': '目前没有可用套餐。',
+  'pago.sinCuenta': '购买需要账户：请用你的邮箱或通行密钥登录，然后返回这里。',
+  'pago.sinServidor': '此版本不支持付款。',
+
   'ajustes.title': '设置',
   'ajustes.lead': '账户设置。',
   'ajustes.idioma': '语言',
